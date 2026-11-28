@@ -232,14 +232,14 @@ public class PurchaseOrderImmutabilityAndDuplicationTest {
     }
 
     @Test
-    @DisplayName("Status change: Cancelling PO preserves historical received stock without reversing")
-    void testCancellingPoPreservesHistoricalReceivedStock() {
+    @DisplayName("Status change: Cancelling a Received PO reverses stock movements")
+    void testCancellingPoReversesStockMovements() {
         when(poRepository.findByIdAndFirmId(3L, 1L)).thenReturn(Optional.of(receivedPo));
         when(poRepository.save(any(PurchaseOrder.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         PurchaseOrder cancelled = poService.updateStatus(3L, 1L, PurchaseOrderStatus.CANCELLED);
         assertThat(cancelled.getStatus()).isEqualTo(PurchaseOrderStatus.CANCELLED);
-        // Verify no reversal stock movement was recorded
-        verify(productService, never()).recordStockMovement(any(), any(), eq("PURCHASE_CANCELLED"), any(), any(), any(), any());
+        // Verify reversal stock movement was recorded
+        verify(productService).recordStockMovement(any(), any(), eq("PURCHASE_CANCELLED"), any(), any(), any(), any());
     }
 }

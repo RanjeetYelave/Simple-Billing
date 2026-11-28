@@ -565,13 +565,8 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
                 }
             }
         }
-        // If transitioning to CANCELLED from another status, cancel only outstanding unreceived balance
-        // Do NOT reverse stock already physically received (Rule 3.2)
-        else if (newStatus == PurchaseOrderStatus.CANCELLED && oldStatus != PurchaseOrderStatus.CANCELLED) {
-            log.info("PO #{} cancelled. Historical received quantities and stock movements are preserved.", po.getPoNumber());
-        }
-        // If transitioning away from RECEIVED to another status (e.g. DRAFT)
-        // or upon deletion of a PO that was directly created as RECEIVED without receipts
+        // If transitioning away from RECEIVED to another status (e.g. CANCELLED, DRAFT)
+        // or upon deletion, reverse stock
         else if (oldStatus == PurchaseOrderStatus.RECEIVED && newStatus != PurchaseOrderStatus.RECEIVED) {
             for (PurchaseOrderItem item : po.getItems()) {
                 Long prodId = resolveOrCreateProduct(item, po, po.getFirmId(), false);

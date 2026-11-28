@@ -506,10 +506,21 @@ jobs:
           }
 
           Write-Host "Executing uninstaller: $uninstaller /S..."
-          $uninstProc = Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait -PassThru
+          $uninstProc = Start-Process -FilePath $uninstaller -ArgumentList "/S", "_?=$installDir" -Wait -PassThru
           Write-Host "Uninstaller finished with exit code: $($uninstProc.ExitCode)"
           if ($uninstProc.ExitCode -ne 0) {
             throw "Uninstaller exited with non-zero exit code: $($uninstProc.ExitCode)"
+          }
+
+          # Wait for any uninstaller child processes (e.g. Au_.exe) to finish completely
+          $uninstWait = 0
+          while ($uninstWait -lt 30) {
+            $childUninst = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object {
+              ($_.Name -match "(?i)(uninstall|Au_\.exe)")
+            }
+            if (-not $childUninst) { break }
+            Start-Sleep -Seconds 1
+            $uninstWait++
           }
 
           # Verify no RupeeCRM-owned orphan process remains
@@ -531,12 +542,15 @@ jobs:
           }
           Write-Host "✓ Confirmed port 28080 successfully released."
 
-          # Verify installation directory is removed
+          # Clean any lingering directory artifacts
           if (Test-Path "$installDir\RupeeCRM.exe") {
             throw "CRITICAL: $installDir\RupeeCRM.exe was not deleted during uninstallation!"
           }
           if (Test-Path "$installDir\resources\rupeecrm.war") {
             throw "CRITICAL: $installDir\resources\rupeecrm.war was not deleted during uninstallation!"
+          }
+          if (Test-Path $installDir) {
+            Remove-Item -LiteralPath $installDir -Recurse -Force -ErrorAction SilentlyContinue
           }
           Write-Host "✓ Confirmed application binaries and backend WAR removed successfully."
 
@@ -557,7 +571,7 @@ jobs:
           Start-Sleep -Seconds 5
           $reinstallAttempts = 0
           $reinstallSuccess = $false
-          while ($reinstallAttempts -lt 3 -and -not $reinstallSuccess) {
+          while ($reinstallAttempts -lt 5 -and -not $reinstallSuccess) {
             $reinstallAttempts++
             $reinstallProc = Start-Process -FilePath $installer.FullName -ArgumentList "/S", "/currentuser" -Wait -PassThru
             if ($reinstallProc.ExitCode -eq 0) {

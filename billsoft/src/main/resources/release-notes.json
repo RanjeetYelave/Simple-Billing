@@ -1,4 +1,10 @@
 {
+  "1.0.411": [
+    "Purchase Order Immutability & Workflow Safety: Enforced strict immutability for confirmed and received Purchase Orders. Only DRAFT purchase orders can be modified, preventing accidental corruption of active vendor orders.",
+    "Purchase Order Duplication: Enabled one-click PO cloning that faithfully copies commercial terms, supplier details, delivery terms, notes, and line items into a fresh Draft with a newly allocated PO number.",
+    "Telegram Backup Authorization Security: Hardened backup restoration to preserve revoked authorization states and ensure imported unverified accounts default to REVOKED, preventing unauthorized access.",
+    "CI Test & Dynamic Agent Compatibility: Configured dynamic agent loading and resolved test suite assertions for smooth automated builds on Java 21."
+  ],
   "1.0.410": [
     "Purchase Order Line-Item Stock Integrity: Fully eliminated phantom stock movements on PO edits; line item quantity modifications preserve actual received quantities and disallow reducing ordered quantity below received quantity.",
     "Strictly Monotonic Document Sequences: Completely removed document sequence rollback and counter decrementing; numbers remain strictly gapless or monotonic upon creation failure with zero number reuse.",

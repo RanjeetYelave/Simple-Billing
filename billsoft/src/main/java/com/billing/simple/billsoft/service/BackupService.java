@@ -28,6 +28,8 @@ import com.billing.simple.billsoft.dto.BackupExportResult;
 @Service
 public class BackupService {
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(BackupService.class);
+
     private final DataSource dataSource;
     private final FirmDetailsRepository firmDetailsRepo;
     private final CustomerRepository customerRepo;
@@ -3760,10 +3762,26 @@ public class BackupService {
             }
 
             // Restore Telegram Authorized Users
+            // Security Policy: Never grant new authorized access automatically from backups.
+            // Only accounts that already exist in the installation and are not REVOKED can update metadata.
             if (backup.getTelegramAuthorizedUsers() != null && telegramUserRepo != null) {
                 for (com.billing.simple.billsoft.telegram.entities.TelegramAuthorizedUser u : backup
                         .getTelegramAuthorizedUsers()) {
-                    if (u.getUserId() != null && !telegramUserRepo.existsById(u.getUserId())) {
+                    if (u == null || u.getUserId() == null) continue;
+                    com.billing.simple.billsoft.telegram.entities.TelegramAuthorizedUser existing = telegramUserRepo
+                            .findById(u.getUserId()).orElse(null);
+                    if (existing != null) {
+                        existing.setDisplayName(u.getDisplayName());
+                        existing.setUsername(u.getUsername());
+                        // If locally revoked, MUST remain revoked
+                        if (!"REVOKED".equalsIgnoreCase(existing.getStatus())) {
+                            existing.setStatus(u.getStatus());
+                        }
+                        telegramUserRepo.save(existing);
+                    } else {
+                        // New account from backup: must NOT become AUTHORIZED automatically. Save as REVOKED/PENDING.
+                        log.info("Telegram account {} from backup does not exist locally; requiring explicit owner authorization.", u.getUserId());
+                        u.setStatus("REVOKED");
                         telegramUserRepo.save(u);
                     }
                 }
@@ -3870,6 +3888,9 @@ public class BackupService {
             }
 
             // 23. Telegram Authorized Users (AUDIT-005)
+            // Security Policy: The owner must explicitly authorize every Telegram account.
+            // 1. Locally REVOKED accounts remain REVOKED.
+            // 2. Previously unknown accounts in an old backup must NOT become AUTHORIZED automatically.
             if (backup.getTelegramAuthorizedUsers() != null && telegramUserRepo != null) {
                 for (com.billing.simple.billsoft.telegram.entities.TelegramAuthorizedUser tau : backup
                         .getTelegramAuthorizedUsers()) {
@@ -3878,11 +3899,15 @@ public class BackupService {
                     com.billing.simple.billsoft.telegram.entities.TelegramAuthorizedUser existing = telegramUserRepo
                             .findById(tau.getUserId()).orElse(null);
                     if (existing == null) {
+                        // Previously unknown account: do not grant authorized access automatically.
+                        log.info("Telegram account {} from backup does not exist in current installation; saving as REVOKED pending explicit owner authorization.", tau.getUserId());
+                        tau.setStatus("REVOKED");
                         telegramUserRepo.save(tau);
                     } else {
                         existing.setDisplayName(tau.getDisplayName());
                         existing.setUsername(tau.getUsername());
-                        // Security: If account was explicitly revoked on this system, restoring older backups must NOT reactivate it (AUDIT-005)
+                        // Security: If account was explicitly revoked on this system, restoring older
+                        // backups must NOT reactivate it (AUDIT-005)
                         if (!"REVOKED".equalsIgnoreCase(existing.getStatus())) {
                             existing.setStatus(tau.getStatus());
                         }

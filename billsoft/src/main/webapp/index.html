@@ -34291,6 +34291,18 @@ function PartyDetailModal({
         }
       };
 
+      const handleDuplicatePo = async (po) => {
+        if (!po || !po.id) return;
+        try {
+          const duplicated = await API.purchaseOrders.duplicate(po.id);
+          showToast(`Created Draft PO #${duplicated.poNumber || duplicated.id} from PO #${po.poNumber}`, 'success');
+          load();
+          openEdit(duplicated);
+        } catch (e) {
+          showToast(e.message || 'Failed to duplicate purchase order', 'error');
+        }
+      };
+
       const handleStatusChange = async (poId, newStatus) => {
         try {
           await API.purchaseOrders.updateStatus(poId, newStatus);
@@ -34305,15 +34317,15 @@ function PartyDetailModal({
             );
           } catch (evErr) {}
           if (newStatus === 'RECEIVED') {
-            showToast('Stock added to inventory', 'success');
+            showToast('Purchase Order marked as Received', 'success');
           } else if (newStatus === 'CANCELLED') {
-            showToast('PO Cancelled - Stock reversed', 'info');
+            showToast('PO Cancelled — historical receipts preserved', 'info');
           } else {
             showToast(`Status updated to ${newStatus}`, 'success');
           }
           load();
         } catch (e) {
-          showToast('Failed to update status', 'error');
+          showToast(e.message || 'Failed to update status', 'error');
         }
       };
 
@@ -35216,7 +35228,12 @@ function PartyDetailModal({
                       }
 
                       return React.createElement('tr', { key: po.id },
-                        React.createElement('td', { style: { fontWeight: 700, color: 'var(--primary)' } }, po.poNumber),
+                        React.createElement('td', { style: { fontWeight: 700, color: 'var(--primary)' } },
+                          po.poNumber,
+                          po.duplicatedFromPoNumber && React.createElement('div', {
+                            style: { fontSize: '0.72rem', color: 'var(--text-muted)', fontWeight: 500 }
+                          }, `Duplicated from ${po.duplicatedFromPoNumber}`)
+                        ),
                         React.createElement('td', null, BillsoftUtils.formatDate(po.poDate)),
                         React.createElement('td', null,
                           React.createElement('div', { style: { fontWeight: 600 } }, partyName),
@@ -35256,18 +35273,25 @@ function PartyDetailModal({
                             }, 'Preview'),
                             React.createElement('button', {
                               type: 'button',
+                              className: 'btn btn-sm btn-outline',
+                              style: { padding: '4px 8px', fontSize: '0.78rem', whiteSpace: 'nowrap', color: 'var(--primary)' },
+                              onClick: () => handleDuplicatePo(po),
+                              title: 'Duplicate Purchase Order to create a new editable draft'
+                            }, '📋 Duplicate'),
+                            React.createElement('button', {
+                              type: 'button',
                               className: 'btn btn-sm btn-whatsapp-outline',
                               style: { padding: '4px 8px', fontSize: '0.78rem', whiteSpace: 'nowrap' },
                               onClick: () => handleWhatsAppSharePo(po),
                               title: 'Share Purchase Order on WhatsApp'
                             }, Icons.whatsapp, 'Share'),
-                            React.createElement('button', {
+                            po.status === 'DRAFT' ? React.createElement('button', {
                               type: 'button',
                               className: 'btn btn-sm btn-outline',
                               style: { padding: '4px 8px', fontSize: '0.78rem', whiteSpace: 'nowrap' },
                               onClick: () => openEdit(po),
-                              title: 'Edit PO'
-                            }, 'Edit'),
+                              title: 'Edit Draft PO'
+                            }, 'Edit') : null,
                             React.createElement('button', {
                               type: 'button',
                               className: 'btn btn-sm btn-ghost',
@@ -44197,7 +44221,7 @@ function PartyDetailModal({
               React.createElement('div', null,
                 React.createElement('h3', { style: { margin: 0, fontSize: '1.05rem', fontWeight: 600 } }, 'Automatic Data Refresh'),
                 React.createElement('p', { style: { margin: '2px 0 0 0', fontSize: '0.83rem', color: 'var(--text-secondary)' } },
-                  'Automatically refresh active ledger tables and inventory lists at the configured interval.'
+                  'Automatically refresh application data at the selected interval.'
                 )
               )
             ),

@@ -10,6 +10,8 @@ public interface PurchaseOrderService {
 
     PurchaseOrder createPurchaseOrder(PurchaseOrder purchaseOrder);
 
+    PurchaseOrder duplicatePurchaseOrder(Long id, Long firmId);
+
     PurchaseOrder updatePurchaseOrder(Long id, PurchaseOrder updated);
 
     List<PurchaseOrder> getPurchaseOrdersByFirm(Long firmId);

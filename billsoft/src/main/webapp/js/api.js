@@ -356,6 +356,9 @@ const API = {
       method: 'POST',
       body: { ...data, firmId: API.firmId || data.firmId }
     })),
+    duplicate: (id) => API._ensureFirmReady().then(() => API._json(`/api/purchase-orders/${id}/duplicate`, {
+      method: 'POST'
+    })),
     update: (id, data) => API._ensureFirmReady().then(() => API._json(`/api/purchase-orders/${id}`, {
       method: 'PUT',
       body: { ...data, firmId: API.firmId || data.firmId }

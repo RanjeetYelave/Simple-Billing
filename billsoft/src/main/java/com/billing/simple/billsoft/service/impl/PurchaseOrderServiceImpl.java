@@ -166,6 +166,75 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
     }
 
     @Override
+    public PurchaseOrder duplicatePurchaseOrder(Long id, Long firmId) {
+        Long authoritativeFirmId = com.billing.simple.billsoft.security.TenantContext.getCurrentFirmId();
+        if (authoritativeFirmId != null && firmId != null && !authoritativeFirmId.equals(firmId)) {
+            throw new TenantSecurityException("Cross-firm access prohibited");
+        }
+        Long effectiveFirmId = authoritativeFirmId != null ? authoritativeFirmId : firmId;
+        PurchaseOrder sourcePo = (effectiveFirmId != null
+                ? poRepository.findByIdAndFirmId(id, effectiveFirmId)
+                : poRepository.findById(id))
+                .orElseThrow(() -> new IllegalArgumentException("Source Purchase Order not found with id: " + id));
+
+        PurchaseOrder duplicate = new PurchaseOrder();
+        duplicate.setFirmId(sourcePo.getFirmId());
+        // Assign temporary draft number; formal PO number assigned when issued
+        duplicate.setPoNumber(generateNextPoNumber(sourcePo.getFirmId()));
+        duplicate.setPoDate(LocalDate.now());
+        duplicate.setExpectedDeliveryDate(sourcePo.getExpectedDeliveryDate());
+        duplicate.setParty(sourcePo.getParty());
+        duplicate.setPartyName(sourcePo.getPartyName());
+        duplicate.setPartyContactPerson(sourcePo.getPartyContactPerson());
+        duplicate.setPartyPhone(sourcePo.getPartyPhone());
+        duplicate.setPartyEmail(sourcePo.getPartyEmail());
+        duplicate.setPartyGstin(sourcePo.getPartyGstin());
+        duplicate.setPartyPan(sourcePo.getPartyPan());
+        duplicate.setPartyAddress(sourcePo.getPartyAddress());
+        duplicate.setStatus(PurchaseOrderStatus.DRAFT);
+        duplicate.setPaymentStatus("YET_TO_PAY");
+        duplicate.setPaidAmount(BigDecimal.ZERO);
+        duplicate.setPaymentMethod(sourcePo.getPaymentMethod());
+        duplicate.setPaymentTerms(sourcePo.getPaymentTerms());
+        duplicate.setReferenceNumber(sourcePo.getReferenceNumber());
+        duplicate.setShippingAddress(sourcePo.getShippingAddress());
+        duplicate.setHidePricesOnPo(sourcePo.getHidePricesOnPo());
+        duplicate.setNotes(sourcePo.getNotes());
+        duplicate.setTermsAndConditions(sourcePo.getTermsAndConditions());
+        duplicate.setDuplicatedFromPoNumber(sourcePo.getPoNumber());
+
+        List<PurchaseOrderItem> duplicateItems = new ArrayList<>();
+        if (sourcePo.getItems() != null) {
+            for (PurchaseOrderItem srcItem : sourcePo.getItems()) {
+                PurchaseOrderItem newItem = PurchaseOrderItem.builder()
+                        .purchaseOrder(duplicate)
+                        .productId(srcItem.getProductId())
+                        .productName(srcItem.getProductName())
+                        .description(srcItem.getDescription())
+                        .hsnCode(srcItem.getHsnCode())
+                        .quantity(srcItem.getQuantity() != null ? srcItem.getQuantity() : BigDecimal.ONE)
+                        .receivedQuantity(BigDecimal.ZERO) // Zero received quantity for new draft
+                        .unit(srcItem.getUnit())
+                        .unitPrice(srcItem.getUnitPrice() != null ? srcItem.getUnitPrice() : BigDecimal.ZERO)
+                        .discountValue(srcItem.getDiscountValue() != null ? srcItem.getDiscountValue() : BigDecimal.ZERO)
+                        .gstPercent(srcItem.getGstPercent() != null ? srcItem.getGstPercent() : BigDecimal.ZERO)
+                        .taxableAmount(srcItem.getTaxableAmount() != null ? srcItem.getTaxableAmount() : BigDecimal.ZERO)
+                        .gstAmount(srcItem.getGstAmount() != null ? srcItem.getGstAmount() : BigDecimal.ZERO)
+                        .totalAmount(srcItem.getTotalAmount() != null ? srcItem.getTotalAmount() : BigDecimal.ZERO)
+                        .build();
+                duplicateItems.add(newItem);
+            }
+        }
+        duplicate.setItems(duplicateItems);
+        duplicate.recalculateTotals();
+
+        PurchaseOrder savedDraft = poRepository.save(duplicate);
+        log.info("Duplicated Purchase Order #{} into new DRAFT #{} (ID: {})",
+                sourcePo.getPoNumber(), savedDraft.getPoNumber(), savedDraft.getId());
+        return savedDraft;
+    }
+
+    @Override
     public PurchaseOrder updatePurchaseOrder(Long id, PurchaseOrder updated) {
         Long authoritativeFirmId = com.billing.simple.billsoft.security.TenantContext.getCurrentFirmId();
         if (authoritativeFirmId == null)
@@ -175,6 +244,13 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
                 ? poRepository.findByIdAndFirmId(id, authoritativeFirmId)
                 : poRepository.findById(id))
                 .orElseThrow(() -> new IllegalArgumentException("Purchase Order not found with id: " + id));
+
+        // IMMUTABLE PO RULE: Once a PO has been issued (not DRAFT), its contents cannot be edited directly.
+        if (existing.getStatus() != PurchaseOrderStatus.DRAFT) {
+            throw new IllegalStateException("Purchase Order #" + existing.getPoNumber()
+                    + " has already been issued (" + existing.getStatus()
+                    + ") and cannot be modified. To amend commercial contents, use 'Duplicate Purchase Order' to create a new draft.");
+        }
 
         if (updated.getVersion() != null) {
             if (!updated.getVersion().equals(existing.getVersion())) {
@@ -371,6 +447,26 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
                 : poRepository.findById(id))
                 .orElseThrow(() -> new IllegalArgumentException("Purchase Order not found with id: " + id));
         PurchaseOrderStatus oldStatus = po.getStatus();
+
+        // Status transition safety rules:
+        // 1. A PO that has already been physically received must never be changed to Not Received (ISSUED/DRAFT)
+        if (oldStatus == PurchaseOrderStatus.RECEIVED && (status == PurchaseOrderStatus.ISSUED || status == PurchaseOrderStatus.DRAFT)) {
+            throw new IllegalStateException("A Purchase Order that is already RECEIVED cannot be changed back to " + status + ".");
+        }
+        // 2. A PO with recorded goods receipts cannot be changed back to DRAFT or ISSUED if goods arrived
+        BigDecimal totalReceived = BigDecimal.ZERO;
+        if (po.getItems() != null) {
+            for (PurchaseOrderItem it : po.getItems()) {
+                if (it.getReceivedQuantity() != null) {
+                    totalReceived = totalReceived.add(it.getReceivedQuantity());
+                }
+            }
+        }
+        if (totalReceived.compareTo(BigDecimal.ZERO) > 0 && (status == PurchaseOrderStatus.ISSUED || status == PurchaseOrderStatus.DRAFT)) {
+            throw new IllegalStateException("Cannot change Purchase Order #" + po.getPoNumber()
+                    + " with recorded receipts (" + totalReceived + " units) back to " + status + ".");
+        }
+
         po.setStatus(status);
         PurchaseOrder saved = poRepository.save(po);
 
@@ -469,8 +565,13 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
                 }
             }
         }
-        // If transitioning away from RECEIVED to another status (e.g. CANCELLED, DRAFT)
-        // or upon deletion, reverse stock
+        // If transitioning to CANCELLED from another status, cancel only outstanding unreceived balance
+        // Do NOT reverse stock already physically received (Rule 3.2)
+        else if (newStatus == PurchaseOrderStatus.CANCELLED && oldStatus != PurchaseOrderStatus.CANCELLED) {
+            log.info("PO #{} cancelled. Historical received quantities and stock movements are preserved.", po.getPoNumber());
+        }
+        // If transitioning away from RECEIVED to another status (e.g. DRAFT)
+        // or upon deletion of a PO that was directly created as RECEIVED without receipts
         else if (oldStatus == PurchaseOrderStatus.RECEIVED && newStatus != PurchaseOrderStatus.RECEIVED) {
             for (PurchaseOrderItem item : po.getItems()) {
                 Long prodId = resolveOrCreateProduct(item, po, po.getFirmId(), false);

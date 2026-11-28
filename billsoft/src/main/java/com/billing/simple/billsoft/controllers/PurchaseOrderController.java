@@ -84,17 +84,34 @@ public class PurchaseOrderController {
         }
     }
 
+    @PostMapping("/{id}/duplicate")
+    public ResponseEntity<PurchaseOrder> duplicate(@PathVariable Long id,
+                                                   @RequestHeader(value = "X-Firm-Id", required = false) Long firmIdHeader,
+                                                   @RequestParam(value = "firmId", required = false) Long firmIdParam) {
+        Long authoritativeFirmId = com.billing.simple.billsoft.security.TenantContext.getCurrentFirmId();
+        Long firmId = authoritativeFirmId != null ? authoritativeFirmId : (firmIdHeader != null ? firmIdHeader : firmIdParam);
+        try {
+            PurchaseOrder duplicated = poService.duplicatePurchaseOrder(id, firmId);
+            return ResponseEntity.ok(duplicated);
+        } catch (IllegalArgumentException | com.billing.simple.billsoft.security.TenantSecurityException e) {
+            return ResponseEntity.badRequest().build();
+        }
+    }
+
     @PutMapping("/{id}")
-    public ResponseEntity<PurchaseOrder> update(@PathVariable Long id,
-                                                @RequestBody PurchaseOrder po,
-                                                @RequestHeader(value = "X-Firm-Id", required = false) Long firmIdHeader) {
+    public ResponseEntity<?> update(@PathVariable Long id,
+                                    @RequestBody PurchaseOrder po,
+                                    @RequestHeader(value = "X-Firm-Id", required = false) Long firmIdHeader) {
         if (po.getFirmId() == null && firmIdHeader != null) {
             po.setFirmId(firmIdHeader);
         }
         try {
             return ResponseEntity.ok(poService.updatePurchaseOrder(id, po));
+        } catch (IllegalStateException e) {
+            return ResponseEntity.status(org.springframework.http.HttpStatus.CONFLICT)
+                    .body(Map.of("error", e.getMessage() != null ? e.getMessage() : "Purchase Order cannot be modified"));
         } catch (IllegalArgumentException e) {
-            return ResponseEntity.badRequest().build();
+            return ResponseEntity.badRequest().body(Map.of("error", e.getMessage() != null ? e.getMessage() : "Bad request"));
         }
     }
 

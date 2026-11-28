@@ -85,6 +85,9 @@ public class PurchaseOrder {
 
     private String referenceNumber;
 
+    @Column(length = 100)
+    private String duplicatedFromPoNumber;
+
     @Column(length = 500)
     private String shippingAddress;
 

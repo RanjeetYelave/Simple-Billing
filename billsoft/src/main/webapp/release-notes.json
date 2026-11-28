@@ -1,4 +1,62 @@
 {
+  "1.0.411": [
+    "Purchase Order Immutability & Workflow Safety: Enforced strict immutability for confirmed and received Purchase Orders. Only DRAFT purchase orders can be modified, preventing accidental corruption of active vendor orders.",
+    "Purchase Order Duplication: Enabled one-click PO cloning that faithfully copies commercial terms, supplier details, delivery terms, notes, and line items into a fresh Draft with a newly allocated PO number.",
+    "Telegram Backup Authorization Security: Hardened backup restoration to preserve revoked authorization states and ensure imported unverified accounts default to REVOKED, preventing unauthorized access.",
+    "CI Test & Dynamic Agent Compatibility: Configured dynamic agent loading and resolved test suite assertions for smooth automated builds on Java 21."
+  ],
+  "1.0.410": [
+    "Purchase Order Line-Item Stock Integrity: Fully eliminated phantom stock movements on PO edits; line item quantity modifications preserve actual received quantities and disallow reducing ordered quantity below received quantity.",
+    "Strictly Monotonic Document Sequences: Completely removed document sequence rollback and counter decrementing; numbers remain strictly gapless or monotonic upon creation failure with zero number reuse.",
+    "Telegram Backup Security & Single-Firm Isolation: Revoked Telegram accounts can never be reactivated by restoring older backups; global Telegram bot credentials are strictly filtered out of single-firm tenant exports.",
+    "Application-Wide Calendar Date Correction: Completed transition to canonical local calendar date formatters (YYYY-MM-DD), eliminating UTC/IST midnight boundary date slippage across expenses, payments, letters, and payroll.",
+    "Hardened Employee PIN Lockout: Scoped brute-force PIN lockout per client session/IP to protect administrative security while preventing firm-wide denial-of-service across legitimate employees."
+  ],
+  "1.0.409": [
+    "Quick Invoice Continuous Product Search: Instant auto-focus with cursor positioning upon opening Quick Add Items modal, enabling typing immediately without an extra click.",
+    "Dual-State Search Architecture: Disengaged visible input text from active product query filtering, automatically clearing search input on product selection while preserving displayed product results.",
+    "Consecutive Multi-Item Additions: Users can rapidly add multiple products and variants from the same search result set without having to retype the query.",
+    "Instant Search Renewal: Starting to type a new query immediately replaces previous search results and activates new filtering.",
+    "Seamless Mouse & Keyboard Interchangeability: Keyboard navigation and mouse card clicks work interchangeably, with automatic focus restoration back to the search input and zero focus stealing during quantity edits."
+  ],
+  "1.0.408": [
+    "Telegram Estimate-to-Invoice Conversion: Direct conversion of customer quotations into official tax invoices via Telegram Assistant, reusing the authoritative desktop conversion engine, financial calculations, stock deduction, and accounting entries.",
+    "Conversational Document Selection & Ineligibility Guards: Customer search-first flow with 5-record pagination, human-readable previews, and automated blocking of already-converted or cancelled estimates with one-click existing invoice downloads.",
+    "Standardized WhatsApp Handoff for Converted Invoices: Seamless delivery of official vector invoice PDF accompanied by tailored WhatsApp chat-link handoff (wa.me) with phone normalization.",
+    "Optional Mobile-Number Collection: Automatic mobile detection with explicit skip option and optional master customer record update during conversion flows.",
+    "Transaction Parity & Idempotency: Complete duplicate protection under retry and double-tap conditions via database pessimistic locking and authoritative tenant isolation."
+  ],
+  "1.0.407": [
+    "WhatsApp Document Handoff: Standardized wa.me chat-link handoff for eligible invoices, quotations, purchase orders, customer/vendor statements, and individual payslips with automatic phone normalization and one-time alternate number support.",
+    "Telegram Business Assistant — Six Authorized Operations: Completed end-to-end integration exposing strictly 6 business functions: Create Invoice/Quotation, Download Invoice/Quotation, Statements & Business Reports (Party, Customer, Firm, Forecast, Stock), Create/Download Purchase Orders, Employee Leaves/Advances/Payroll, and Record Expenses/Savings.",
+    "Settings Telegram Compact Redesign: Resolved flexbox hierarchy and visual clipping; streamlined into 4 compact cards: Bot Connection, Link Telegram Account, Authorized Accounts with Responsive Table, and Live Diagnostics & Telemetry.",
+    "Telegram Purchase Orders & Statements: Seamless issuance of purchase orders and instant download of official vector PDFs directly inside Telegram chat.",
+    "Mobile HR & Payroll Integration: Fast remote recording of employee leaves, salary advances with automatic balance tracking, and monthly payroll execution with payslip delivery.",
+    "Natural-Language Expense & Savings Tracking: Rapid recording of business expenses and savings deposits via plain chat commands or guided prompts."
+  ],
+  "1.0.406": [
+    "Telegram Business Assistant: Direct mobile Telegram integration enabling tax invoice generation, quotations, stock lookups, customer directory access, and instant PDF downloads with zero cloud hosting.",
+    "Polling Worker & Ingestion Hardening: Transactional lease claiming and orphan recovery prevents worker stall; Markdown entity parsing errors automatically fallback to plain text.",
+    "Targeted Device Pairing & Approval Workflow: Single-use Crockford Base32 challenge codes with optional target Telegram User ID binding; untargeted pairings require desktop owner approval.",
+    "Live Bot Diagnostics & Ping Tool: Real-time telemetry dashboard in Settings with poller state, circuit breaker status, update offsets, and outbound test messaging.",
+    "Debtors & Collections Workspace: Compact register density, automated settlement allocation rebalancing, customer statements, promise-to-pay tracking, and WhatsApp reminder focus stability."
+  ],
+  "1.0.405": [
+    "Settlement Allocation Rebalancing: Entering or modifying payment amount dynamically rebalances invoice allocations so allocations never exceed payment.",
+    "Input Focus & Cursor Stability: Preserved text cursor and focus across character typing in WhatsApp reminder modal and Settle Invoices forms.",
+    "Debtors Refresh & Visible Feedback: Added explicit 'Refreshing...' state, spinner, click lock, and success toast to Debtors & Collections workspace.",
+    "Modal Contrast & Styling Tokens: Hardened Promise to Pay, Log Activity, and Reschedule modals with high-contrast card backgrounds and standard theme tokens.",
+    "Debtor Register & Aging Reports: Export clean business CSV with full aging buckets and summary totals row; generate true formatted PDF Aging Reports.",
+    "Individual Customer Statement Download: One-click statement generation and PDF download directly from the Debtor Register table.",
+    "Party Details PO Preview Action: Standardized 'Preview / PDF' action button in Purchase Orders and Documents tabs opening the universal preview modal."
+  ],
+  "1.0.404": [
+    "Debtors & Collections Operating Center: Dedicated 5-sub-view receivables workspace (Overview, All Debtors, Overdue Invoices, Follow-ups, Statements & Reports) built directly into the Customers module.",
+    "Comprehensive Receivables Intelligence: Real-time 0–30, 31–60, 61–90, 90+ days aging buckets, customer risk classification, counterparty supplier link badge, and average payment delay tracking.",
+    "Promise-to-Pay System: Schedule, track, and manage customer payment commitments with automatic settlement reconciliation and collection timeline logging.",
+    "Overdue Invoices & Collection Queue: Unified firm-wide overdue tracking with aging badges and one-click settle, note, and WhatsApp collection reminders.",
+    "Statements & Bulk ZIP Export: Export debtor registers to CSV, Excel, and PDF aging reports, plus firm-scoped bulk customer statements ZIP streaming."
+  ],
   "1.0.401": [
     "Billing Workspace Multi-Document Reliability: Atomic numbering collision auto-recovery prevents HTTP 400 errors during concurrent invoice and quotation creation across multi-tab sessions.",
     "Quotation Number Uniqueness Constraint: Added database-level unique constraint (firm_id, estimate_number) ensuring strict quotation integrity and zero duplicate estimates.",

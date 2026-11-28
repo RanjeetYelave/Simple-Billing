@@ -41,6 +41,8 @@ jobs:
           cache: maven
 
       - name: Build and Run Backend Maven Tests (Unit, Integration, Regression, E2E)
+        env:
+          MAVEN_OPTS: "-Xmx3072m"
         run: |
           mvn clean test --batch-mode
 

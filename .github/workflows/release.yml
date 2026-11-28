@@ -506,7 +506,7 @@ jobs:
           }
 
           Write-Host "Executing uninstaller: $uninstaller /S..."
-          $uninstProc = Start-Process -FilePath $uninstaller -ArgumentList "/S", "_?=$installDir" -Wait -PassThru
+          $uninstProc = Start-Process -FilePath $uninstaller -ArgumentList "/S" -Wait -PassThru
           Write-Host "Uninstaller finished with exit code: $($uninstProc.ExitCode)"
           if ($uninstProc.ExitCode -ne 0) {
             throw "Uninstaller exited with non-zero exit code: $($uninstProc.ExitCode)"

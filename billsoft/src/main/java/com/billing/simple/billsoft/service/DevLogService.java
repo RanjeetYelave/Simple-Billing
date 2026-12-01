@@ -59,6 +59,10 @@ public class DevLogService {
         return Paths.get(userHome, ".rupeecrm", "logs", "developer-debug.log");
     }
 
+    public boolean isEnabled() {
+        return devLogsEnabled.get();
+    }
+
     public synchronized Map<String, Object> getStatus() {
         Map<String, Object> status = new HashMap<>();
         status.put("enabled", devLogsEnabled.get());

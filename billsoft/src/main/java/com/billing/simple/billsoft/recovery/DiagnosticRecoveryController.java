@@ -476,29 +476,34 @@ public class DiagnosticRecoveryController {
         return ResponseEntity.ok(resp);
     }
 
-    // 11. Download Logs
+    // 11. Download Logs (Always sanitized, falls back to retained ring-buffer logs if verbose file not yet created)
     @GetMapping("/logs/download")
     public ResponseEntity<?> downloadLogs(HttpServletRequest request) {
         if (!isAuthorized(request)) {
             return unauthorizedResponse();
         }
         try {
+            StringBuilder combined = new StringBuilder();
+            String buffered = logService.exportAllBufferedLogs(true);
             File logFile = logService.getLogFile();
-            if (!logFile.exists() || !logFile.isFile()) {
-                Map<String, Object> err = new HashMap<>();
-                err.put("success", false);
-                err.put("code", "LOG_NOT_FOUND");
-                err.put("message", "Debug log file has not been created yet.");
-                return ResponseEntity.status(HttpStatus.NOT_FOUND).body(err);
+            if (logFile.exists() && logFile.isFile() && logFile.length() > 0) {
+                List<String> fileLines = java.nio.file.Files.readAllLines(logFile.toPath(), java.nio.charset.StandardCharsets.UTF_8);
+                for (String fl : fileLines) {
+                    combined.append(logService.sanitizeLine(fl)).append("\n");
+                }
+            } else if (buffered != null && !buffered.isBlank()) {
+                combined.append(buffered).append("\n");
             }
-
-            org.springframework.core.io.FileSystemResource resource = new org.springframework.core.io.FileSystemResource(logFile);
+            byte[] bytes = combined.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            String timestamp = java.time.LocalDateTime.now()
+                    .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd-HHmmss"));
+            String filename = "rupeecrm-diagnostic-logs-" + timestamp + ".txt";
 
             return ResponseEntity.ok()
-                    .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + logFile.getName() + "\"")
+                    .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
                     .contentType(MediaType.TEXT_PLAIN)
-                    .contentLength(logFile.length())
-                    .body(resource);
+                    .contentLength(bytes.length)
+                    .body(bytes);
         } catch (Exception e) {
             log.error("Failed to download log file: {}", e.getMessage(), e);
             Map<String, Object> err = new HashMap<>();

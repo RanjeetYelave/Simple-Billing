@@ -1,6 +1,7 @@
 package com.billing.simple.billsoft.entities;
 
 import com.fasterxml.jackson.annotation.JsonBackReference;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -99,6 +100,7 @@ public class PurchaseOrderItem {
     }
 
     @Transient
+    @JsonProperty(access = JsonProperty.Access.READ_ONLY)
     public BigDecimal getPendingQuantity() {
         BigDecimal ord = quantity != null ? quantity : BigDecimal.ZERO;
         BigDecimal rec = receivedQuantity != null ? receivedQuantity : BigDecimal.ZERO;

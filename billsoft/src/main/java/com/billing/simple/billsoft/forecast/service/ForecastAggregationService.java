@@ -193,7 +193,7 @@ public class ForecastAggregationService {
         }
 
         metricsRepo.saveAll(toSave);
-        log.info("Batch aggregated {} daily metrics records across firm {}", toSave.size(), firmId);
+        log.debug("Batch aggregated {} daily metrics records across firm {}", toSave.size(), firmId);
         return toSave.size();
     }
 

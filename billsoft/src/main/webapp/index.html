@@ -56478,8 +56478,17 @@ function PartyDetailModal({
                   let color = '#94a3b8';
                   if (line.includes('WARN')) color = '#fbbf24';
                   else if (line.includes('ERROR') || line.includes('FATAL')) color = '#f87171';
+                  else if (line.includes(' API - ') || line.includes(' INFO  API ')) color = '#22d3ee';
                   else if (line.includes('INFO')) color = '#38bdf8';
-                  return React.createElement('div', { key: idx, style: { color, padding: '1px 0' } }, line);
+                  return React.createElement('div', {
+                    key: idx,
+                    style: {
+                      color,
+                      padding: '2px 0',
+                      whiteSpace: 'pre-wrap',
+                      borderBottom: '1px solid rgba(255,255,255,0.04)'
+                    }
+                  }, line);
                 })
           ),
 

@@ -1704,10 +1704,14 @@
       es.addEventListener('log', function(e) {
         try {
           const entry = JSON.parse(e.data);
-          if (entry && entry.seq != null) {
+          if (entry && entry.nextSeq != null) {
+            lastLogSeq = entry.nextSeq;
+          } else if (entry && entry.seq != null) {
             lastLogSeq = entry.seq;
           }
-          if (entry && entry.formatted) {
+          if (entry && Array.isArray(entry.lines)) {
+            appendLiveLogs(entry.lines);
+          } else if (entry && entry.formatted) {
             appendLiveLogs([entry.formatted]);
           } else if (typeof entry === 'string') {
             appendLiveLogs([entry]);
@@ -1727,7 +1731,10 @@
           }
           const win = document.getElementById('terminalLogWindow');
           if (win) {
-            win.innerHTML = '<span class="terminal-line log-warn">[Diagnostic stream resynchronized with server sequence]</span>';
+            win.innerHTML = '<div class="terminal-line log-warn">[Diagnostic stream resynchronized with server sequence]</div>';
+          }
+          if (data && Array.isArray(data.lines) && data.lines.length > 0) {
+            appendLiveLogs(data.lines);
           }
         } catch (err) {
           console.error('Failed to parse resync event:', err);
@@ -1763,12 +1770,15 @@
       const isNearBottom = (win.scrollHeight - win.scrollTop - win.clientHeight) < 30;
 
       let html = '';
-      for (const line of newLines) {
+      for (const rawLine of newLines) {
+        if (rawLine == null || rawLine === '') continue;
+        const line = String(rawLine);
         let cls = '';
         if (line.includes('WARN')) cls = 'log-warn';
         else if (line.includes('ERROR') || line.includes('FATAL')) cls = 'log-error';
+        else if (line.includes(' API - ') || line.includes(' INFO  API ')) cls = 'log-info';
         else if (line.includes('INFO')) cls = 'log-info';
-        html += `<span class="terminal-line ${cls}">${escapeHtml(line)}</span>`;
+        html += `<div class="terminal-line ${cls}" style="white-space:pre-wrap;border-bottom:1px solid rgba(255,255,255,0.04);padding:2px 0;">${escapeHtml(line)}</div>`;
       }
 
       // If initial placeholder is still present, clear it

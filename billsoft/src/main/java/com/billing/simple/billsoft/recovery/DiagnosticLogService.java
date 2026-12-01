@@ -2,9 +2,12 @@ package com.billing.simple.billsoft.recovery;
 
 import ch.qos.logback.classic.LoggerContext;
 import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.classic.spi.IThrowableProxy;
+import ch.qos.logback.classic.spi.ThrowableProxyUtil;
 import ch.qos.logback.core.AppenderBase;
 import com.billing.simple.billsoft.service.DevLogService;
 import jakarta.annotation.PostConstruct;
+import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -39,6 +42,9 @@ public class DiagnosticLogService {
     private static final Pattern SESSION_ID_PATTERN = Pattern.compile("(?i)(jsessionid=|rupee_diag_session=)[a-zA-Z0-9._\\-]+");
     private static final Pattern CARD_NUMBER_PATTERN = Pattern.compile("\\b(?:\\d[ -]*?){13,16}\\b");
     private static final Pattern JDBC_CRED_PATTERN = Pattern.compile("(?i)(password|pwd)=[^;&\\s]+");
+    private static final Pattern TELEGRAM_TOKEN_PATTERN = Pattern.compile("\\b\\d{7,12}:[A-Za-z0-9_•*-]{8,}\\b");
+    private static final Pattern GITHUB_PAT_PATTERN = Pattern.compile("\\b(?:ghp|gho|ghu|ghs|ghr|github_pat)_[A-Za-z0-9_]{10,}\\b");
+    private static final Pattern HEADER_CRED_PATTERN = Pattern.compile("(?i)(X-Auth-Token|X-Diagnostic-Key|X-Master-Password|diagnosticKey)\\s*[:=]\\s*[^\\s,;}{]+");
 
     private final DevLogService devLogService;
     private final ConcurrentLinkedDeque<LogEntry> ringBuffer = new ConcurrentLinkedDeque<>();
@@ -53,6 +59,16 @@ public class DiagnosticLogService {
     @PostConstruct
     public void init() {
         attachLiveLogAppender();
+    }
+
+    @PreDestroy
+    public void shutdown() {
+        for (LogSubscriber sub : subscribers) {
+            try {
+                sub.getEmitter().complete();
+            } catch (Exception ignored) {}
+        }
+        subscribers.clear();
     }
 
     public synchronized void ensureAppenderAttached() {
@@ -120,7 +136,23 @@ public class DiagnosticLogService {
         if (logger != null && logger.length() > 36) {
             logger = logger.substring(logger.length() - 36);
         }
-        return ts + " [" + thread + "] " + level + " " + logger + " - " + event.getFormattedMessage();
+        String msg = event.getFormattedMessage() != null ? event.getFormattedMessage() : "";
+        Map<String, String> mdc = event.getMDCPropertyMap();
+        String reqId = mdc != null ? mdc.get("requestId") : null;
+        String reqPrefix = (reqId != null && !reqId.isBlank() && !msg.contains("Request ID:"))
+                ? "[req:" + reqId + "] "
+                : "";
+        StringBuilder sb = new StringBuilder();
+        sb.append(ts).append(" [").append(thread).append("] ").append(level).append(" ").append(logger)
+          .append(" - ").append(reqPrefix).append(msg);
+        IThrowableProxy tp = event.getThrowableProxy();
+        if (tp != null) {
+            String stack = ThrowableProxyUtil.asString(tp);
+            if (stack != null && !stack.isBlank()) {
+                sb.append("\n").append(stack.stripTrailing());
+            }
+        }
+        return sb.toString();
     }
 
     /**
@@ -244,6 +276,9 @@ public class DiagnosticLogService {
         sanitized = SESSION_ID_PATTERN.matcher(sanitized).replaceAll("$1***REDACTED_SESSION***");
         sanitized = CARD_NUMBER_PATTERN.matcher(sanitized).replaceAll("****-****-****-****");
         sanitized = JDBC_CRED_PATTERN.matcher(sanitized).replaceAll("$1=***REDACTED***");
+        sanitized = TELEGRAM_TOKEN_PATTERN.matcher(sanitized).replaceAll("***REDACTED_TELEGRAM_TOKEN***");
+        sanitized = GITHUB_PAT_PATTERN.matcher(sanitized).replaceAll("***REDACTED_PAT***");
+        sanitized = HEADER_CRED_PATTERN.matcher(sanitized).replaceAll("$1: ***REDACTED***");
         return sanitized;
     }
 
@@ -294,13 +329,18 @@ public class DiagnosticLogService {
             Map<String, Object> initial = getLogsSince(sinceSeq, 200, sanitize);
             @SuppressWarnings("unchecked")
             List<String> lines = (List<String>) initial.get("lines");
-            if (lines != null) {
-                for (String line : lines) {
-                    emitter.send(SseEmitter.event().name("log").data(line));
-                }
-            }
+            long nextSeq = initial.get("nextSeq") instanceof Number ? ((Number) initial.get("nextSeq")).longValue() : 0L;
             if (Boolean.TRUE.equals(initial.get("resyncRequired"))) {
-                emitter.send(SseEmitter.event().name("resync").data("true"));
+                Map<String, Object> resyncPayload = new HashMap<>();
+                resyncPayload.put("resyncRequired", true);
+                resyncPayload.put("lines", lines != null ? lines : List.of());
+                resyncPayload.put("nextSeq", nextSeq);
+                emitter.send(SseEmitter.event().name("resync").data(resyncPayload));
+            } else if (lines != null && !lines.isEmpty()) {
+                Map<String, Object> batchPayload = new HashMap<>();
+                batchPayload.put("lines", lines);
+                batchPayload.put("nextSeq", nextSeq);
+                emitter.send(SseEmitter.event().name("log").data(batchPayload));
             }
         } catch (Exception e) {
             log.debug("Failed to send initial SSE log snapshot: {}", e.getMessage());
@@ -315,7 +355,10 @@ public class DiagnosticLogService {
         for (LogSubscriber sub : subscribers) {
             try {
                 String line = sub.isSanitize() ? sanitizeLine(entry.getFormatted()) : entry.getFormatted();
-                sub.getEmitter().send(SseEmitter.event().name("log").data(line));
+                Map<String, Object> payload = new HashMap<>();
+                payload.put("seq", entry.getSequence());
+                payload.put("formatted", line);
+                sub.getEmitter().send(SseEmitter.event().name("log").data(payload));
             } catch (Exception e) {
                 dead.add(sub);
             }

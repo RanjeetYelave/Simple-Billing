@@ -92,8 +92,7 @@ public class TelegramPollerService {
                 String token = tokenOpt.get().getConfigValue().trim();
                 if (token.matches("^[0-9]+:[a-zA-Z0-9_-]+$")) {
                     this.inMemoryBotToken = token;
-                    log.info("Telegram bot token successfully loaded from local database configuration (masked: {}).",
-                            maskToken(token));
+                    log.info("Telegram bot token successfully loaded from local database configuration.");
                     TelegramConfig config = getOrCreateConfig();
                     if (Boolean.TRUE.equals(config.getIsEnabled())
                             && !Boolean.TRUE.equals(config.getCircuitBreakerTripped())) {
@@ -128,8 +127,7 @@ public class TelegramPollerService {
                     .orElse(new AppConfig(TELEGRAM_BOT_TOKEN_KEY, trimmed));
             cfg.setConfigValue(trimmed);
             appConfigRepo.save(cfg);
-            log.info("Telegram bot token persisted to local H2 database (key: {}, masked: {}).", TELEGRAM_BOT_TOKEN_KEY,
-                    maskToken(trimmed));
+            log.info("Telegram bot token persisted to local H2 database (key: {}).", TELEGRAM_BOT_TOKEN_KEY);
         }
 
         TelegramConfig config = getOrCreateConfig();

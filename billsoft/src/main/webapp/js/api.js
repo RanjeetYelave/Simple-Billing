@@ -1640,6 +1640,14 @@ const API = {
       body: { enabled }
     }),
     exportDevLogsUrl: () => `${API.BASE_URL}/api/system/dev-logs/export`,
+    getDeveloperAccessStatus: () => API._json('/api/system/developer-access/status'),
+    verifyDeveloperPin: (pin) => API._json('/api/system/developer-access/verify', {
+      method: 'POST',
+      body: { pin }
+    }),
+    lockDeveloperAccess: () => API._json('/api/system/developer-access/lock', {
+      method: 'POST'
+    }),
     metrics: () => API._json('/api/health/metrics'),
     health: () => API._json('/api/health'),
     diagnostics: () => API._json('/api/health/diagnostics'),

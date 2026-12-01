@@ -88,32 +88,42 @@ runTest('4.1: SettingsIntegrations component is defined', () => {
   assert(indexHtml.includes('Official Store WhatsApp Number'), 'Store WhatsApp number field missing');
 });
 
-// ─── SUITE 5: DATA & SYSTEM WORKSPACE WITH 6 SUBSECTIONS ───
-console.log('\n--- Suite 5: Data & System Workspace with 6 Subsections ---');
+// ─── SUITE 5: DATA & SYSTEM WORKSPACE WITH SEPARATED DEVELOPER ACCESS & DEMO MODE ───
+console.log('\n--- Suite 5: Data & System Workspace (Developer Access & Demo Mode Separation) ---');
 
-runTest('5.1: SettingsDataAndSystem declares the 6 approved subsections', () => {
+runTest('5.1: SettingsDataAndSystem declares the 5 approved subsections', () => {
   assert(indexHtml.includes('function SettingsDataAndSystem('), 'SettingsDataAndSystem missing');
   assert(indexHtml.includes("id: 'backup', label: 'Backup & Vault'"), 'Backup & Vault subtab missing');
   assert(indexHtml.includes("id: 'updates', label: 'Software Updates'"), 'Software Updates subtab missing');
   assert(indexHtml.includes("id: 'licensing', label: 'Licensing & About'"), 'Licensing & About subtab missing');
-  assert(indexHtml.includes("id: 'diagnostics', label: 'System Diagnostics'"), 'System Diagnostics subtab missing');
+  assert(indexHtml.includes("id: 'diagnostics', label: 'Developer Access'"), 'Developer Access subtab missing');
   assert(indexHtml.includes("id: 'demo', label: 'Demo Mode'"), 'Demo Mode subtab missing');
-  assert(indexHtml.includes("id: 'maintenance', label: 'Maintenance'"), 'Maintenance subtab missing');
 });
 
-runTest('5.2: System Diagnostics provides API test suite, tenant audit, and consoles', () => {
+runTest('5.2: Developer Access gates System Diagnostics and Verbose Developer Logging', () => {
+  assert(indexHtml.includes('API.system.getDeveloperAccessStatus'), 'Developer Access status check missing');
+  assert(indexHtml.includes('API.system.verifyDeveloperPin'), 'Developer Access PIN verification missing');
+  assert(indexHtml.includes('API.system.lockDeveloperAccess'), 'Developer Access lock action missing');
   assert(indexHtml.includes('API Test Suite Runner'), 'API Test Suite Runner missing');
   assert(indexHtml.includes('/api/diagnostics/api-suite'), 'API Test Suite endpoint missing');
   assert(indexHtml.includes('Tenant Data Integrity Audit'), 'Tenant Data Integrity Audit missing');
   assert(indexHtml.includes('/api/diagnostics/tenant-integrity-audit'), 'Tenant audit endpoint missing');
-  assert(indexHtml.includes('Open System Recovery Environment'), 'Recovery console link missing');
-  assert(indexHtml.includes('Download Diagnostic Log Buffer'), 'Log buffer download missing');
-});
-
-runTest('5.3: Maintenance provides Verbose Developer Logging and Factory Reset', () => {
   assert(indexHtml.includes('Verbose Developer Logging'), 'Verbose developer logging missing');
   assert(indexHtml.includes('devLogsEnabled'), 'devLogsEnabled state missing');
-  assert(indexHtml.includes('System Factory Reset'), 'Factory reset card missing');
+  assert(indexHtml.includes('Export Dev Logs'), 'Export Dev Logs link missing');
+});
+
+runTest('5.3: Demo Mode is separated into DemoModeWorkspace without exposing PINs', () => {
+  assert(indexHtml.includes('js/components/DemoModeWorkspace.js'), 'DemoModeWorkspace.js script include missing');
+  assert(indexHtml.includes('window.DemoModeWorkspace'), 'DemoModeWorkspace render missing');
+  assert(!indexHtml.includes('Default access PIN'), 'Default access PIN text must not appear in index.html');
+  const startIdx = indexHtml.indexOf('function SettingsDataAndSystem(');
+  const endIdx = indexHtml.indexOf('function SettingsHub(');
+  const settingsDataBlock = indexHtml.slice(startIdx, endIdx);
+  assert(!settingsDataBlock.includes('0000') && !settingsDataBlock.includes('9999'), 'Demo/Developer PINs must not be exposed in SettingsDataAndSystem');
+  const demoWsPath = path.resolve(__dirname, '../../../billsoft/src/main/webapp/js/components/DemoModeWorkspace.js');
+  const demoWs = fs.readFileSync(demoWsPath, 'utf8');
+  assert(!demoWs.includes('0000') && !demoWs.includes('9999'), 'PINs must not be exposed in DemoModeWorkspace.js');
 });
 
 // ─── SUITE 6: RELOCATED PREFERENCES & EMPLOYEE PIN ───

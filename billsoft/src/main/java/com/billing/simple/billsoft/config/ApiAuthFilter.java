@@ -41,6 +41,28 @@ public class ApiAuthFilter implements Filter {
         // Set strict Referrer-Policy on all API responses to prevent token leakage in Referer headers
         response.setHeader("Referrer-Policy", "no-referrer");
 
+        // Localhost-only diagnostics, telemetry, developer logging & developer access endpoints
+        // (Must NOT require repeated user session tokens, but MUST reject non-loopback remote clients)
+        if (uri.startsWith("/api/diagnostics/")
+                || uri.equals("/api/system/dev-logs")
+                || uri.startsWith("/api/system/dev-logs/")
+                || uri.equals("/api/system/heartbeat")
+                || uri.equals("/api/statistics/storage")
+                || uri.startsWith("/api/system/developer-access")) {
+            String remoteAddr = request.getRemoteAddr();
+            boolean isLoopback = "127.0.0.1".equals(remoteAddr)
+                    || "0:0:0:0:0:0:0:1".equals(remoteAddr)
+                    || "::1".equals(remoteAddr);
+            if (!isLoopback) {
+                response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                response.setContentType("application/json");
+                response.getWriter().write("{\"error\":\"Forbidden: Localhost access only\"}");
+                return;
+            }
+            chain.doFilter(req, res);
+            return;
+        }
+
         // Public/exempt API paths (or endpoints with self-enforced master password / session / bridge-secret authorization)
         if (uri.startsWith("/api/auth/") || uri.startsWith("/api/health") || uri.startsWith("/api/recovery/")
                 || uri.startsWith("/api/internal/telegram/")

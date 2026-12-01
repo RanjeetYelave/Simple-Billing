@@ -67,6 +67,7 @@
   <script src="js/components/DebtorsCollectionsWorkspace.js?v=20261126_v1"></script>
   <script src="js/components/SettingsTelegram.js?v=20261127_v2"></script>
   <script src="js/components/DiagnosticsWorkspace.js?v=20261202_v1"></script>
+  <script src="js/components/DemoModeWorkspace.js?v=20261202_v1"></script>
   <script src="js/featureLock.js"></script>
   <script src="js/modalLayerManager.js?v=20261112_v1"></script>
 
@@ -46276,9 +46277,17 @@ function PartyDetailModal({
     // ─── SETTINGS DATA & SYSTEM ───
     function SettingsDataAndSystem({ initialSubtab, onStartUpdate, onInstallStaged }) {
       const [subtab, setSubtab] = useState(() => {
-        const valid = ['backup', 'updates', 'licensing', 'diagnostics', 'demo', 'maintenance'];
+        if (initialSubtab === 'maintenance') return 'diagnostics';
+        const valid = ['backup', 'updates', 'licensing', 'diagnostics', 'demo'];
         return valid.includes(initialSubtab) ? initialSubtab : 'backup';
       });
+
+      // Developer Access session gate (re-locks on app restart)
+      const [devUnlocked, setDevUnlocked] = useState(() => Boolean(window.__rupeecrmDevUnlocked));
+      const [devChecking, setDevChecking] = useState(false);
+      const [devPinInput, setDevPinInput] = useState('');
+      const [devPinError, setDevPinError] = useState('');
+      const [devSubmitting, setDevSubmitting] = useState(false);
 
       // Diagnostics suite state
       const [diagLoading, setDiagLoading] = useState(false);
@@ -46300,7 +46309,29 @@ function PartyDetailModal({
       }, []);
 
       useEffect(() => {
-        if (subtab === 'maintenance' && typeof API !== 'undefined' && API.system && typeof API.system.getDevLogs === 'function') {
+        if (subtab !== 'diagnostics') return;
+        let cancelled = false;
+        if (typeof API !== 'undefined' && API.system && typeof API.system.getDeveloperAccessStatus === 'function') {
+          setDevChecking(true);
+          API.system.getDeveloperAccessStatus().then(res => {
+            if (cancelled) return;
+            const unlocked = Boolean(res && res.unlocked);
+            setDevUnlocked(unlocked);
+            window.__rupeecrmDevUnlocked = unlocked;
+          }).catch(() => {
+            if (!cancelled) {
+              setDevUnlocked(false);
+              window.__rupeecrmDevUnlocked = false;
+            }
+          }).finally(() => {
+            if (!cancelled) setDevChecking(false);
+          });
+        }
+        return () => { cancelled = true; };
+      }, [subtab]);
+
+      useEffect(() => {
+        if (subtab === 'diagnostics' && devUnlocked && typeof API !== 'undefined' && API.system && typeof API.system.getDevLogs === 'function') {
           API.system.getDevLogs().then(res => {
             if (res) {
               setDevLogsEnabled(Boolean(res.enabled));
@@ -46308,7 +46339,43 @@ function PartyDetailModal({
             }
           }).catch(() => {});
         }
-      }, [subtab]);
+      }, [subtab, devUnlocked]);
+
+      const handleUnlockDeveloperAccess = async (e) => {
+        if (e && e.preventDefault) e.preventDefault();
+        if (!devPinInput.trim() || devSubmitting) return;
+        setDevSubmitting(true);
+        setDevPinError('');
+        try {
+          const res = await API.system.verifyDeveloperPin(devPinInput.trim());
+          if (res && res.unlocked) {
+            setDevUnlocked(true);
+            window.__rupeecrmDevUnlocked = true;
+            setDevPinInput('');
+            setDevPinError('');
+            window.showToast && window.showToast('Developer Access unlocked for this session', 'success');
+          } else {
+            setDevPinError('Invalid Developer PIN.');
+          }
+        } catch (err) {
+          setDevPinError((err && err.message) || 'Invalid Developer PIN.');
+        } finally {
+          setDevSubmitting(false);
+        }
+      };
+
+      const handleLockDeveloperAccess = async () => {
+        try {
+          if (typeof API !== 'undefined' && API.system && typeof API.system.lockDeveloperAccess === 'function') {
+            await API.system.lockDeveloperAccess();
+          }
+        } catch (_) {}
+        setDevUnlocked(false);
+        window.__rupeecrmDevUnlocked = false;
+        setDevPinInput('');
+        setDevPinError('');
+        window.showToast && window.showToast('Developer Access locked', 'info');
+      };
 
       const handleRunApiSuite = async () => {
         setDiagLoading(true);
@@ -46367,9 +46434,8 @@ function PartyDetailModal({
             { id: 'backup', label: 'Backup & Vault', icon: '💾' },
             { id: 'updates', label: 'Software Updates', icon: '🔄' },
             { id: 'licensing', label: 'Licensing & About', icon: '🛡️', domId: 'settings-tab-legal' },
-            { id: 'diagnostics', label: 'System Diagnostics', icon: '🩺' },
-            { id: 'demo', label: 'Demo Mode', icon: '🎭' },
-            { id: 'maintenance', label: 'Maintenance', icon: '⚙️' }
+            { id: 'diagnostics', label: 'Developer Access', icon: '🛠️' },
+            { id: 'demo', label: 'Demo Mode', icon: '🎭' }
           ].map(p => {
             const isActive = subtab === p.id;
             return React.createElement('button', {
@@ -46395,20 +46461,124 @@ function PartyDetailModal({
           React.createElement(CreditsHelpdesk, null)
         ),
 
-        // Subtab: System Diagnostics (3-Tab Consolidated Workspace)
+        // Subtab: Developer Access (PIN-gated for current session: System Diagnostics & Verbose Developer Logging)
         subtab === 'diagnostics' && (
-          window.DiagnosticsWorkspace
-            ? React.createElement(window.DiagnosticsWorkspace, {
-                initialTab: window.__billsoftDiagTab || 'business',
-                onOpenBackup: () => setSubtab('backup'),
-                onRunApiSuite: handleRunApiSuite,
-                onRunTenantAudit: handleRunTenantAudit,
-                diagLoading,
-                auditLoading,
-                diagResult,
-                auditResult
-              })
+          !devUnlocked
+            ? React.createElement('div', {
+                className: 'card',
+                style: {
+                  padding: '28px 32px',
+                  borderRadius: 16,
+                  maxWidth: 520,
+                  margin: '12px auto',
+                  border: '1px solid var(--border)'
+                }
+              },
+                React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12, marginBottom: 12 } },
+                  React.createElement('div', {
+                    style: {
+                      width: 44, height: 44, borderRadius: 12,
+                      background: 'rgba(37,99,235,0.12)', color: '#2563eb',
+                      display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.4rem'
+                    }
+                  }, '🛠️'),
+                  React.createElement('div', null,
+                    React.createElement('h3', { style: { margin: 0, fontSize: '1.15rem', fontWeight: 700 } }, 'Developer Access'),
+                    React.createElement('p', { style: { margin: '2px 0 0', fontSize: '0.84rem', color: 'var(--text-secondary)' } },
+                      'Locked for this application session. Enter the Developer PIN to continue.'
+                    )
+                  )
+                ),
+                React.createElement('p', { style: { fontSize: '0.86rem', color: 'var(--text-secondary)', lineHeight: 1.5, margin: '0 0 16px' } },
+                  'Unlocking grants access to System Diagnostics & Health Telemetry, Verbose Developer Logging, and Developer Log Export until RupeeCRM is restarted or locked.'
+                ),
+                React.createElement('form', {
+                  onSubmit: handleUnlockDeveloperAccess,
+                  style: { display: 'flex', flexDirection: 'column', gap: 12 }
+                },
+                  React.createElement('div', { style: { display: 'flex', gap: 10, alignItems: 'center' } },
+                    React.createElement('input', {
+                      type: 'password',
+                      inputMode: 'numeric',
+                      autoComplete: 'off',
+                      placeholder: 'Enter Developer PIN',
+                      value: devPinInput,
+                      disabled: devChecking || devSubmitting,
+                      onChange: (e) => {
+                        setDevPinInput(e.target.value);
+                        if (devPinError) setDevPinError('');
+                      },
+                      style: {
+                        flex: 1,
+                        padding: '10px 14px',
+                        borderRadius: 10,
+                        border: '1px solid var(--border)',
+                        background: 'var(--bg-secondary, #f8fafc)',
+                        color: 'var(--text)',
+                        fontSize: '0.95rem',
+                        letterSpacing: '0.12em'
+                      }
+                    }),
+                    React.createElement('button', {
+                      type: 'submit',
+                      className: 'btn btn-primary',
+                      disabled: devChecking || devSubmitting || !devPinInput.trim(),
+                      style: { padding: '10px 18px', fontWeight: 700, whiteSpace: 'nowrap' }
+                    }, devSubmitting ? 'Verifying...' : 'Unlock Developer Access')
+                  ),
+                  devPinError && React.createElement('div', {
+                    role: 'alert',
+                    style: {
+                      padding: '8px 12px',
+                      borderRadius: 8,
+                      background: 'rgba(239,68,68,0.1)',
+                      color: 'var(--danger, #dc2626)',
+                      fontSize: '0.84rem',
+                      fontWeight: 600
+                    }
+                  }, devPinError)
+                )
+              )
             : React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 20 } },
+                // Developer Session Bar
+                React.createElement('div', {
+                  className: 'card',
+                  style: {
+                    padding: '12px 18px',
+                    borderRadius: 12,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    gap: 10,
+                    background: 'rgba(16,185,129,0.06)',
+                    border: '1px solid rgba(16,185,129,0.28)'
+                  }
+                },
+                  React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.88rem', fontWeight: 600 } },
+                    React.createElement('span', null, '🔓'),
+                    React.createElement('span', null, 'Developer Access Unlocked (Current Session)')
+                  ),
+                  React.createElement('button', {
+                    type: 'button',
+                    className: 'btn btn-outline btn-sm',
+                    onClick: handleLockDeveloperAccess
+                  }, '🔒 Lock Developer Access')
+                ),
+
+                // Section 1: System Diagnostics & Health Telemetry
+                window.DiagnosticsWorkspace
+                  ? React.createElement(window.DiagnosticsWorkspace, {
+                      initialTab: window.__billsoftDiagTab || 'business',
+                      onOpenBackup: () => setSubtab('backup'),
+                      onRunApiSuite: handleRunApiSuite,
+                      onRunTenantAudit: handleRunTenantAudit,
+                      diagLoading,
+                      auditLoading,
+                      diagResult,
+                      auditResult
+                    })
+                  : React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 20 } },
           // Header Card
           React.createElement('div', {
             className: 'card',
@@ -46507,134 +46677,60 @@ function PartyDetailModal({
               }, '📥 Download Diagnostic Log Buffer')
             )
           )
-        )),
-
-        // Subtab: Demo Mode
-        subtab === 'demo' && React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 20 } },
-          React.createElement('div', {
-            className: 'card',
-            style: {
-              padding: '24px 28px',
-              borderRadius: 16,
-              border: isDemoActive ? '2px solid #d97706' : '1px solid rgba(217, 119, 6, 0.35)',
-              background: isDemoActive ? 'rgba(217, 119, 6, 0.04)' : 'inherit'
-            }
-          },
-            React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 } },
-              React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12 } },
-                React.createElement('div', { style: { fontSize: '1.5rem', padding: 10, borderRadius: 12, background: 'rgba(217,119,6,0.12)', color: '#d97706' } }, '🎭'),
-                React.createElement('div', null,
-                  React.createElement('h3', { style: { margin: 0, fontSize: '1.15rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 } },
-                    'Sales Evaluation & Demo Mode',
-                    isDemoActive && React.createElement('span', { className: 'rcrm-demo-pill' }, 'ACTIVE')
+                // Section 2: Verbose Developer Logging & Export
+                React.createElement('div', { className: 'card', style: { padding: '24px 28px', borderRadius: 14 } },
+                  React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 12 } },
+                    React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12 } },
+                      React.createElement('div', { style: { width: 40, height: 40, borderRadius: 10, background: 'rgba(234,88,12,0.12)', color: '#ea580c', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.3rem' } }, '📝'),
+                      React.createElement('div', null,
+                        React.createElement('h3', { style: { margin: 0, fontSize: '1.15rem', fontWeight: 700 } }, 'Verbose Developer Logging'),
+                        React.createElement('p', { style: { margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' } },
+                          'Record comprehensive SQL queries, IPC payloads, and stack traces for deep technical analysis.'
+                        )
+                      )
+                    ),
+                    React.createElement('label', { className: 'switch' },
+                      React.createElement('input', {
+                        type: 'checkbox',
+                        checked: devLogsEnabled,
+                        onChange: handleToggleDevLogs
+                      }),
+                      React.createElement('span', { className: 'slider' })
+                    )
                   ),
-                  React.createElement('p', { style: { margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' } }, 'Explore RupeeCRM with preloaded fictional business data without modifying your real database.')
+                  React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--border)', paddingTop: 14, flexWrap: 'wrap', gap: 12 } },
+                    React.createElement('span', { style: { fontSize: '0.85rem', color: 'var(--text-secondary)' } },
+                      devLogsEnabled ? `Active logging buffer: ${devLogCount} lines recorded` : 'Logging buffer idle'
+                    ),
+                    React.createElement('a', {
+                      href: typeof API !== 'undefined' && API.system && API.system.exportDevLogsUrl ? API.system.exportDevLogsUrl() : '/api/system/dev-logs/export',
+                      className: 'btn btn-outline btn-sm',
+                      style: { textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 6 }
+                    }, '📥 Export Dev Logs')
+                  )
                 )
               )
-            ),
-            React.createElement('p', { style: { fontSize: '0.88rem', color: 'var(--text)', lineHeight: 1.5, margin: '0 0 16px 0' } },
-              'Demo Mode loads 3 fictional companies (Apex Electronics, GreenLeaf Organics, Metro Retailers) with realistic invoices, inventory, purchase orders, and HR records. All changes remain completely isolated to a temporary evaluation database.'
-            ),
-            React.createElement('div', {
-              style: {
-                background: 'var(--bg-secondary, #f8fafc)', border: '1px solid var(--border)', padding: '14px 18px',
-                borderRadius: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12
-              }
-            },
-              React.createElement('div', { style: { fontSize: '0.85rem', color: 'var(--text-secondary)' } },
-                'Default access PIN: ',
-                React.createElement('code', { style: { fontWeight: 700, padding: '2px 6px', background: 'var(--bg-card)', borderRadius: 4, border: '1px solid var(--border)' } }, '0000')
-              ),
-              isDemoActive
-                ? React.createElement('div', { style: { display: 'flex', gap: 8 } },
-                    React.createElement('button', {
-                      type: 'button',
-                      className: 'btn btn-outline btn-sm',
-                      onClick: () => {
-                        if (typeof window !== 'undefined' && typeof window.handleResetDemoDatabase === 'function') {
-                          window.handleResetDemoDatabase();
-                        }
-                      }
-                    }, '🔄 Reset Demo Data'),
-                    React.createElement('button', {
-                      type: 'button',
-                      className: 'btn btn-danger btn-sm',
-                      onClick: () => {
-                        if (typeof window !== 'undefined' && typeof window.__rupeecrmOpenDemoExitModal === 'function') {
-                          window.__rupeecrmOpenDemoExitModal();
-                        }
-                      }
-                    }, '✕ Exit Demo Mode')
-                  )
-                : React.createElement('button', {
-                    type: 'button',
-                    className: 'btn btn-primary btn-sm',
-                    style: { background: '#d97706', borderColor: '#d97706', display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 },
-                    onClick: () => {
-                      if (typeof window !== 'undefined' && typeof window.__rupeecrmOpenDemoEntryModal === 'function') {
-                        window.__rupeecrmOpenDemoEntryModal();
-                      }
-                    }
-                  }, '🎭 Enter Demo Mode')
-            )
-          )
         ),
 
-        // Subtab: Advanced Maintenance
-        subtab === 'maintenance' && React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 20 } },
-          // Verbose Developer Logging Card
-          React.createElement('div', { className: 'card', style: { padding: '24px 28px', borderRadius: 14 } },
-            React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 12 } },
-              React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12 } },
-                React.createElement('div', { style: { width: 40, height: 40, borderRadius: 10, background: 'rgba(234,88,12,0.12)', color: '#ea580c', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.3rem' } }, '📝'),
-                React.createElement('div', null,
-                  React.createElement('h3', { style: { margin: 0, fontSize: '1.15rem', fontWeight: 700 } }, 'Verbose Developer Logging'),
-                  React.createElement('p', { style: { margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' } },
-                    'Record comprehensive SQL queries, IPC payloads, and stack traces for deep technical analysis.'
-                  )
-                )
-              ),
-              React.createElement('label', { className: 'switch' },
-                React.createElement('input', {
-                  type: 'checkbox',
-                  checked: devLogsEnabled,
-                  onChange: handleToggleDevLogs
-                }),
-                React.createElement('span', { className: 'slider' })
+        // Subtab: Demo Mode (Independent Product Showcase, Guides, Pricing & Evaluation Mode)
+        subtab === 'demo' && (
+          window.DemoModeWorkspace
+            ? React.createElement(window.DemoModeWorkspace, { isDemoActive })
+            : React.createElement('div', { className: 'card', style: { padding: '24px 28px', borderRadius: 16 } },
+                React.createElement('h3', { style: { margin: '0 0 8px' } }, 'Demo Mode'),
+                React.createElement('p', { style: { margin: '0 0 14px', color: 'var(--text-secondary)' } },
+                  'Explore RupeeCRM with isolated fictional business data.'
+                ),
+                React.createElement('button', {
+                  type: 'button',
+                  className: 'btn btn-primary btn-sm',
+                  onClick: () => {
+                    if (typeof window !== 'undefined' && typeof window.__rupeecrmOpenDemoEntryModal === 'function') {
+                      window.__rupeecrmOpenDemoEntryModal();
+                    }
+                  }
+                }, '🎭 Enter Demo Mode')
               )
-            ),
-            React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--border)', paddingTop: 14, flexWrap: 'wrap', gap: 12 } },
-              React.createElement('span', { style: { fontSize: '0.85rem', color: 'var(--text-secondary)' } },
-                devLogsEnabled ? `Active logging buffer: ${devLogCount} lines recorded` : 'Logging buffer idle'
-              ),
-              React.createElement('a', {
-                href: typeof API !== 'undefined' && API.system && API.system.exportDevLogsUrl ? API.system.exportDevLogsUrl() : '/api/system/dev-logs/export',
-                className: 'btn btn-outline btn-sm',
-                style: { textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 6 }
-              }, '📥 Export Dev Logs')
-            )
-          ),
-
-          // Factory Reset Card
-          React.createElement('div', { className: 'card', style: { padding: '24px 28px', borderRadius: 14, border: '1px solid rgba(239,68,68,0.3)', background: 'rgba(239,68,68,0.02)' } },
-            React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 } },
-              React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12 } },
-                React.createElement('div', { style: { width: 40, height: 40, borderRadius: 10, background: 'rgba(239,68,68,0.12)', color: 'var(--danger)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.3rem' } }, '⚠️'),
-                React.createElement('div', null,
-                  React.createElement('h3', { style: { margin: 0, fontSize: '1.15rem', fontWeight: 700, color: 'var(--danger)' } }, 'System Factory Reset'),
-                  React.createElement('p', { style: { margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' } },
-                    'Completely erase local database and reset RupeeCRM to a clean installation state.'
-                  )
-                )
-              ),
-              React.createElement('button', {
-                type: 'button',
-                className: 'btn btn-outline btn-sm',
-                onClick: () => setSubtab('backup'),
-                style: { color: 'var(--danger)', borderColor: 'var(--danger)', fontWeight: 600 }
-              }, 'Open Factory Reset in Backup Vault →')
-            )
-          )
         )
       );
     }
@@ -46688,8 +46784,8 @@ function PartyDetailModal({
         if (low === 'demo' || low === 'evaluation') {
           return { category: 'system', subtab: 'demo' };
         }
-        if (low === 'maintenance' || low === 'developer' || low === 'logs') {
-          return { category: 'system', subtab: 'maintenance' };
+        if (low === 'maintenance' || low === 'developer' || low === 'logs' || low === 'developer-access') {
+          return { category: 'system', subtab: 'diagnostics' };
         }
         return { category: 'firm', subtab: null };
       };

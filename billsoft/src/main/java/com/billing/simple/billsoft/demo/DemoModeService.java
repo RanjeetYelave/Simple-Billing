@@ -234,7 +234,7 @@ public class DemoModeService {
      */
     public synchronized Map<String, Object> enterDemoMode(String pin) {
         if (!verifyPin(pin)) {
-            throw new IllegalArgumentException("Invalid Demo PIN. Please use PIN 0000 to enter Demo Mode.");
+            throw new IllegalArgumentException("Invalid Demo PIN.");
         }
 
         Long preservedNormalFirm = TenantContext.getCurrentFirmId();

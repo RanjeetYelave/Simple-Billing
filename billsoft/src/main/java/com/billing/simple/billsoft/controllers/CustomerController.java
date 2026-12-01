@@ -27,6 +27,9 @@ public class CustomerController {
 	private final CustomerService service;
 	private final com.billing.simple.billsoft.service.CustomerSettlementService settlementService;
 
+	@org.springframework.beans.factory.annotation.Autowired(required = false)
+	private com.billing.simple.billsoft.service.UowTrackingService uowTrackingService;
+
 	public CustomerController(CustomerService service, com.billing.simple.billsoft.service.CustomerSettlementService settlementService) {
 		this.service = service;
 		this.settlementService = settlementService;
@@ -48,7 +51,13 @@ public class CustomerController {
 		customer.setAddress(request.getAddress());
 		customer.setGstin(request.getGstin());
 		customer.setFirmId(fid != null ? fid : request.getFirmId());
-		return ResponseEntity.ok(service.create(customer));
+		Customer saved = service.create(customer);
+		if (uowTrackingService != null && saved != null) {
+			uowTrackingService.recordCompletedOperation("CUSTOMER_CREATE", saved.getFirmId(),
+					com.billing.simple.billsoft.security.TenantContext.getCurrentEmployeeId(),
+					"CUSTOMER", String.valueOf(saved.getId()), null);
+		}
+		return ResponseEntity.ok(saved);
 	}
 
 	@GetMapping

@@ -15,6 +15,9 @@ public class PartyController {
 
     private final PartyService partyService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.billing.simple.billsoft.service.UowTrackingService uowTrackingService;
+
     public PartyController(PartyService partyService) {
         this.partyService = partyService;
     }
@@ -76,7 +79,13 @@ public class PartyController {
                                         @RequestHeader(value = "X-Firm-Id", required = false) Long firmIdHeader) {
         Long firmId = resolveAuthoritativeFirmId(party.getFirmId() != null ? party.getFirmId() : firmIdHeader);
         party.setFirmId(firmId);
-        return ResponseEntity.ok(partyService.createParty(party));
+        Party saved = partyService.createParty(party);
+        if (uowTrackingService != null && saved != null) {
+            uowTrackingService.recordCompletedOperation("SUPPLIER_CREATE", saved.getFirmId(),
+                    com.billing.simple.billsoft.security.TenantContext.getCurrentEmployeeId(),
+                    "PARTY", String.valueOf(saved.getId()), null);
+        }
+        return ResponseEntity.ok(saved);
     }
 
     @PutMapping("/{id}")
@@ -131,7 +140,13 @@ public class PartyController {
         Long firmId = resolveAuthoritativeFirmId(payment.getFirmId() != null ? payment.getFirmId() : firmIdHeader);
         payment.setFirmId(firmId);
         try {
-            return ResponseEntity.ok(partyService.recordPayment(payment));
+            PartyPayment saved = partyService.recordPayment(payment);
+            if (uowTrackingService != null && saved != null) {
+                uowTrackingService.recordCompletedOperation("PARTY_PAYMENT", saved.getFirmId(),
+                        com.billing.simple.billsoft.security.TenantContext.getCurrentEmployeeId(),
+                        "PARTY_PAYMENT", String.valueOf(saved.getId()), null);
+            }
+            return ResponseEntity.ok(saved);
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().build();
         }

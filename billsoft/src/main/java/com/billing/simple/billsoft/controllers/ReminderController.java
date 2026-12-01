@@ -11,6 +11,9 @@ import java.util.List;
 public class ReminderController {
     private final ReminderService reminderService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.billing.simple.billsoft.service.UowTrackingService uowTrackingService;
+
     public ReminderController(ReminderService reminderService) {
         this.reminderService = reminderService;
     }
@@ -45,7 +48,13 @@ public class ReminderController {
 
     @PostMapping
     public Reminder create(@RequestBody Reminder reminder) {
-        return reminderService.create(reminder);
+        Reminder saved = reminderService.create(reminder);
+        if (uowTrackingService != null && saved != null) {
+            uowTrackingService.recordCompletedOperation("REMINDER_CREATE", saved.getFirmId(),
+                    com.billing.simple.billsoft.security.TenantContext.getCurrentEmployeeId(),
+                    "REMINDER", String.valueOf(saved.getId()), null);
+        }
+        return saved;
     }
 
     @PutMapping("/{id}")

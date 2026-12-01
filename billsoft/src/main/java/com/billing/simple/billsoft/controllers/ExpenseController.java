@@ -15,6 +15,9 @@ public class ExpenseController {
     private final com.billing.simple.billsoft.service.PlannerPdfService plannerPdfService;
     private final com.billing.simple.billsoft.repo.FirmDetailsRepository firmRepo;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.billing.simple.billsoft.service.UowTrackingService uowTrackingService;
+
     public ExpenseController(
             ExpenseService service,
             com.billing.simple.billsoft.service.PlannerPdfService plannerPdfService,
@@ -68,7 +71,13 @@ public class ExpenseController {
 
     @PostMapping
     public Expense create(@RequestBody Expense expense) {
-        return service.createExpense(expense);
+        Expense saved = service.createExpense(expense);
+        if (uowTrackingService != null && saved != null) {
+            uowTrackingService.recordCompletedOperation("EXPENSE_RECORD", saved.getFirmId(),
+                    com.billing.simple.billsoft.security.TenantContext.getCurrentEmployeeId(),
+                    "EXPENSE", String.valueOf(saved.getId()), null);
+        }
+        return saved;
     }
 
     @PutMapping("/{id}")

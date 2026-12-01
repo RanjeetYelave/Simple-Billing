@@ -66,6 +66,7 @@
   <script src="js/components/ProductIntelligence.js?v=20261029_matrix_operator_v4"></script>
   <script src="js/components/DebtorsCollectionsWorkspace.js?v=20261126_v1"></script>
   <script src="js/components/SettingsTelegram.js?v=20261127_v2"></script>
+  <script src="js/components/DiagnosticsWorkspace.js?v=20261202_v1"></script>
   <script src="js/featureLock.js"></script>
   <script src="js/modalLayerManager.js?v=20261112_v1"></script>
 
@@ -15014,6 +15015,43 @@ if (typeof window !== 'undefined') {
         };
       }, [expenses, savings, reminders, goals]);
 
+      // Unit of Work (UoW) Run Rate (60s visibility-aware periodic refresh with overlap & sequence guards)
+      const [uowRunRate, setUowRunRate] = useState(null);
+      const [uowStale, setUowStale] = useState(false);
+      const uowSeqRef = useRef(0);
+      const uowInFlightRef = useRef(false);
+
+      const fetchUowRunRate = useCallback(async () => {
+        if (!window.API || !window.API.statistics || uowInFlightRef.current) return;
+        const mySeq = ++uowSeqRef.current;
+        uowInFlightRef.current = true;
+        try {
+          const res = await window.API.statistics.uowRunRate(API.firmId, false);
+          if (mySeq === uowSeqRef.current && res) {
+            setUowRunRate(res);
+            setUowStale(false);
+          }
+        } catch (e) {
+          if (mySeq === uowSeqRef.current) setUowStale(true);
+        } finally {
+          if (mySeq === uowSeqRef.current) uowInFlightRef.current = false;
+        }
+      }, [data]);
+
+      useEffect(() => {
+        const runIfVisible = () => {
+          if (document.visibilityState !== 'hidden') fetchUowRunRate();
+        };
+        runIfVisible();
+        const timer = setInterval(runIfVisible, 60000);
+        const onVis = () => { if (document.visibilityState === 'visible') fetchUowRunRate(); };
+        document.addEventListener('visibilitychange', onVis);
+        return () => {
+          clearInterval(timer);
+          document.removeEventListener('visibilitychange', onVis);
+        };
+      }, [fetchUowRunRate]);
+
       // Filtered Goals for Personal View
       const filteredGoals = useMemo(() => {
         if (!goals || goals.length === 0) return [];
@@ -15500,7 +15538,59 @@ if (typeof window !== 'undefined') {
               React.createElement('div', { className: 'kpi-label' }, k.label),
               React.createElement('div', { className: 'kpi-value' }, k.value),
               React.createElement('div', { className: 'kpi-sub' }, k.sub)
-            ))
+            )),
+            // 4th Card in 2nd Row: Compact Unit of Work (UoW) Run Rate
+            React.createElement('div', {
+              id: 'dashboard-uow-card',
+              className: 'kpi-card kpi-blue',
+              style: { cursor: 'pointer', transition: 'transform 0.15s ease, box-shadow 0.15s ease', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' },
+              onClick: () => {
+                window.__billsoftDiagTab = 'business';
+                BillsoftSearchEngine.dispatchNavigate({ page: 'settings', tab: 'business-statistics' });
+              },
+              title: 'Open Business Statistics in Diagnostics'
+            },
+              React.createElement('div', null,
+                React.createElement('div', { className: 'kpi-icon' }, '⚡'),
+                React.createElement('div', { className: 'kpi-label', style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
+                  React.createElement('span', null, 'UNIT OF WORK'),
+                  uowStale && React.createElement('span', { style: { fontSize: '0.65rem', color: '#d97706' }, title: 'Showing last valid count' }, '⚠️')
+                ),
+                React.createElement('div', { style: { display: 'flex', alignItems: 'baseline', gap: 6 } },
+                  React.createElement('span', { className: 'kpi-value' }, uowRunRate && uowRunRate.today != null ? Number(uowRunRate.today).toLocaleString('en-IN') : '—'),
+                  React.createElement('span', { style: { fontSize: '0.72rem', color: 'var(--text-secondary)', fontWeight: 500 } }, 'Completed today')
+                )
+              ),
+              React.createElement('div', {
+                style: {
+                  display: 'grid',
+                  gridTemplateColumns: '1fr 1fr',
+                  gap: '2px 10px',
+                  marginTop: 6,
+                  paddingTop: 6,
+                  borderTop: '1px solid var(--border, rgba(148,163,184,0.2))',
+                  fontSize: '0.7rem',
+                  color: 'var(--text-secondary)'
+                }
+              },
+                React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between' } },
+                  React.createElement('span', null, 'This week'),
+                  React.createElement('strong', { style: { color: 'var(--text-primary)' } }, uowRunRate && uowRunRate.week != null ? Number(uowRunRate.week).toLocaleString('en-IN') : '—')
+                ),
+                React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between' } },
+                  React.createElement('span', null, 'This month'),
+                  React.createElement('strong', { style: { color: 'var(--text-primary)' } }, uowRunRate && uowRunRate.month != null ? Number(uowRunRate.month).toLocaleString('en-IN') : '—')
+                ),
+                React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between' } },
+                  React.createElement('span', null, 'This quarter'),
+                  React.createElement('strong', { style: { color: 'var(--text-primary)' } }, uowRunRate && uowRunRate.quarter != null ? Number(uowRunRate.quarter).toLocaleString('en-IN') : '—')
+                ),
+                React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between' } },
+                  React.createElement('span', null, 'This year'),
+                  React.createElement('strong', { style: { color: 'var(--text-primary)' } }, uowRunRate && uowRunRate.year != null ? Number(uowRunRate.year).toLocaleString('en-IN') : '—')
+                )
+              )
+            )
           ),
 
           // Compact Business Operational Highlights Ribbon
@@ -46305,8 +46395,20 @@ function PartyDetailModal({
           React.createElement(CreditsHelpdesk, null)
         ),
 
-        // Subtab: System Diagnostics
-        subtab === 'diagnostics' && React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 20 } },
+        // Subtab: System Diagnostics (3-Tab Consolidated Workspace)
+        subtab === 'diagnostics' && (
+          window.DiagnosticsWorkspace
+            ? React.createElement(window.DiagnosticsWorkspace, {
+                initialTab: window.__billsoftDiagTab || 'business',
+                onOpenBackup: () => setSubtab('backup'),
+                onRunApiSuite: handleRunApiSuite,
+                onRunTenantAudit: handleRunTenantAudit,
+                diagLoading,
+                auditLoading,
+                diagResult,
+                auditResult
+              })
+            : React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 20 } },
           // Header Card
           React.createElement('div', {
             className: 'card',
@@ -46405,7 +46507,7 @@ function PartyDetailModal({
               }, '📥 Download Diagnostic Log Buffer')
             )
           )
-        ),
+        )),
 
         // Subtab: Demo Mode
         subtab === 'demo' && React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 20 } },
@@ -46567,6 +46669,18 @@ function PartyDetailModal({
         }
         if (low === 'license' || low === 'licensing' || low === 'legal' || low === 'eula' || low === 'activation' || low === 'credits' || low === 'help' || low === 'about' || low === 'support') {
           return { category: 'system', subtab: 'licensing' };
+        }
+        if (low === 'business-statistics' || low === 'uow' || low === 'statistics') {
+          window.__billsoftDiagTab = 'business';
+          return { category: 'system', subtab: 'diagnostics' };
+        }
+        if (low === 'system-health') {
+          window.__billsoftDiagTab = 'health';
+          return { category: 'system', subtab: 'diagnostics' };
+        }
+        if (low === 'data-storage') {
+          window.__billsoftDiagTab = 'storage';
+          return { category: 'system', subtab: 'diagnostics' };
         }
         if (low === 'diagnostics' || low === 'health' || low === 'telemetry') {
           return { category: 'system', subtab: 'diagnostics' };
@@ -55427,7 +55541,7 @@ function PartyDetailModal({
           )
         ),
         React.createElement(RupeeCRMSyncOverlay, { isSyncing, statusText: syncStatusText, activeFirmName: firmName }),
-        showStatusBar && React.createElement(BottomStatusBar, null),
+        /* Persistent BottomStatusBar retired; all health, lifetime, and storage telemetry consolidated in Diagnostics */
         React.createElement(Toast, { toasts, removeToast }),
         React.createElement(GlobalSearchModal, {
           isOpen: showGlobalSearch,

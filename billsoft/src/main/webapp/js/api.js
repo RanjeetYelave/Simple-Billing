@@ -1783,6 +1783,17 @@ const API = {
     enter: (pin = '0000') => API._json(API._qs('/api/demo/enter'), { method: 'POST', body: { pin } }),
     exit: () => API._json(API._qs('/api/demo/exit'), { method: 'POST' }),
     reset: () => API._json(API._qs('/api/demo/reset'), { method: 'POST' })
+  },
+
+  // ─── Business Statistics, UoW Run Rate & Storage Diagnostics ───
+  statistics: {
+    uowRunRate: (firmId, allFirms = false) => API._ensureFirmReady().then(() =>
+      API._json(API._qs('/api/statistics/uow-run-rate', allFirms ? { allFirms: true } : { firmId }))
+    ),
+    business: (params = {}) => API._ensureFirmReady().then(() =>
+      API._json(API._qs('/api/statistics/business', params))
+    ),
+    storage: () => API._json('/api/statistics/storage')
   }
 };
 

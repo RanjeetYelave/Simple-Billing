@@ -20,6 +20,9 @@ public class PurchaseOrderController {
     private final PurchaseOrderService poService;
     private final com.billing.simple.billsoft.service.PartyService partyService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.billing.simple.billsoft.service.UowTrackingService uowTrackingService;
+
     public PurchaseOrderController(PurchaseOrderService poService,
                                    com.billing.simple.billsoft.service.PartyService partyService) {
         this.poService = poService;
@@ -78,7 +81,15 @@ public class PurchaseOrderController {
             return ResponseEntity.badRequest().build();
         }
         try {
-            return ResponseEntity.ok(poService.createPurchaseOrder(po));
+            PurchaseOrder saved = poService.createPurchaseOrder(po);
+            if (uowTrackingService != null && saved != null
+                    && saved.getStatus() != PurchaseOrderStatus.DRAFT
+                    && saved.getStatus() != PurchaseOrderStatus.CANCELLED) {
+                uowTrackingService.recordCompletedOperation("PO_ISSUE", saved.getFirmId(),
+                        com.billing.simple.billsoft.security.TenantContext.getCurrentEmployeeId(),
+                        "PURCHASE_ORDER", String.valueOf(saved.getId()), null);
+            }
+            return ResponseEntity.ok(saved);
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().build();
         }
@@ -180,6 +191,11 @@ public class PurchaseOrderController {
                     : null;
 
             PurchaseOrder updated = poService.recordPoPayment(id, firmId, amount, paymentDate, paymentMode, referenceNumber, notes);
+            if (uowTrackingService != null && updated != null) {
+                uowTrackingService.recordCompletedOperation("PARTY_PAYMENT", updated.getFirmId(),
+                        com.billing.simple.billsoft.security.TenantContext.getCurrentEmployeeId(),
+                        "PO_PAYMENT", id + ":" + java.util.UUID.randomUUID(), null);
+            }
             return ResponseEntity.ok(updated);
         } catch (Exception e) {
             return ResponseEntity.badRequest().build();

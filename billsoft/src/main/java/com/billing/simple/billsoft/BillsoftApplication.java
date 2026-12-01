@@ -540,6 +540,27 @@ public class BillsoftApplication {
 				} catch (Exception e) {
 					System.err.println("Note: telegram tables init: " + e.getMessage());
 				}
+
+				// Unit of Work (UoW) Ledger Table (additive migration preserving existing H2 data)
+				try {
+					stmt.execute("CREATE TABLE IF NOT EXISTS uow_events (" +
+							"id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
+							"idempotency_key VARCHAR(160) NOT NULL UNIQUE, " +
+							"firm_id BIGINT, " +
+							"employee_id BIGINT, " +
+							"operation_type VARCHAR(60) NOT NULL, " +
+							"entity_type VARCHAR(60), " +
+							"entity_id VARCHAR(80), " +
+							"correlation_id VARCHAR(80), " +
+							"source_mode VARCHAR(20) DEFAULT 'TRACKED' NOT NULL, " +
+							"occurred_at TIMESTAMP NOT NULL" +
+							")");
+					stmt.execute("CREATE INDEX IF NOT EXISTS idx_uow_firm_occurred ON uow_events(firm_id, occurred_at)");
+					stmt.execute("CREATE INDEX IF NOT EXISTS idx_uow_occurred ON uow_events(occurred_at)");
+					stmt.execute("CREATE INDEX IF NOT EXISTS idx_uow_op_occurred ON uow_events(operation_type, occurred_at)");
+				} catch (Exception e) {
+					System.err.println("Note: uow_events init: " + e.getMessage());
+				}
 			} catch (Exception e) {
 				System.err.println("Database schema migration notice: " + e.getMessage());
 			}

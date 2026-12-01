@@ -9,8 +9,21 @@ import java.util.Optional;
 public final class TenantContext {
 
     private static final ThreadLocal<Long> CURRENT_FIRM_ID = new ThreadLocal<>();
+    private static final ThreadLocal<Long> CURRENT_EMPLOYEE_ID = new ThreadLocal<>();
 
     private TenantContext() {}
+
+    public static void setCurrentEmployeeId(Long employeeId) {
+        if (employeeId != null && employeeId > 0) {
+            CURRENT_EMPLOYEE_ID.set(employeeId);
+        } else {
+            CURRENT_EMPLOYEE_ID.remove();
+        }
+    }
+
+    public static Long getCurrentEmployeeId() {
+        return CURRENT_EMPLOYEE_ID.get();
+    }
 
     public static void setCurrentFirmId(Long firmId) {
         if (firmId != null && firmId > 0) {
@@ -38,5 +51,6 @@ public final class TenantContext {
 
     public static void clear() {
         CURRENT_FIRM_ID.remove();
+        CURRENT_EMPLOYEE_ID.remove();
     }
 }

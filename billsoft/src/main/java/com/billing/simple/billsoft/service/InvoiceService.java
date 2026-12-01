@@ -104,6 +104,9 @@ public class InvoiceService {
     @Lazy
     private com.billing.simple.billsoft.forecast.service.ForecastIngestionService forecastIngestionService;
 
+    @Autowired(required = false)
+    private UowTrackingService uowTrackingService;
+
     public void setForecastIngestionService(
             com.billing.simple.billsoft.forecast.service.ForecastIngestionService forecastIngestionService) {
         this.forecastIngestionService = forecastIngestionService;
@@ -880,6 +883,13 @@ public class InvoiceService {
         if (request.getItems() == null) {
             request.setItems(Collections.emptyList());
         }
+        boolean compositeStarted = false;
+        if (uowTrackingService != null && request.getStatus() != InvoiceStatus.DRAFT && request.getStatus() != InvoiceStatus.CANCELLED) {
+            String compositeOp = request.getStatus() == InvoiceStatus.ESTIMATE ? "QUOTATION_CREATE" : "INVOICE_FINALIZE";
+            uowTrackingService.beginComposite(compositeOp, effectiveFirmId,
+                    com.billing.simple.billsoft.security.TenantContext.getCurrentEmployeeId());
+            compositeStarted = true;
+        }
 
         // Basic validation: invoice-level discount & items
         validateInvoiceDiscount(request.getInvoiceDiscount());
@@ -1062,10 +1072,29 @@ public class InvoiceService {
                 idempotencyCache.put(effectiveFirmId + ":" + request.getIdempotencyKey().trim(), saved);
             }
 
+            if (uowTrackingService != null && saved != null
+                    && saved.getStatus() != InvoiceStatus.DRAFT && saved.getStatus() != InvoiceStatus.CANCELLED) {
+                String opType = saved.getStatus() == InvoiceStatus.ESTIMATE ? "QUOTATION_CREATE" : "INVOICE_FINALIZE";
+                String idempKey = (request.getIdempotencyKey() != null && !request.getIdempotencyKey().isBlank())
+                        ? opType + ":" + effectiveFirmId + ":IDEMP:" + request.getIdempotencyKey().trim()
+                        : null;
+                uowTrackingService.recordCompletedOperation(
+                        opType,
+                        saved.getFirmId(),
+                        com.billing.simple.billsoft.security.TenantContext.getCurrentEmployeeId(),
+                        "INVOICE",
+                        String.valueOf(saved.getId()),
+                        idempKey);
+            }
+
             return saved;
         } catch (Exception e) {
             // Sequence numbers are strictly monotonic and never rolled back (AUDIT-008)
             throw e;
+        } finally {
+            if (compositeStarted && uowTrackingService != null) {
+                uowTrackingService.endComposite();
+            }
         }
     }
 
@@ -2396,6 +2425,16 @@ public class InvoiceService {
         invoice.setUpdatedAt(LocalDateTime.now());
         invoiceRepo.save(invoice);
 
+        if (uowTrackingService != null && saved != null) {
+            uowTrackingService.recordCompletedOperation(
+                    "INVOICE_PAYMENT",
+                    saved.getFirmId(),
+                    com.billing.simple.billsoft.security.TenantContext.getCurrentEmployeeId(),
+                    "INVOICE_PAYMENT",
+                    String.valueOf(saved.getId()),
+                    null);
+        }
+
         return saved;
     }
 
@@ -2986,6 +3025,15 @@ public class InvoiceService {
         syncForecastForInvoice(invoice);
         if (saved.getReturnNumber() != null) {
             syncSequenceIfApplicable(saved.getFirmId(), saved.getReturnNumber(), "CN-", "LAST_RETURN_SEQ_");
+        }
+        if (uowTrackingService != null && saved != null) {
+            uowTrackingService.recordCompletedOperation(
+                    "SALES_RETURN",
+                    saved.getFirmId(),
+                    com.billing.simple.billsoft.security.TenantContext.getCurrentEmployeeId(),
+                    "SALES_RETURN",
+                    String.valueOf(saved.getId()),
+                    null);
         }
         return saved;
     }

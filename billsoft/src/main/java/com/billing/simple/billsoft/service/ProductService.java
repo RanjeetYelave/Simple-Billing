@@ -47,6 +47,9 @@ public class ProductService {
 	@org.springframework.context.annotation.Lazy
 	private NotificationService notificationService;
 
+	@org.springframework.beans.factory.annotation.Autowired(required = false)
+	private UowTrackingService uowTrackingService;
+
 	@jakarta.persistence.PersistenceContext
 	private jakarta.persistence.EntityManager entityManager;
 
@@ -1125,6 +1128,16 @@ public class ProductService {
 				.createdAt(LocalDateTime.now())
 				.build();
 		stockMovementRepo.save(movement);
+
+		if (uowTrackingService != null && saved != null) {
+			uowTrackingService.recordCompletedOperation(
+					"STOCK_ADJUSTMENT",
+					saved.getFirmId(),
+					com.billing.simple.billsoft.security.TenantContext.getCurrentEmployeeId(),
+					"STOCK_MOVEMENT",
+					movement.getId() != null ? String.valueOf(movement.getId()) : null,
+					null);
+		}
 
 		return saved;
 	}

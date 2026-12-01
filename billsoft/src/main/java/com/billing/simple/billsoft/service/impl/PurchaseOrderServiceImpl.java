@@ -61,6 +61,9 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.billing.simple.billsoft.repositories.PurchaseOrderReceiptRepository receiptRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.billing.simple.billsoft.service.UowTrackingService uowTrackingService;
+
     public PurchaseOrderServiceImpl(PurchaseOrderRepository poRepository,
             PurchaseOrderItemRepository poItemRepository,
             PartyRepository partyRepository,
@@ -1136,6 +1139,19 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
         log.info("Recorded goods receipt #{} (ID: {}) for PO #{} (Status: {} -> {}) with {} items in firm {}",
                 savedReceipt.getReceiptNumber(), savedReceipt.getId(), po.getPoNumber(), oldStatus, newStatus,
                 savedReceipt.getItems().size(), effectiveFirmId);
+
+        if (uowTrackingService != null && savedReceipt != null) {
+            String idempKey = (request != null && request.getIdempotencyKey() != null && !request.getIdempotencyKey().isBlank())
+                    ? "PO_RECEIPT:" + effectiveFirmId + ":IDEMP:" + request.getIdempotencyKey().trim()
+                    : null;
+            uowTrackingService.recordCompletedOperation(
+                    "PO_RECEIPT",
+                    effectiveFirmId,
+                    TenantContext.getCurrentEmployeeId(),
+                    "PO_RECEIPT",
+                    savedReceipt.getId() != null ? String.valueOf(savedReceipt.getId()) : null,
+                    idempKey);
+        }
 
         return savedReceipt;
     }

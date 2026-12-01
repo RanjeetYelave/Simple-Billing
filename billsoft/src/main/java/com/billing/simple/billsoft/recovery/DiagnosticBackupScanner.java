@@ -252,25 +252,10 @@ public class DiagnosticBackupScanner {
         tier3.put("tier", 3);
         tier3.put("name", "Offsite Data Protection");
         tier3.put("recoveryId", "OFFSITE");
-
-        if (dataProtectionService == null) {
-            tier3.put("available", false);
-            tier3.put("message", "Data Protection service not initialized");
-            return tier3;
-        }
-
-        DataProtectionStatus status = dataProtectionService.getCurrentStatus();
-        Map<String, Object> statusMap = dataProtectionService.getStatusMap();
-
-        tier3.put("available", true);
-        tier3.put("enabled", statusMap.get("enabled"));
-        tier3.put("active", statusMap.get("active"));
-        tier3.put("expiresAt", statusMap.get("expiresAt"));
-        tier3.put("lastSuccessfulBackup", status != null ? status.getLastSuccessfulCloudBackupAt() : null);
-        tier3.put("sizeBytes", status != null ? status.getLastBackupSizeBytes() : 0);
-        tier3.put("blobSha", status != null ? status.getLastBlobSha() : null);
-        tier3.put("lastError", status != null ? status.getLastError() : null);
-
+        tier3.put("available", false);
+        tier3.put("message", "Offsite Data Protection feature has been retired operationally.");
+        tier3.put("enabled", false);
+        tier3.put("active", false);
         return tier3;
     }
 
@@ -279,14 +264,7 @@ public class DiagnosticBackupScanner {
      */
     public Object inspect(String recoveryId) throws Exception {
         if ("OFFSITE".equalsIgnoreCase(recoveryId)) {
-            if (dataProtectionService == null || dataProtectionEntitlement == null) {
-                throw new IllegalStateException("Data Protection service is unavailable");
-            }
-            String machineId = dataProtectionEntitlement.getMachineId();
-            String licenseId = dataProtectionEntitlement.getLicenseId();
-            byte[] decrypted = dataProtectionService.downloadAndDecryptBackup(machineId, licenseId);
-            BackupDTO dto = objectMapper.readValue(decrypted, BackupDTO.class);
-            return backupService.inspectBackup(dto);
+            throw new UnsupportedOperationException("Offsite Data Protection has been retired operationally.");
         }
 
         File targetFile = DiagnosticRecoveryPathValidator.resolveAndValidateFile(recoveryId);

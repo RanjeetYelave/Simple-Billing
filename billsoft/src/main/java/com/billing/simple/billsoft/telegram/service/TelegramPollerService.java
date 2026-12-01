@@ -50,25 +50,28 @@ public class TelegramPollerService {
     private Thread pollerThread;
     private final ExecutorService workerExecutor = Executors.newFixedThreadPool(4);
 
+    @org.springframework.beans.factory.annotation.Value("${app.telegram.poller.enabled:true}")
+    private boolean pollerEnabled = true;
+
     public TelegramPollerService(TelegramConfigRepository configRepo,
-                                 TelegramUpdateInboxRepository inboxRepo,
-                                 TelegramApiClient apiClient,
-                                 TelegramUpdateDispatcher dispatcher,
-                                 TelegramDeliveryService deliveryService,
-                                 PlatformTransactionManager transactionManager,
-                                 ObjectMapper objectMapper) {
+            TelegramUpdateInboxRepository inboxRepo,
+            TelegramApiClient apiClient,
+            TelegramUpdateDispatcher dispatcher,
+            TelegramDeliveryService deliveryService,
+            PlatformTransactionManager transactionManager,
+            ObjectMapper objectMapper) {
         this(configRepo, inboxRepo, apiClient, dispatcher, deliveryService, transactionManager, objectMapper, null);
     }
 
     @Autowired
     public TelegramPollerService(TelegramConfigRepository configRepo,
-                                 TelegramUpdateInboxRepository inboxRepo,
-                                 TelegramApiClient apiClient,
-                                 TelegramUpdateDispatcher dispatcher,
-                                 TelegramDeliveryService deliveryService,
-                                 PlatformTransactionManager transactionManager,
-                                 ObjectMapper objectMapper,
-                                 @Autowired(required = false) AppConfigRepository appConfigRepo) {
+            TelegramUpdateInboxRepository inboxRepo,
+            TelegramApiClient apiClient,
+            TelegramUpdateDispatcher dispatcher,
+            TelegramDeliveryService deliveryService,
+            PlatformTransactionManager transactionManager,
+            ObjectMapper objectMapper,
+            @Autowired(required = false) AppConfigRepository appConfigRepo) {
         this.configRepo = configRepo;
         this.inboxRepo = inboxRepo;
         this.apiClient = apiClient;
@@ -81,26 +84,31 @@ public class TelegramPollerService {
 
     @EventListener(ApplicationReadyEvent.class)
     public synchronized void initFromDatabase() {
-        if (appConfigRepo == null) return;
+        if (!pollerEnabled || appConfigRepo == null)
+            return;
         try {
             Optional<AppConfig> tokenOpt = appConfigRepo.findById(TELEGRAM_BOT_TOKEN_KEY);
             if (tokenOpt.isPresent() && tokenOpt.get().getConfigValue() != null) {
                 String token = tokenOpt.get().getConfigValue().trim();
                 if (token.matches("^[0-9]+:[a-zA-Z0-9_-]+$")) {
                     this.inMemoryBotToken = token;
-                    log.info("Telegram bot token successfully loaded from local database configuration (masked: {}).", maskToken(token));
+                    log.info("Telegram bot token successfully loaded from local database configuration (masked: {}).",
+                            maskToken(token));
                     TelegramConfig config = getOrCreateConfig();
-                    if (Boolean.TRUE.equals(config.getIsEnabled()) && !Boolean.TRUE.equals(config.getCircuitBreakerTripped())) {
+                    if (Boolean.TRUE.equals(config.getIsEnabled())
+                            && !Boolean.TRUE.equals(config.getCircuitBreakerTripped())) {
                         startPoller();
                     }
                 } else {
-                    log.warn("Telegram bot token in local database configuration is malformed. Poller will not auto-start.");
+                    log.warn(
+                            "Telegram bot token in local database configuration is malformed. Poller will not auto-start.");
                 }
             } else {
                 log.info("No Telegram bot token found in local database configuration.");
             }
         } catch (Exception e) {
-            log.error("Error loading Telegram bot token from database on startup: {}", sanitizeErrorMessage(e.getMessage()));
+            log.error("Error loading Telegram bot token from database on startup: {}",
+                    sanitizeErrorMessage(e.getMessage()));
         }
     }
 
@@ -120,7 +128,8 @@ public class TelegramPollerService {
                     .orElse(new AppConfig(TELEGRAM_BOT_TOKEN_KEY, trimmed));
             cfg.setConfigValue(trimmed);
             appConfigRepo.save(cfg);
-            log.info("Telegram bot token persisted to local H2 database (key: {}, masked: {}).", TELEGRAM_BOT_TOKEN_KEY, maskToken(trimmed));
+            log.info("Telegram bot token persisted to local H2 database (key: {}, masked: {}).", TELEGRAM_BOT_TOKEN_KEY,
+                    maskToken(trimmed));
         }
 
         TelegramConfig config = getOrCreateConfig();
@@ -163,6 +172,19 @@ public class TelegramPollerService {
         return false;
     }
 
+    public String resolveRawBotToken() {
+        if (inMemoryBotToken != null && !inMemoryBotToken.isBlank()) {
+            return inMemoryBotToken;
+        }
+        if (appConfigRepo != null) {
+            return appConfigRepo.findById(TELEGRAM_BOT_TOKEN_KEY)
+                    .map(AppConfig::getConfigValue)
+                    .filter(v -> v != null && !v.isBlank())
+                    .orElse(null);
+        }
+        return null;
+    }
+
     public String getMaskedToken() {
         String token = inMemoryBotToken;
         if ((token == null || token.isBlank()) && appConfigRepo != null) {
@@ -174,7 +196,8 @@ public class TelegramPollerService {
     }
 
     public static String maskToken(String token) {
-        if (token == null || token.isBlank()) return "";
+        if (token == null || token.isBlank())
+            return "";
         int colon = token.indexOf(':');
         if (colon > 0 && colon < token.length() - 1) {
             String botId = token.substring(0, colon);
@@ -192,7 +215,8 @@ public class TelegramPollerService {
     }
 
     public static String sanitizeErrorMessage(String msg) {
-        if (msg == null) return null;
+        if (msg == null)
+            return null;
         return msg.replaceAll("(?i)(bot)?[0-9]{8,12}:[a-zA-Z0-9_-]{20,}", "[PROTECTED_BOT_TOKEN]");
     }
 
@@ -219,7 +243,15 @@ public class TelegramPollerService {
         }
     }
 
+    public void setPollerEnabled(boolean pollerEnabled) {
+        this.pollerEnabled = pollerEnabled;
+    }
+
     public synchronized void startPoller() {
+        if (!pollerEnabled) {
+            log.debug("Telegram poller disabled by app.telegram.poller.enabled=false.");
+            return;
+        }
         if (running.get()) {
             return;
         }
@@ -280,7 +312,8 @@ public class TelegramPollerService {
             TelegramConfig cfg = getOrCreateConfig();
             cfg.setLastSentAt(LocalDateTime.now());
             configRepo.save(cfg);
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+        }
     }
 
     private void recordProcessedDiagnostic(Long updateId) {
@@ -288,7 +321,8 @@ public class TelegramPollerService {
             TelegramConfig cfg = getOrCreateConfig();
             cfg.setLastProcessedAt(LocalDateTime.now());
             configRepo.save(cfg);
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+        }
     }
 
     private void pollLoop() {
@@ -308,7 +342,8 @@ public class TelegramPollerService {
                 Long currentOffset = config.getLastPollingOffset();
 
                 // 1. Fetch batch from Telegram API
-                JsonNode response = apiClient.getUpdates(token, currentOffset > 0 ? currentOffset : null, config.getPollingTimeoutSeconds());
+                JsonNode response = apiClient.getUpdates(token, currentOffset > 0 ? currentOffset : null,
+                        config.getPollingTimeoutSeconds());
 
                 if (response != null && response.path("ok").asBoolean()) {
                     JsonNode result = response.path("result");
@@ -342,7 +377,8 @@ public class TelegramPollerService {
                 if (!running.get() || Thread.currentThread().isInterrupted()) {
                     break;
                 }
-                log.warn("Telegram poll encountered network or IO exception: {}. Backing off {}s.", sanitizeErrorMessage(e.getMessage()), backoffSeconds);
+                log.warn("Telegram poll encountered network or IO exception: {}. Backing off {}s.",
+                        sanitizeErrorMessage(e.getMessage()), backoffSeconds);
                 TelegramConfig cfg = getOrCreateConfig();
                 cfg.setLastError(sanitizeErrorMessage(e.getMessage()));
                 configRepo.save(cfg);
@@ -456,7 +492,8 @@ public class TelegramPollerService {
                         transactionManager.commit(txStatus);
                     } catch (Exception ex) {
                         transactionManager.rollback(txStatus);
-                        log.error("Failed to commit PROCESSED status for update {}: {}", record.getUpdateId(), ex.getMessage());
+                        log.error("Failed to commit PROCESSED status for update {}: {}", record.getUpdateId(),
+                                ex.getMessage());
                     }
 
                     recordProcessedDiagnostic(record.getUpdateId());
@@ -465,10 +502,12 @@ public class TelegramPollerService {
                     try {
                         DefaultTransactionDefinition txDef = new DefaultTransactionDefinition();
                         TransactionStatus txStatus = transactionManager.getTransaction(txDef);
-                        inboxRepo.updateInboxStatus(record.getUpdateId(), "FAILED", LocalDateTime.now(), e.getMessage());
+                        inboxRepo.updateInboxStatus(record.getUpdateId(), "FAILED", LocalDateTime.now(),
+                                e.getMessage());
                         transactionManager.commit(txStatus);
                     } catch (Exception ex) {
-                        log.error("Failed to record FAILED status for update {}: {}", record.getUpdateId(), ex.getMessage());
+                        log.error("Failed to record FAILED status for update {}: {}", record.getUpdateId(),
+                                ex.getMessage());
                     }
                 }
             });

@@ -64,7 +64,6 @@ public class GitCheckSchedulerService {
     public static final Duration INTERVAL_SUBSCRIPTION_LICENSE = Duration.ofDays(15);
     public static final Duration INTERVAL_APPROACHING_OR_OVERDUE = Duration.ofDays(1);
     public static final Duration INTERVAL_ANNOUNCEMENTS = Duration.ofHours(24);
-    public static final Duration INTERVAL_DATA_PROTECTION = Duration.ofHours(24);
     public static final Duration INTERVAL_APP_UPDATES = Duration.ofHours(72);
 
     // Debounce duration for manual refresh
@@ -152,14 +151,6 @@ public class GitCheckSchedulerService {
         if (announcementService != null && !handlers.containsKey(CheckType.ANNOUNCEMENTS)) {
             announcementService.setSchedulerService(this);
             registerHandler(CheckType.ANNOUNCEMENTS, (type, currentEtag) -> announcementService.refreshFromRemote(currentEtag));
-        }
-
-        if (dataProtectionService != null && !handlers.containsKey(CheckType.DATA_PROTECTION)) {
-            dataProtectionService.setSchedulerService(this);
-            registerHandler(CheckType.DATA_PROTECTION, (type, currentEtag) -> {
-                dataProtectionService.performScheduledBackupCheck();
-                return GitCheckExecutionResult.success(null);
-            });
         }
 
         if (updateService != null && !handlers.containsKey(CheckType.APP_UPDATES)) {
@@ -440,8 +431,6 @@ public class GitCheckSchedulerService {
                 return calculateLicenseInterval(lic);
             case ANNOUNCEMENTS:
                 return INTERVAL_ANNOUNCEMENTS;
-            case DATA_PROTECTION:
-                return INTERVAL_DATA_PROTECTION;
             case APP_UPDATES:
                 return INTERVAL_APP_UPDATES;
             default:

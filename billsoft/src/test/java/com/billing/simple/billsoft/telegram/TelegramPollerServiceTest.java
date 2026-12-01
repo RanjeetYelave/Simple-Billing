@@ -48,6 +48,13 @@ public class TelegramPollerServiceTest {
     private TelegramPollerService pollerService;
     private TelegramConfig config;
 
+    @org.junit.jupiter.api.AfterEach
+    void tearDown() {
+        if (pollerService != null) {
+            pollerService.onDestroy();
+        }
+    }
+
     @BeforeEach
     void setUp() {
         config = new TelegramConfig();

@@ -597,4 +597,16 @@ public class LicenseVerifierTest {
         assertFalse(dualVerifier.verifyMessage(machineId, msgBad),
                 "Customer message signed with untrusted key must be strictly rejected");
     }
+
+    @Test
+    void testRegistryUrlAndBranchConfigurationTargetProd() {
+        assertEquals("PROD", LicensingConfig.getBranch());
+        assertEquals("https://raw.githubusercontent.com/RanjeetYelave/license-registry/PROD",
+                LicensingConfig.DEFAULT_REGISTRY_BASE_URL);
+        assertEquals("https://raw.githubusercontent.com/RanjeetYelave/license-registry/PROD",
+                LicensingConfig.getRegistryBaseUrl());
+        assertEquals("https://api.github.com/repos/RanjeetYelave/license-registry/contents",
+                LicensingConfig.getApiBaseUrl());
+        assertNull(LicensingConfig.getLicenseAuthToken(), "Public registry client must not require or embed a PAT");
+    }
 }

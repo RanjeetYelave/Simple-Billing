@@ -141,31 +141,8 @@ public class DataProtectionService {
      * Zero network calls if not due.
      */
     public void performScheduledBackupCheck() {
-        try {
-            if (schedulerService != null && !schedulerService.isCheckDue(com.billing.simple.billsoft.service.scheduler.CheckType.DATA_PROTECTION)) {
-                return; // Managed by persistent git check scheduler: 0 remote calls if not due
-            }
-
-            if (entitlement == null || !entitlement.isDataProtectionActive()) {
-                return; // DP is not active or license is expired/missing. 0 remote calls.
-            }
-
-            Instant lastSuccess = currentStatus.getLastSuccessfulCloudBackupAt();
-            if (lastSuccess != null) {
-                long jitterSeconds = calculateDeterministicJitterSeconds(entitlement.getMachineId());
-                long requiredIntervalSeconds = (WEEKLY_INTERVAL_DAYS * 86400L) + jitterSeconds;
-                long elapsedSeconds = Duration.between(lastSuccess, Instant.now()).toSeconds();
-                if (elapsedSeconds < requiredIntervalSeconds) {
-                    return; // Not due yet (7 days + machine-specific jitter). 0 remote calls.
-                }
-            }
-
-            // Trigger weekly backup
-            executeBackupInternal(false);
-        } catch (Throwable t) {
-            // Absolute failure isolation: Never let DP background thread errors escape
-            log.warn("Opportunistic Data Protection check skipped: {}", t.getMessage());
-        }
+        // Operationally retired: zero remote calls or background uploads
+        return;
     }
 
     /**

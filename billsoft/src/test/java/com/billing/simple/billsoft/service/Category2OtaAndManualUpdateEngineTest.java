@@ -690,4 +690,25 @@ public class Category2OtaAndManualUpdateEngineTest {
 
         Files.deleteIfExists(testCustomerFile);
     }
+
+    // 28. Internal Telegram loopback bridge bypasses user session token filter (enforces own bridge secret)
+    @Test
+    void test28_InternalTelegramBridgeBypassesSessionFilter() throws Exception {
+        AppConfigRepository configRepo = mock(AppConfigRepository.class);
+        AuthController authController = mock(AuthController.class);
+        FirmDetailsRepository firmRepo = mock(FirmDetailsRepository.class);
+
+        when(firmRepo.count()).thenReturn(1L);
+        when(authController.isAuthEnabled()).thenReturn(true);
+
+        ApiAuthFilter filter = new ApiAuthFilter(configRepo, authController, firmRepo);
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/internal/telegram/status");
+        request.addHeader("X-Internal-Bridge-Secret", "test-bridge-secret");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        FilterChain chain = mock(FilterChain.class);
+
+        filter.doFilter(request, response, chain);
+        assertEquals(200, response.getStatus());
+        Mockito.verify(chain).doFilter(request, response);
+    }
 }

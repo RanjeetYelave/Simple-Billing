@@ -7,6 +7,7 @@ import com.billing.simple.billsoft.licensing.model.*;
 import com.billing.simple.billsoft.repo.AppConfigRepository;
 import com.billing.simple.billsoft.repo.FirmDetailsRepository;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
@@ -112,13 +113,13 @@ public class LicensingController {
             // Data Protection fields
             boolean dpEnabled = Boolean.TRUE.equals(license.getDataProtectionEnabled());
             boolean dpActive = coordinator.isDataProtectionActive();
-            Long dpDaysRemaining = coordinator.getDataProtectionDaysRemaining();
-            resp.put("dataProtectionEnabled", dpEnabled);
-            resp.put("dataProtectionExpiresAt", license.getDataProtectionExpiresAt());
-            resp.put("dataProtectionDaysRemaining", dpDaysRemaining);
-            resp.put("dpDaysRemaining", dpDaysRemaining);
-            resp.put("dataProtectionActive", dpActive);
-            resp.put("isDataProtectionActive", dpActive);
+            // Data Protection is retired operationally: emit inactive/null fields
+            resp.put("dataProtectionEnabled", false);
+            resp.put("dataProtectionExpiresAt", null);
+            resp.put("dataProtectionDaysRemaining", null);
+            resp.put("dpDaysRemaining", null);
+            resp.put("dataProtectionActive", false);
+            resp.put("isDataProtectionActive", false);
 
             // Schema 3 EMI fields
             boolean emiEnabled = license.getEmi() != null && Boolean.TRUE.equals(license.getEmi().getEnabled());
@@ -147,18 +148,14 @@ public class LicensingController {
 
             // Snooze state
             boolean licenseSnoozed = coordinator.getSnoozeManager().isLicenseSnoozed(license.getRevision());
-            boolean dpSnoozed = coordinator.getSnoozeManager().isDataProtectionSnoozed(license.getRevision());
-            resp.put("licenseSnoozed", licenseSnoozed);
-            resp.put("licenseSnoozedUntil", coordinator.getSnoozeManager().getCurrentState().getLicenseSnoozedUntil());
-            resp.put("dpSnoozed", dpSnoozed);
-            resp.put("dpSnoozedUntil", coordinator.getSnoozeManager().getCurrentState().getDpSnoozedUntil());
-            resp.put("dpPermanentlySnoozed", coordinator.getSnoozeManager().getCurrentState().isDpPermanentlySnoozed());
+            resp.put("dpSnoozed", false);
+            resp.put("dpSnoozedUntil", null);
+            resp.put("dpPermanentlySnoozed", false);
 
             // Popup trigger flags for frontend (zero-network local computation)
             boolean showLicensePopup = !licenseSnoozed && daysRemaining != null && daysRemaining <= 7 && daysRemaining >= 0;
-            boolean showDpPopup = dpEnabled && !dpSnoozed && dpDaysRemaining != null && dpDaysRemaining <= 7 && dpDaysRemaining >= 0;
             resp.put("showLicensePopup", showLicensePopup);
-            resp.put("showDpPopup", showDpPopup);
+            resp.put("showDpPopup", false);
         } else {
             resp.put("plan", null);
             resp.put("status", null);
@@ -209,14 +206,12 @@ public class LicensingController {
     }
 
     @PostMapping("/snooze/dataprotection")
-    public ResponseEntity<Map<String, Object>> snoozeDataProtection(@RequestBody Map<String, String> body) {
-        String duration = body != null ? body.get("duration") : "1d";
-        Instant until = coordinator.getSnoozeManager().snoozeDataProtection(duration, coordinator.getActiveLicense());
-        Map<String, Object> resp = new HashMap<>();
-        resp.put("success", true);
-        resp.put("snoozedUntil", until);
-        resp.put("permanent", "permanent".equalsIgnoreCase(duration));
-        return ResponseEntity.ok(resp);
+    public ResponseEntity<Map<String, Object>> snoozeDataProtection(@RequestBody(required = false) Map<String, String> body) {
+        return ResponseEntity.status(HttpStatus.GONE).body(Map.of(
+                "success", false,
+                "error", "DATA_PROTECTION_RETIRED",
+                "message", "Data Protection feature has been retired operationally."
+        ));
     }
 
     @GetMapping("/qr")

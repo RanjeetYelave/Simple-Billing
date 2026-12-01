@@ -48,8 +48,8 @@
         if (statRes && statRes.success) {
           setStatus(statRes);
           setFetchError(null);
-        } else if (statRes && !statRes.success) {
-          setFetchError(statRes.error || 'Failed to communicate with Telegram bridge');
+        } else {
+          setFetchError((statRes && statRes.error) || 'Failed to communicate with Telegram bridge');
         }
         if (userRes && userRes.success) {
           setUsers(userRes.users || []);
@@ -258,7 +258,7 @@
     return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 16, maxWidth: 1040 } },
       
       // Card 1: Bot Connection & Status
-      React.createElement('div', { className: 'rcrm-card', style: { padding: '16px 20px', borderRadius: 8, border: '1px solid var(--border-color, #e2e8f0)', background: 'var(--card-bg, #fff)' } },
+      React.createElement('div', { className: 'rcrm-card', style: { padding: '16px 20px', borderRadius: 8, border: '1px solid var(--border, #e2e8f0)', background: 'var(--bg-card, #fff)', color: 'var(--text-primary, inherit)' } },
         React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 } },
           React.createElement('div', null,
             React.createElement('h3', { style: { margin: 0, fontSize: '1.05rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 } },
@@ -355,7 +355,7 @@
       ),
 
       // Card 2: Link Telegram Account (One-Time Pairing Challenge)
-      isConfigured && React.createElement('div', { className: 'rcrm-card', style: { padding: '16px 20px', borderRadius: 8, border: '1px solid var(--border-color, #e2e8f0)', background: 'var(--card-bg, #fff)' } },
+      isConfigured && React.createElement('div', { className: 'rcrm-card', style: { padding: '16px 20px', borderRadius: 8, border: '1px solid var(--border, #e2e8f0)', background: 'var(--bg-card, #fff)', color: 'var(--text-primary, inherit)' } },
         React.createElement('div', { style: { marginBottom: 12 } },
           React.createElement('h3', { style: { margin: 0, fontSize: '1rem', fontWeight: 700 } }, '🔑 Link Telegram Account'),
           React.createElement('p', { style: { margin: '2px 0 0 0', fontSize: '0.8rem', color: 'var(--text-muted)' } },
@@ -410,7 +410,7 @@
       ),
 
       // Card 3: Authorized Telegram Accounts
-      isConfigured && React.createElement('div', { className: 'rcrm-card', style: { padding: '16px 20px', borderRadius: 8, border: '1px solid var(--border-color, #e2e8f0)', background: 'var(--card-bg, #fff)' } },
+      isConfigured && React.createElement('div', { className: 'rcrm-card', style: { padding: '16px 20px', borderRadius: 8, border: '1px solid var(--border, #e2e8f0)', background: 'var(--bg-card, #fff)', color: 'var(--text-primary, inherit)' } },
         React.createElement('div', { style: { marginBottom: 12 } },
           React.createElement('h3', { style: { margin: 0, fontSize: '1rem', fontWeight: 700 } }, '👥 Authorized Telegram Accounts'),
           React.createElement('p', { style: { margin: '2px 0 0 0', fontSize: '0.8rem', color: 'var(--text-muted)' } },
@@ -477,7 +477,7 @@
       ),
 
       // Card 4: Compact Diagnostics & Outbound Ping Tool
-      isConfigured && React.createElement('div', { className: 'rcrm-card', style: { padding: '16px 20px', borderRadius: 8, border: '1px solid var(--border-color, #e2e8f0)', background: 'var(--card-bg, #fff)' } },
+      isConfigured && React.createElement('div', { className: 'rcrm-card', style: { padding: '16px 20px', borderRadius: 8, border: '1px solid var(--border, #e2e8f0)', background: 'var(--bg-card, #fff)', color: 'var(--text-primary, inherit)' } },
         React.createElement('h3', { style: { margin: '0 0 10px 0', fontSize: '1rem', fontWeight: 700 } }, '🔍 Bot Diagnostics & Live Telemetry'),
         React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: 10, marginBottom: 14 } },
           React.createElement('div', { style: { padding: '8px 12px', borderRadius: 6, background: 'var(--bg-subtle, #f8fafc)', border: '1px solid var(--border-color, #e2e8f0)' } },

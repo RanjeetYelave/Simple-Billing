@@ -33,10 +33,14 @@ public class TelegramApiClient {
     }
 
     public JsonNode getMe(String token) throws IOException, InterruptedException {
+        return getMe(token, Duration.ofSeconds(15));
+    }
+
+    public JsonNode getMe(String token, Duration timeout) throws IOException, InterruptedException {
         String url = BASE_URL + token + "/getMe";
         HttpRequest request = HttpRequest.newBuilder()
                 .uri(URI.create(url))
-                .timeout(Duration.ofSeconds(15))
+                .timeout(timeout != null ? timeout : Duration.ofSeconds(15))
                 .GET()
                 .build();
         HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));

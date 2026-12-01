@@ -63,6 +63,13 @@ public class TelegramTokenH2StorageAndMigrationTest {
     private TelegramPollerService pollerService;
     private TelegramConfig config;
 
+    @org.junit.jupiter.api.AfterEach
+    void tearDown() {
+        if (pollerService != null) {
+            pollerService.onDestroy();
+        }
+    }
+
     @BeforeEach
     void setUp() {
         config = new TelegramConfig();

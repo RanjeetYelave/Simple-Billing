@@ -170,13 +170,13 @@ public class AnnouncementServiceTest {
     }
 
     @Test
-    public void testDefaultRepositoryUrlsTargetDedicatedAnnouncementsRepo() {
-        assertEquals("https://raw.githubusercontent.com/RanjeetYelave/announcements/PROD/announcements.txt",
+    public void testDefaultRepositoryUrlsTargetLicenseRegistryRepo() {
+        assertEquals("https://raw.githubusercontent.com/RanjeetYelave/license-registry/PROD/announcements/announcements.txt",
                 AnnouncementService.DEFAULT_RAW_URL);
-        assertEquals("https://api.github.com/repos/RanjeetYelave/announcements/contents/announcements.txt?ref=PROD",
+        assertEquals("https://api.github.com/repos/RanjeetYelave/license-registry/contents/announcements/announcements.txt?ref=PROD",
                 AnnouncementService.DEFAULT_API_URL);
-        assertFalse(AnnouncementService.DEFAULT_RAW_URL.contains("license-registry"), "Must not point to license-registry repo");
-        assertFalse(AnnouncementService.DEFAULT_API_URL.contains("license-registry"), "Must not point to license-registry repo");
+        assertTrue(AnnouncementService.DEFAULT_RAW_URL.contains("license-registry"), "Must point to consolidated license-registry repo");
+        assertTrue(AnnouncementService.DEFAULT_API_URL.contains("license-registry"), "Must point to consolidated license-registry repo");
     }
 
     @Test

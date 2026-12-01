@@ -22,7 +22,7 @@ public final class LicensingConfig {
 
     // Default static GitHub registry raw URL base
     public static final String DEFAULT_REGISTRY_BASE_URL =
-            "https://raw.githubusercontent.com/RanjeetYelave/license-registry/main";
+            "https://raw.githubusercontent.com/RanjeetYelave/license-registry/PROD";
 
     // Default GitHub REST API contents URL base (resilient against ISP blocks)
     public static final String DEFAULT_API_BASE_URL =

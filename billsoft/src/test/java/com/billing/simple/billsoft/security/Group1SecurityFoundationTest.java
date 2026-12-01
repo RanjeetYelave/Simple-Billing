@@ -354,24 +354,23 @@ public class Group1SecurityFoundationTest {
     // =========================================================================
 
     @Test
-    @DisplayName("AUDIT-021: DataProtection status masks credentials and restore requires master key")
+    @DisplayName("AUDIT-021: DataProtection endpoints retired (410 Gone) and never expose credentials")
     void audit021_dataProtectionHardening() throws Exception {
-        // Status works for authenticated session and removes credentials
+        // Status returns 410 Gone for authenticated session and exposes no credentials
         mockMvc.perform(get("/api/dataprotection/status")
                 .header("X-Auth-Token", authToken))
-                .andExpect(status().isOk())
+                .andExpect(status().isGone())
                 .andExpect(jsonPath("$.secretKey").doesNotExist())
                 .andExpect(jsonPath("$.accessKey").doesNotExist());
 
-        // Cloud restore without master password -> 403 Forbidden
+        // Cloud restore retired -> 410 Gone
         mockMvc.perform(post("/api/dataprotection/restore-cloud")
                 .header("X-Auth-Token", authToken)
                 .param("machineId", "test-mac")
                 .param("licenseId", "test-lic"))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error").value("Cloud restore requires master password authorization"));
+                .andExpect(status().isGone());
 
-        // Cloud restore targeting another firm -> 403 Forbidden
+        // Cloud restore targeting another firm -> still blocked (410 Gone)
         mockMvc.perform(post("/api/dataprotection/restore-cloud")
                 .header("X-Auth-Token", authToken)
                 .header("X-Firm-Id", firm1Id)
@@ -379,7 +378,7 @@ public class Group1SecurityFoundationTest {
                 .param("machineId", "test-mac")
                 .param("licenseId", "test-lic")
                 .param("targetFirmId", String.valueOf(firm2Id)))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isGone());
     }
 
     // =========================================================================
@@ -698,61 +697,50 @@ public class Group1SecurityFoundationTest {
     // =========================================================================
 
     @Test
-    @DisplayName("AUDIT-021: All 4 DataProtection endpoints validated across unauth, normal user, privileged")
+    @DisplayName("AUDIT-021: All 4 DataProtection endpoints enforce 401 unauthenticated and 410 Gone when retired")
     void audit021_allEndpointsSecurityMatrix() throws Exception {
         // 1. GET /api/dataprotection/status
-        // Unauthenticated -> 401
         mockMvc.perform(get("/api/dataprotection/status"))
                 .andExpect(status().isUnauthorized());
-        // Normal authenticated -> 200 (sanitized)
         mockMvc.perform(get("/api/dataprotection/status")
                 .header("X-Auth-Token", authToken))
-                .andExpect(status().isOk())
+                .andExpect(status().isGone())
                 .andExpect(jsonPath("$.secretKey").doesNotExist())
                 .andExpect(jsonPath("$.accessKey").doesNotExist());
 
         // 2. POST /api/dataprotection/backup-now
-        // Unauthenticated -> 401
         mockMvc.perform(post("/api/dataprotection/backup-now"))
                 .andExpect(status().isUnauthorized());
-        // Normal authenticated without master password -> 403
         mockMvc.perform(post("/api/dataprotection/backup-now")
                 .header("X-Auth-Token", authToken))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error").value("Triggering cloud backup requires privileged authorization"));
-        // Privileged (master password) -> 200
+                .andExpect(status().isGone());
         mockMvc.perform(post("/api/dataprotection/backup-now")
                 .header("X-Auth-Token", authToken)
                 .header("X-Master-Password", "Saidarshan*1"))
-                .andExpect(status().isOk());
+                .andExpect(status().isGone());
 
         // 3. GET/POST /api/dataprotection/inspect-cloud
-        // Unauthenticated -> 401
         mockMvc.perform(get("/api/dataprotection/inspect-cloud"))
                 .andExpect(status().isUnauthorized());
-        // Normal authenticated without master password -> 403
         mockMvc.perform(get("/api/dataprotection/inspect-cloud")
                 .header("X-Auth-Token", authToken))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isGone());
         mockMvc.perform(post("/api/dataprotection/inspect-cloud")
                 .header("X-Auth-Token", authToken)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("{\"machineId\":\"m1\",\"licenseId\":\"lic1\"}"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isGone());
 
         // 4. POST /api/dataprotection/restore-cloud
-        // Unauthenticated -> 401
         mockMvc.perform(post("/api/dataprotection/restore-cloud")
                 .param("machineId", "m1")
                 .param("licenseId", "lic1"))
                 .andExpect(status().isUnauthorized());
-        // Normal authenticated without master password -> 403
         mockMvc.perform(post("/api/dataprotection/restore-cloud")
                 .header("X-Auth-Token", authToken)
                 .param("machineId", "m1")
                 .param("licenseId", "lic1"))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error").value("Cloud restore requires master password authorization"));
+                .andExpect(status().isGone());
     }
 
     // =========================================================================

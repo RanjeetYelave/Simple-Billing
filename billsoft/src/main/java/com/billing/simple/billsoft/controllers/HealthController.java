@@ -44,6 +44,8 @@ public class HealthController {
     private org.springframework.context.ConfigurableApplicationContext applicationContext;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.billing.simple.billsoft.service.UpdateService updateService;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.billing.simple.billsoft.telegram.service.TelegramConnectionStatusService telegramStatusService;
 
     public void setUpdateService(com.billing.simple.billsoft.service.UpdateService updateService) {
         this.updateService = updateService;
@@ -267,6 +269,14 @@ public class HealthController {
         return ResponseEntity.ok(buildDiagnosticsData(backupStatus));
     }
 
+    @GetMapping("/api/health/telegram-status")
+    public ResponseEntity<Map<String, Object>> telegramStatus() {
+        if (telegramStatusService != null) {
+            return ResponseEntity.ok(telegramStatusService.getConnectionStatusSummary());
+        }
+        return ResponseEntity.ok(Map.of("status", "NOT_CONFIGURED", "configured", false, "connected", false));
+    }
+
     @GetMapping("/api/health/metrics")
     public ResponseEntity<Map<String, Object>> metrics() {
         return ResponseEntity.ok(systemMetricsService.getMetricsSnapshot());
@@ -381,6 +391,11 @@ public class HealthController {
                 "javaVersion", System.getProperty("java.version"),
                 "os", System.getProperty("os.name")
         ));
+        if (telegramStatusService != null) {
+            result.put("telegram", telegramStatusService.getConnectionStatusSummary());
+        } else {
+            result.put("telegram", Map.of("status", "NOT_CONFIGURED", "configured", false, "connected", false));
+        }
         return result;
     }
 }

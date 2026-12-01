@@ -127,7 +127,7 @@ public class LicenseIntegrationTest {
         assertNotNull(coordinator.getActiveLicense());
         assertEquals("LIC-1", coordinator.getActiveLicense().getLicenseId());
         assertEquals(MembershipPlan.GOLD, coordinator.getActiveLicense().getPlan());
-        assertTrue(coordinator.isDataProtectionActive());
+        assertFalse(coordinator.isDataProtectionActive(), "Data Protection is operationally retired");
 
         // Verify local license file was saved
         assertTrue(storage.getLicenseFile().exists(), "License file should be saved to local storage");

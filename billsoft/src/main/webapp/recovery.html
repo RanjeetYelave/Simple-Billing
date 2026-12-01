@@ -783,12 +783,6 @@
                 <td id="ovSnapDetails">— available snapshots</td>
                 <td>Point-in-Time Selective Snapshots</td>
               </tr>
-              <tr>
-                <td><strong>Offsite Cloud Backup</strong></td>
-                <td><span id="ovOffsiteBadge" class="badge-warn">UNAVAILABLE</span></td>
-                <td id="ovOffsiteDetails">—</td>
-                <td>Off-Device AES-256 Vault</td>
-              </tr>
             </tbody>
           </table>
         </div>
@@ -950,26 +944,6 @@
                 <button class="ctrl-btn ctrl-btn-cyan" onclick="toggleSnapshotsList(true)">[ View Snapshots Catalog ] →</button>
               </div>
             </div>
-
-            <!-- Source 4: Offsite Cloud Backup -->
-            <div class="panel">
-              <div class="panel-header">
-                <span>4. Offsite Backup</span>
-                <span id="bkOffsiteBadge" class="badge-warn">UNAVAILABLE</span>
-              </div>
-              <p style="color:var(--text-secondary); font-size:12px; margin-bottom:12px;">
-                Off-device encrypted cloud vault managed by Data Protection service.
-              </p>
-              <div class="metric-row"><span class="metric-label">Vault Status</span><span id="bkOffsiteStatus" class="metric-value">—</span></div>
-              <div class="metric-row"><span class="metric-label">Last Successful</span><span id="bkOffsiteTime" class="metric-value">—</span></div>
-              <div class="metric-row"><span class="metric-label">Payload Size</span><span id="bkOffsiteSize" class="metric-value">—</span></div>
-              <div class="metric-row"><span class="metric-label">Encryption</span><span class="metric-value">AES-256 GCM</span></div>
-              <div style="margin-top:14px; display:flex; gap:8px;">
-                <button id="bkOffsiteInspectBtn" class="ctrl-btn" onclick="inspectBackup('OFFSITE')">[ Inspect ]</button>
-                <button id="bkOffsiteDownloadBtn" class="ctrl-btn" onclick="downloadBackup('OFFSITE')">[ Download ]</button>
-                <button id="bkOffsiteRestoreBtn" class="ctrl-btn ctrl-btn-danger" onclick="openRestoreForArtifact('OFFSITE')">[ Restore ]</button>
-              </div>
-            </div>
           </div>
         </div>
 
@@ -1076,9 +1050,6 @@
                 </label>
                 <label style="cursor:pointer; display:flex; align-items:center; gap:6px;">
                   <input type="radio" name="restoreSourceType" value="SNAPSHOT" onchange="updateRestoreArtifactOptions()"> Diagnostic Snapshot
-                </label>
-                <label style="cursor:pointer; display:flex; align-items:center; gap:6px;">
-                  <input type="radio" name="restoreSourceType" value="OFFSITE" onchange="updateRestoreArtifactOptions()"> Offsite Cloud
                 </label>
               </div>
             </div>
@@ -1601,30 +1572,6 @@
 
       // Render Snapshots Table (Separating Valid vs Quarantined)
       renderSnapshotsTables(snapshots);
-
-      // 4. Offsite Backup
-      const t3 = data.tier3OffsiteBackup || {};
-      if (t3.available && t3.active) {
-        const offTime = t3.lastSuccessfulBackup ? formatTimestamp(t3.lastSuccessfulBackup) : 'None';
-        const offSize = formatBytes(t3.sizeBytes || 0);
-        setEl('ovOffsiteBadge', 'ACTIVE');
-        setEl('ovOffsiteDetails', `Cloud Vault Active (${offTime})`);
-        setEl('bkOffsiteStatus', 'Vault Online • AES-256');
-        setEl('bkOffsiteTime', offTime);
-        setEl('bkOffsiteSize', offSize);
-        document.getElementById('bkOffsiteInspectBtn').disabled = false;
-        document.getElementById('bkOffsiteDownloadBtn').disabled = false;
-        document.getElementById('bkOffsiteRestoreBtn').disabled = false;
-      } else {
-        setEl('ovOffsiteBadge', 'INACTIVE');
-        setEl('ovOffsiteDetails', 'Data Protection vault inactive or unconfigured');
-        setEl('bkOffsiteStatus', 'Offsite Vault Inactive');
-        setEl('bkOffsiteTime', '—');
-        setEl('bkOffsiteSize', '—');
-        document.getElementById('bkOffsiteInspectBtn').disabled = true;
-        document.getElementById('bkOffsiteDownloadBtn').disabled = true;
-        document.getElementById('bkOffsiteRestoreBtn').disabled = true;
-      }
     }
 
     function renderSnapshotsTables(snapshots) {
@@ -1956,8 +1903,6 @@
       const radios = document.getElementsByName('restoreSourceType');
       if (recoveryId === 'AUTO_LATEST') {
         radios[0].checked = true;
-      } else if (recoveryId === 'OFFSITE') {
-        radios[2].checked = true;
       } else {
         radios[1].checked = true;
       }
@@ -2002,11 +1947,6 @@
           opt.textContent = 'No valid restorable JSON snapshots discovered';
           select.appendChild(opt);
         }
-      } else if (chosen === 'OFFSITE') {
-        const opt = document.createElement('option');
-        opt.value = 'OFFSITE';
-        opt.textContent = 'Data Protection Cloud Vault (Decrypted Stream)';
-        select.appendChild(opt);
       }
 
       onRestoreArtifactChanged();

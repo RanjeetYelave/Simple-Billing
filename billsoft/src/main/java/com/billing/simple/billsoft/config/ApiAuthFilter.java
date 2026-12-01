@@ -41,8 +41,9 @@ public class ApiAuthFilter implements Filter {
         // Set strict Referrer-Policy on all API responses to prevent token leakage in Referer headers
         response.setHeader("Referrer-Policy", "no-referrer");
 
-        // Public/exempt API paths (or endpoints with self-enforced master password / session authorization)
+        // Public/exempt API paths (or endpoints with self-enforced master password / session / bridge-secret authorization)
         if (uri.startsWith("/api/auth/") || uri.startsWith("/api/health") || uri.startsWith("/api/recovery/")
+                || uri.startsWith("/api/internal/telegram/")
                 || uri.equals("/api/backup/export")
                 || uri.equals("/api/backup/export/all")
                 || uri.equals("/api/system/version-info")

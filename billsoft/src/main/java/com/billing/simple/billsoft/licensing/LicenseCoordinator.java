@@ -657,17 +657,17 @@ public class LicenseCoordinator implements DataProtectionEntitlement {
 
     @Override
     public boolean isDataProtectionEnabled() {
-        return activeLicense != null && Boolean.TRUE.equals(activeLicense.getDataProtectionEnabled());
+        return false;
     }
 
     @Override
     public Instant getDataProtectionExpiresAt() {
-        return activeLicense != null ? activeLicense.getDataProtectionExpiresAt() : null;
+        return null;
     }
 
     @Override
     public boolean isDataProtectionActive() {
-        return licenseVerifier.isDataProtectionActive(activeLicense, Instant.now());
+        return false;
     }
 
     @Override

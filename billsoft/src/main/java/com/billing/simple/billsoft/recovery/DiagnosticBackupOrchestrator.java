@@ -201,13 +201,7 @@ public class DiagnosticBackupOrchestrator {
             // 3. Load backup DTO into memory
             BackupDTO backup;
             if ("OFFSITE".equalsIgnoreCase(recoveryId)) {
-                if (dataProtectionService == null || dataProtectionEntitlement == null) {
-                    throw new IllegalStateException("Data Protection service is unavailable for cloud restore");
-                }
-                String machineId = dataProtectionEntitlement.getMachineId();
-                String licenseId = dataProtectionEntitlement.getLicenseId();
-                byte[] decrypted = dataProtectionService.downloadAndDecryptBackup(machineId, licenseId);
-                backup = objectMapper.readValue(decrypted, BackupDTO.class);
+                throw new UnsupportedOperationException("Offsite Data Protection restore has been retired operationally.");
             } else {
                 File targetFile = DiagnosticRecoveryPathValidator.resolveAndValidateFile(recoveryId);
                 if (targetFile == null || !targetFile.exists() || !targetFile.isFile()) {
@@ -407,14 +401,7 @@ public class DiagnosticBackupOrchestrator {
      */
     public DownloadPayload getDownloadPayload(String recoveryId) throws Exception {
         if ("OFFSITE".equalsIgnoreCase(recoveryId)) {
-            if (dataProtectionService == null || dataProtectionEntitlement == null) {
-                throw new IllegalStateException("Data Protection service is unavailable for download");
-            }
-            String machineId = dataProtectionEntitlement.getMachineId();
-            String licenseId = dataProtectionEntitlement.getLicenseId();
-            byte[] decrypted = dataProtectionService.downloadAndDecryptBackup(machineId, licenseId);
-            return new DownloadPayload("cloud_backup_" + machineId + ".json",
-                    new ByteArrayResource(decrypted), decrypted.length, "application/json");
+            throw new UnsupportedOperationException("Offsite Data Protection download has been retired operationally.");
         }
 
         File file = DiagnosticRecoveryPathValidator.resolveAndValidateFile(recoveryId);

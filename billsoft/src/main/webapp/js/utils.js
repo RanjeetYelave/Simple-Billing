@@ -6702,13 +6702,8 @@ const EulaService = {
         text: 'You are solely responsible for maintaining regular, verified backups of your local RupeeCRM database and exported records. The Licensor is not responsible for data loss caused by hardware failure, operating system corruption, unauthorized local access, or failure to maintain backups.'
       },
       {
-        id: 'cloud_services',
-        title: '6. Optional Cloud & Data Protection Add-on Services',
-        text: 'If you subscribe to the optional Off-Device Cloud Data Protection vault, encrypted backups are synced to secure remote storage according to your subscription tier. Cloud sync features operate only while an active subscription is maintained. The Data Protection service is an add-on disaster recovery assistance feature operating on a best-effort basis; it does not guarantee that 100% full data recovery is possible under all catastrophe, corruption, encryption key loss, or disaster scenarios. You remain solely responsible for maintaining your own independent regular local backups and manual export files.'
-      },
-      {
         id: 'third_party',
-        title: '7. Third-Party Services & Integrations',
+        title: '6. Third-Party Services & Integrations',
         text: 'RupeeCRM may facilitate integration with third-party payment gateways (UPI), messaging channels (WhatsApp), or hardware peripherals (thermal receipt printers). Use of third-party services is governed by their respective terms and policies.'
       },
       {

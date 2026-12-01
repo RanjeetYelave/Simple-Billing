@@ -1307,7 +1307,6 @@ const API = {
     getMessages: () => API._json('/api/licensing/messages'),
     markMessageRead: (id) => API._json(`/api/licensing/messages/${id}/read`, { method: 'POST' }),
     snoozeLicense: (duration) => API._json('/api/licensing/snooze/license', { method: 'POST', body: { duration } }),
-    snoozeDataProtection: (duration) => API._json('/api/licensing/snooze/dataprotection', { method: 'POST', body: { duration } }),
   },
 
   // ─── Backup & Restore ───
@@ -1679,16 +1678,7 @@ const API = {
     qr: () => API._json('/api/licensing/qr'),
     messages: () => API._json('/api/licensing/messages'),
     markMessageRead: (id) => API._json(`/api/licensing/messages/${id}/read`, { method: 'POST' }),
-    snoozeLicense: (duration) => API._json('/api/licensing/snooze/license', { method: 'POST', body: { duration } }),
-    snoozeDataProtection: (duration) => API._json('/api/licensing/snooze/dataprotection', { method: 'POST', body: { duration } })
-  },
-
-  // ─── Data Protection Cloud Vault ───
-  dataProtection: {
-    status: () => API._json('/api/dataprotection/status'),
-    backupNow: () => API._json('/api/dataprotection/backup-now', { method: 'POST' }),
-    inspectCloud: (machineId, licenseId) => API._json('/api/dataprotection/inspect-cloud', { method: 'POST', body: { machineId, licenseId } }),
-    restoreCloud: (params) => API._json(API._qs('/api/dataprotection/restore-cloud', params), { method: 'POST' })
+    snoozeLicense: (duration) => API._json('/api/licensing/snooze/license', { method: 'POST', body: { duration } })
   },
 
   // ─── Canonical Notifications (Bell + Inbox + Preferences) ───

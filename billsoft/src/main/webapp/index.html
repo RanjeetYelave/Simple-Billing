@@ -5586,6 +5586,9 @@
       ];
 
       const handleNav = (id) => {
+        if (typeof RupeeFeedbackService !== 'undefined') {
+          RupeeFeedbackService.feedback('navigation');
+        }
         onNavigate(id);
         if (setMobileOpen) setMobileOpen(false);
         if (onDismissRevealed) onDismissRevealed();
@@ -12326,10 +12329,14 @@
 
     // ─── CENTRALIZED APPLICATION-WIDE SOUNDS & HAPTICS SERVICE (WEB AUDIO API & CAPABILITY-AWARE HAPTICS) ───
     const RupeeFeedbackService = (() => {
+      const MAX_SYSTEM_CEILING = 0.50; // Hard 50% application-level gain ceiling
       let ctx = null;
+      let masterGainNode = null;
+      let compressorNode = null;
       let soundEnabled = false;
       let hapticsEnabled = false;
-      let soundVolume = 25; // 0 to 50%
+      let soundVolume = 25; // 0 to 50% (maps proportionally 0.0 -> 0.50 master gain)
+      let unlockListenersAttached = false;
 
       try {
         const savedSound = localStorage.getItem('rcrm_feedback_sound_enabled');
@@ -12352,16 +12359,87 @@
         }
       } catch (e) {}
 
+      function getEffectiveGain() {
+        if (!soundEnabled || soundVolume <= 0) return 0;
+        const clampedVol = Math.max(0, Math.min(50, soundVolume));
+        return Math.min(MAX_SYSTEM_CEILING, (clampedVol / 50) * MAX_SYSTEM_CEILING);
+      }
+
+      function syncMasterGain() {
+        try {
+          if (masterGainNode && ctx) {
+            masterGainNode.gain.setValueAtTime(getEffectiveGain(), ctx.currentTime || 0);
+          }
+        } catch (e) {}
+      }
+
+      function ensureMasterGraph(c) {
+        if (!c) return null;
+        if (!masterGainNode) {
+          masterGainNode = c.createGain();
+          masterGainNode.gain.setValueAtTime(getEffectiveGain(), c.currentTime || 0);
+          if (typeof c.createDynamicsCompressor === 'function') {
+            compressorNode = c.createDynamicsCompressor();
+            compressorNode.threshold.setValueAtTime(-12, c.currentTime || 0);
+            compressorNode.knee.setValueAtTime(6, c.currentTime || 0);
+            compressorNode.ratio.setValueAtTime(12, c.currentTime || 0);
+            compressorNode.attack.setValueAtTime(0.002, c.currentTime || 0);
+            compressorNode.release.setValueAtTime(0.05, c.currentTime || 0);
+            masterGainNode.connect(compressorNode);
+            compressorNode.connect(c.destination);
+          } else {
+            masterGainNode.connect(c.destination);
+          }
+        }
+        syncMasterGain();
+        return masterGainNode;
+      }
+
+      function removeUnlockListeners() {
+        if (!unlockListenersAttached || typeof window === 'undefined') return;
+        unlockListenersAttached = false;
+        window.removeEventListener('pointerdown', handleFirstGestureUnlock, true);
+        window.removeEventListener('keydown', handleFirstGestureUnlock, true);
+      }
+
+      function handleFirstGestureUnlock() {
+        try {
+          const c = getContext();
+          if (c && c.state === 'running') {
+            removeUnlockListeners();
+          }
+        } catch (e) {}
+      }
+
+      if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        unlockListenersAttached = true;
+        window.addEventListener('pointerdown', handleFirstGestureUnlock, { capture: true, passive: true });
+        window.addEventListener('keydown', handleFirstGestureUnlock, { capture: true, passive: true });
+        window.addEventListener('beforeunload', () => {
+          try {
+            removeUnlockListeners();
+            if (ctx && typeof ctx.close === 'function' && ctx.state !== 'closed') {
+              ctx.close().catch(() => {});
+            }
+          } catch (e) {}
+        });
+      }
+
       function getContext() {
         try {
           if (!ctx) {
             const AudioCtx = window.AudioContext || window.webkitAudioContext;
             if (AudioCtx) {
               ctx = new AudioCtx();
+              ensureMasterGraph(ctx);
             }
           }
-          if (ctx && ctx.state === 'suspended') {
-            ctx.resume().catch(() => {});
+          if (ctx && ctx.state === 'suspended' && typeof ctx.resume === 'function') {
+            ctx.resume().then(() => {
+              if (ctx && ctx.state === 'running') removeUnlockListeners();
+            }).catch(() => {});
+          } else if (ctx && ctx.state === 'running') {
+            removeUnlockListeners();
           }
           return ctx;
         } catch (e) {
@@ -12379,7 +12457,7 @@
           if (typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
             return false;
           }
-          if (type === 'selection' || type === 'action' || type === 'toggle') {
+          if (type === 'selection' || type === 'action' || type === 'toggle' || type === 'click' || type === 'navigation') {
             navigator.vibrate(15);
           } else if (type === 'add' || type === 'increase') {
             navigator.vibrate(20);
@@ -12401,137 +12479,78 @@
       let lastPlayTime = 0;
       let lastPlayType = '';
 
+      function scheduleTone(c, dest, { wave = 'sine', startFreq, endFreq, startOffset = 0, duration = 0.06, peak = 0.25 }) {
+        const now = (c.currentTime || 0) + startOffset;
+        const osc = c.createOscillator();
+        const gain = c.createGain();
+
+        osc.type = wave;
+        osc.frequency.setValueAtTime(startFreq, now);
+        if (endFreq && endFreq !== startFreq) {
+          osc.frequency.exponentialRampToValueAtTime(endFreq, now + duration);
+        }
+
+        const safePeak = Math.max(0.001, Math.min(0.45, peak));
+        const attack = Math.min(0.006, duration * 0.2);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(safePeak, now + attack);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+        osc.connect(gain);
+        gain.connect(dest);
+        osc.start(now);
+        osc.stop(now + duration + 0.005);
+      }
+
+      function renderSound(c, type) {
+        if (!c || !soundEnabled || soundVolume <= 0) return;
+        const dest = ensureMasterGraph(c) || c.destination;
+        syncMasterGain();
+
+        if (type === 'click' || type === 'selection') {
+          scheduleTone(c, dest, { wave: 'sine', startFreq: 600, endFreq: 470, duration: 0.045, peak: 0.22 });
+        } else if (type === 'navigation') {
+          scheduleTone(c, dest, { wave: 'sine', startFreq: 440, endFreq: 510, duration: 0.05, peak: 0.18 });
+        } else if (type === 'add' || type === 'increase') {
+          scheduleTone(c, dest, { wave: 'sine', startFreq: type === 'increase' ? 560 : 500, endFreq: type === 'increase' ? 660 : 590, duration: 0.065, peak: 0.28 });
+        } else if (type === 'decrease') {
+          scheduleTone(c, dest, { wave: 'sine', startFreq: 420, endFreq: 330, duration: 0.055, peak: 0.24 });
+        } else if (type === 'remove') {
+          scheduleTone(c, dest, { wave: 'triangle', startFreq: 320, endFreq: 195, duration: 0.07, peak: 0.26 });
+        } else if (type === 'action' || type === 'toggle') {
+          scheduleTone(c, dest, { wave: 'sine', startFreq: 540, endFreq: 460, duration: 0.05, peak: 0.24 });
+        } else if (type === 'save' || type === 'complete' || type === 'finish') {
+          scheduleTone(c, dest, { wave: 'sine', startFreq: 523.25, endFreq: 523.25, startOffset: 0, duration: 0.085, peak: 0.28 });
+          scheduleTone(c, dest, { wave: 'sine', startFreq: 659.25, endFreq: 659.25, startOffset: 0.05, duration: 0.10, peak: 0.30 });
+        } else if (type === 'important') {
+          scheduleTone(c, dest, { wave: 'sine', startFreq: 587.33, endFreq: 587.33, startOffset: 0, duration: 0.09, peak: 0.30 });
+          scheduleTone(c, dest, { wave: 'sine', startFreq: 880.00, endFreq: 880.00, startOffset: 0.055, duration: 0.11, peak: 0.32 });
+        } else if (type === 'warning') {
+          scheduleTone(c, dest, { wave: 'triangle', startFreq: 440, endFreq: 360, duration: 0.08, peak: 0.26 });
+        } else if (type === 'error') {
+          scheduleTone(c, dest, { wave: 'triangle', startFreq: 260, endFreq: 185, duration: 0.10, peak: 0.30 });
+        }
+      }
+
       function playSound(type) {
         if (!soundEnabled || soundVolume <= 0) return;
         try {
           const nowMs = Date.now();
-          if (nowMs - lastPlayTime < 60 && lastPlayType === type) return;
+          if (nowMs - lastPlayTime < 35) return; // Global anti-overlap throttle
+          if (nowMs - lastPlayTime < 75 && lastPlayType === type) return;
           lastPlayTime = nowMs;
           lastPlayType = type;
 
           const c = getContext();
           if (!c) return;
-          const now = c.currentTime;
-
-          const masterGain = (soundVolume / 100) * 0.12;
-
-          if (type === 'add' || type === 'increase') {
-            const osc = c.createOscillator();
-            const gain = c.createGain();
-            const startFreq = (type === 'increase') ? 580 : 520;
-            const endFreq = (type === 'increase') ? 520 : 440;
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(startFreq, now);
-            osc.frequency.exponentialRampToValueAtTime(endFreq, now + 0.05);
-
-            gain.gain.setValueAtTime(masterGain, now);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
-
-            osc.connect(gain);
-            gain.connect(c.destination);
-            osc.start(now);
-            osc.stop(now + 0.06);
-          } else if (type === 'decrease') {
-            const osc = c.createOscillator();
-            const gain = c.createGain();
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(380, now);
-            osc.frequency.exponentialRampToValueAtTime(300, now + 0.05);
-
-            gain.gain.setValueAtTime(masterGain * 0.85, now);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
-
-            osc.connect(gain);
-            gain.connect(c.destination);
-            osc.start(now);
-            osc.stop(now + 0.05);
-          } else if (type === 'remove') {
-            const osc = c.createOscillator();
-            const gain = c.createGain();
-            osc.type = 'triangle';
-            osc.frequency.setValueAtTime(320, now);
-            osc.frequency.exponentialRampToValueAtTime(180, now + 0.06);
-
-            gain.gain.setValueAtTime(masterGain, now);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
-
-            osc.connect(gain);
-            gain.connect(c.destination);
-            osc.start(now);
-            osc.stop(now + 0.06);
-          } else if (type === 'action' || type === 'toggle') {
-            const osc = c.createOscillator();
-            const gain = c.createGain();
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(540, now);
-            osc.frequency.exponentialRampToValueAtTime(460, now + 0.035);
-
-            gain.gain.setValueAtTime(masterGain * 0.75, now);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
-
-            osc.connect(gain);
-            gain.connect(c.destination);
-            osc.start(now);
-            osc.stop(now + 0.04);
-          } else if (type === 'save' || type === 'complete' || type === 'finish') {
-            [523.25, 659.25].forEach((freq, idx) => {
-              const osc = c.createOscillator();
-              const gain = c.createGain();
-              osc.type = 'sine';
-              osc.frequency.setValueAtTime(freq, now + (idx * 0.04));
-
-              gain.gain.setValueAtTime(masterGain * 0.85, now + (idx * 0.04));
-              gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-
-              osc.connect(gain);
-              gain.connect(c.destination);
-              osc.start(now + (idx * 0.04));
-              osc.stop(now + 0.14);
-            });
-          } else if (type === 'important') {
-            [587.33, 880.00].forEach((freq, idx) => {
-              const osc = c.createOscillator();
-              const gain = c.createGain();
-              osc.type = 'sine';
-              osc.frequency.setValueAtTime(freq, now + (idx * 0.05));
-
-              gain.gain.setValueAtTime(masterGain * 0.9, now + (idx * 0.05));
-              gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
-
-              osc.connect(gain);
-              gain.connect(c.destination);
-              osc.start(now + (idx * 0.05));
-              osc.stop(now + 0.18);
-            });
-          } else if (type === 'warning') {
-            const osc = c.createOscillator();
-            const gain = c.createGain();
-            osc.type = 'triangle';
-            osc.frequency.setValueAtTime(440, now);
-            osc.frequency.exponentialRampToValueAtTime(370, now + 0.07);
-
-            gain.gain.setValueAtTime(masterGain * 0.8, now);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
-
-            osc.connect(gain);
-            gain.connect(c.destination);
-            osc.start(now);
-            osc.stop(now + 0.07);
-          } else if (type === 'error') {
-            const osc = c.createOscillator();
-            const gain = c.createGain();
-            osc.type = 'triangle';
-            osc.frequency.setValueAtTime(260, now);
-            osc.frequency.exponentialRampToValueAtTime(190, now + 0.09);
-
-            gain.gain.setValueAtTime(masterGain * 0.85, now);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
-
-            osc.connect(gain);
-            gain.connect(c.destination);
-            osc.start(now);
-            osc.stop(now + 0.09);
+          if (c.state === 'suspended' && typeof c.resume === 'function') {
+            c.resume().then(() => {
+              if (c.state === 'running') removeUnlockListeners();
+              renderSound(c, type);
+            }).catch(() => {});
+            return;
           }
+          renderSound(c, type);
         } catch (e) {
           // Audio feedback must never disrupt business operations
         }
@@ -12550,6 +12569,7 @@
         isSoundEnabled: () => soundEnabled,
         setSoundEnabled: (val) => {
           soundEnabled = Boolean(val);
+          syncMasterGain();
           try {
             localStorage.setItem('rcrm_feedback_sound_enabled', String(soundEnabled));
             localStorage.setItem('rcrm_quick_add_sound_enabled', String(soundEnabled));
@@ -12564,13 +12584,28 @@
         },
         getSoundVolume: () => soundVolume,
         setSoundVolume: (vol) => {
-          const v = Math.max(0, Math.min(50, parseInt(vol, 10) || 0));
+          const parsed = parseInt(vol, 10);
+          const v = Math.max(0, Math.min(50, isNaN(parsed) ? 0 : parsed));
           soundVolume = v;
+          syncMasterGain();
           try {
             localStorage.setItem('rcrm_feedback_volume', String(soundVolume));
           } catch (e) {}
         },
-        isHapticsSupported
+        getMaxCeilingRatio: () => MAX_SYSTEM_CEILING,
+        getEffectiveGain,
+        isHapticsSupported,
+        cleanup: () => {
+          try {
+            removeUnlockListeners();
+            if (ctx && typeof ctx.close === 'function' && ctx.state !== 'closed') {
+              ctx.close().catch(() => {});
+            }
+          } catch (e) {}
+          ctx = null;
+          masterGainNode = null;
+          compressorNode = null;
+        }
       };
     })();
 
@@ -34152,9 +34187,11 @@ function PartyDetailModal({
           let savedPo = null;
           if (editingPoId) {
             savedPo = await API.purchaseOrders.update(editingPoId, payload);
+            if (typeof RupeeFeedbackService !== 'undefined') RupeeFeedbackService.feedback('save');
             showToast('Purchase Order updated successfully', 'success');
           } else {
             savedPo = await API.purchaseOrders.create(payload);
+            if (typeof RupeeFeedbackService !== 'undefined') RupeeFeedbackService.feedback('save');
             showToast('Purchase Order created successfully', 'success');
           }
 
@@ -34256,12 +34293,14 @@ function PartyDetailModal({
             items: items
           };
           await API.purchaseOrders.recordReceipt(receivePoModal.id, payload);
+          if (typeof RupeeFeedbackService !== 'undefined') RupeeFeedbackService.feedback('complete');
           showToast('Goods receipt recorded successfully. Stock movements updated.', 'success');
           setReceivePoModal(null);
           load();
           window.dispatchEvent(new CustomEvent('billsoft:app-refresh'));
         } catch (err) {
           console.error('Failed to record goods receipt:', err);
+          if (typeof RupeeFeedbackService !== 'undefined') RupeeFeedbackService.feedback('error');
           showToast(err.message || 'Failed to record goods receipt', 'error');
         } finally {
           setReceiveSubmitting(false);
@@ -34360,6 +34399,7 @@ function PartyDetailModal({
         if (!quickPayPo) return;
         const amt = parseFloat(quickPayForm.amount);
         if (!amt || amt <= 0) {
+          if (typeof RupeeFeedbackService !== 'undefined') RupeeFeedbackService.feedback('error');
           showToast('Please enter a valid payment amount', 'error');
           return;
         }
@@ -34372,10 +34412,12 @@ function PartyDetailModal({
             referenceNumber: quickPayForm.referenceNumber,
             notes: quickPayForm.notes
           });
+          if (typeof RupeeFeedbackService !== 'undefined') RupeeFeedbackService.feedback('complete');
           showToast(`Payment of ₹${amt} recorded successfully`, 'success');
           setQuickPayPo(null);
           load();
         } catch (e) {
+          if (typeof RupeeFeedbackService !== 'undefined') RupeeFeedbackService.feedback('error');
           showToast('Failed to record payment', 'error');
         } finally {
           setRecordingQuickPay(false);
@@ -39379,6 +39421,7 @@ function PartyDetailModal({
             return;
           }
           setImportProgress({ percent: 100, stage: 'Done', message: res.message || 'Backup restored successfully!' });
+          if (typeof RupeeFeedbackService !== 'undefined') RupeeFeedbackService.feedback('important');
           showToast(res.message || 'Backup restored successfully!', 'success');
           setTimeout(() => {
             setShowRestoreModal(false);
@@ -44079,6 +44122,8 @@ function PartyDetailModal({
               step: '5',
               value: soundVolume,
               onChange: handleVolumeChange,
+              onPointerUp: () => { if (soundEnabled && soundVolume > 0) RupeeFeedbackService.playSound('selection'); },
+              onKeyUp: () => { if (soundEnabled && soundVolume > 0) RupeeFeedbackService.playSound('selection'); },
               style: { width: '100%', accentColor: 'var(--primary)' }
             })
           ),

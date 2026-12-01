@@ -63,7 +63,8 @@
         osc.frequency.exponentialRampToValueAtTime(Math.max(10, freqEnd), ctx.currentTime + duration);
       }
 
-      gain.gain.setValueAtTime(startGain !== undefined ? startGain : 0.15, ctx.currentTime);
+      const cappedGain = Math.min(0.50, Math.max(0, startGain !== undefined ? startGain : 0.15));
+      gain.gain.setValueAtTime(cappedGain, ctx.currentTime);
       gain.gain.exponentialRampToValueAtTime(endGain !== undefined ? Math.max(0.0001, endGain) : 0.0001, ctx.currentTime + duration);
 
       osc.connect(gain);

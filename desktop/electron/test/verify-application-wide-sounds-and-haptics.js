@@ -214,8 +214,113 @@ runCheck('Core business operations include subtle feedback hooks without blockin
   assert(indexHtml.includes("RupeeFeedbackService.feedback('complete')"), 'Payment / operation completion feedback hook missing');
   assert(indexHtml.includes("RupeeFeedbackService.feedback('remove')"), 'Entity removal feedback hook missing');
   assert(indexHtml.includes("RupeeFeedbackService.feedback('important')"), 'Backup export feedback hook missing');
+  assert(indexHtml.includes("RupeeFeedbackService.feedback('navigation')"), 'Navigation feedback hook missing');
+  assert(indexHtml.includes("RupeeFeedbackService.feedback('error')"), 'Error feedback hook missing');
 });
 
-console.log('\n═══════════════════════════════════════════════════════════════════');
-console.log(`ALL SOUNDS & HAPTICS CHECKS PASSED: ${passCount}/${totalCount}`);
-console.log('═══════════════════════════════════════════════════════════════════\n');
+console.log('\n--- Suite 6: 50% Hard Gain Ceiling, Async Unlock, Throttling & Lifecycle ---');
+
+runCheck('Centralized 50% gain ceiling and proportional volume scaling cannot be bypassed', () => {
+  FeedbackService.setSoundEnabled(true);
+  assert.strictEqual(FeedbackService.getMaxCeilingRatio(), 0.5, 'Hard ceiling must be 0.50');
+
+  FeedbackService.setSoundVolume(50);
+  assert.strictEqual(FeedbackService.getEffectiveGain(), 0.5, 'Max dial (50%) must equal 0.50 ceiling');
+
+  FeedbackService.setSoundVolume(25);
+  assert.strictEqual(FeedbackService.getEffectiveGain(), 0.25, 'Mid dial (25%) must scale proportionally to 0.25');
+
+  FeedbackService.setSoundVolume(0);
+  assert.strictEqual(FeedbackService.getEffectiveGain(), 0, 'Min dial (0%) must produce 0 gain (silent)');
+
+  FeedbackService.setSoundVolume(999);
+  assert.strictEqual(FeedbackService.getSoundVolume(), 50, 'Out-of-range volume must clamp to 50');
+  assert.strictEqual(FeedbackService.getEffectiveGain(), 0.5, 'Effective gain must never exceed 0.50');
+
+  FeedbackService.setSoundEnabled(false);
+  assert.strictEqual(FeedbackService.getEffectiveGain(), 0, 'Disabled sound must force effective gain to 0');
+
+  const snakeAudioPath = path.resolve(__dirname, '../../../billsoft/src/main/webapp/js/snakeAudio.js');
+  const snakeAudio = fs.readFileSync(snakeAudioPath, 'utf8');
+  assert(snakeAudio.includes('Math.min(0.50'), 'SnakeAudio must also enforce 0.50 gain cap');
+});
+
+runCheck('Suspended AudioContext resumes asynchronously before scheduling tones and throttles rapid duplicates', async () => {
+  let oscCount = 0;
+  let resumeCalls = 0;
+  let state = 'suspended';
+  const trackedWindow = {
+    AudioContext: function() {
+      return {
+        get currentTime() { return 0.1; },
+        get state() { return state; },
+        resume: () => {
+          resumeCalls++;
+          state = 'running';
+          return Promise.resolve();
+        },
+        close: () => { state = 'closed'; return Promise.resolve(); },
+        createDynamicsCompressor: () => ({
+          threshold: { setValueAtTime: () => {} },
+          knee: { setValueAtTime: () => {} },
+          ratio: { setValueAtTime: () => {} },
+          attack: { setValueAtTime: () => {} },
+          release: { setValueAtTime: () => {} },
+          connect: () => {}
+        }),
+        createOscillator: () => {
+          oscCount++;
+          return {
+            type: 'sine',
+            frequency: { setValueAtTime: () => {}, exponentialRampToValueAtTime: () => {} },
+            connect: () => {},
+            start: () => {},
+            stop: () => {}
+          };
+        },
+        createGain: () => ({
+          gain: { setValueAtTime: () => {}, exponentialRampToValueAtTime: () => {} },
+          connect: () => {}
+        }),
+        destination: {}
+      };
+    },
+    matchMedia: () => ({ matches: false })
+  };
+
+  let vibCount = 0;
+  const trackedStorage = {};
+  const svc = new Function('window', 'localStorage', 'navigator', serviceCode + '\nreturn RupeeFeedbackService;')(
+    trackedWindow,
+    { getItem: (k) => trackedStorage[k] || null, setItem: (k, v) => { trackedStorage[k] = String(v); } },
+    { vibrate: () => { vibCount++; return true; } }
+  );
+
+  // Disabled suppresses both sound and haptics
+  svc.feedback('click');
+  assert.strictEqual(oscCount, 0, 'Disabled sound must not create oscillators');
+  assert.strictEqual(vibCount, 0, 'Disabled haptics must not vibrate');
+
+  // Enable and trigger on suspended AudioContext
+  svc.setSoundEnabled(true);
+  svc.setHapticsEnabled(true);
+  svc.setSoundVolume(30);
+  svc.feedback('navigation');
+  assert.strictEqual(resumeCalls, 1, 'Suspended AudioContext must call resume()');
+  assert.strictEqual(vibCount, 1, 'Enabled haptics must vibrate on supported device');
+
+  // Rapid duplicate within 35ms should be throttled
+  svc.playSound('navigation');
+  await new Promise(r => setTimeout(r, 20));
+  assert.strictEqual(oscCount, 1, 'Suspended resume + throttle should render exactly 1 tone');
+
+  // Cleanup closes AudioContext cleanly
+  svc.cleanup();
+  assert.strictEqual(state, 'closed', 'cleanup() must close AudioContext');
+});
+
+setTimeout(() => {
+  console.log('\n═══════════════════════════════════════════════════════════════════');
+  console.log(`ALL SOUNDS & HAPTICS CHECKS PASSED: ${passCount}/${totalCount}`);
+  console.log('═══════════════════════════════════════════════════════════════════\n');
+}, 100);

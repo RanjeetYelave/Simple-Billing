@@ -46,6 +46,10 @@ public class HealthController {
     private com.billing.simple.billsoft.service.UpdateService updateService;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.billing.simple.billsoft.telegram.service.TelegramConnectionStatusService telegramStatusService;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.billing.simple.billsoft.licensing.LicenseCoordinator licenseCoordinator;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.billing.simple.billsoft.repo.FirmDetailsRepository firmDetailsRepo;
 
     public void setUpdateService(com.billing.simple.billsoft.service.UpdateService updateService) {
         this.updateService = updateService;
@@ -397,5 +401,97 @@ public class HealthController {
             result.put("telegram", Map.of("status", "NOT_CONFIGURED", "configured", false, "connected", false));
         }
         return result;
+    }
+
+    /**
+     * Unauthenticated, non-sensitive support metadata endpoint for the RupeeCRM Support Centre.
+     * Returns only safe identification & diagnostic fields (never keys, signatures, PINs, passwords, or secrets).
+     */
+    @GetMapping("/api/system/support-context")
+    public ResponseEntity<Map<String, Object>> supportContext() {
+        Map<String, Object> resp = new LinkedHashMap<>();
+        String ver = resolveVersion();
+        if (ver != null && !ver.isBlank()) {
+            resp.put("version", ver);
+        }
+        String buildId = environment != null ? environment.getProperty("app.build.id", "") : "";
+        if (buildId != null && !buildId.isBlank()) {
+            resp.put("buildId", buildId.trim());
+        }
+        String osName = System.getProperty("os.name", "");
+        String osVersion = System.getProperty("os.version", "");
+        String osArch = System.getProperty("os.arch", "");
+        String osSummary = (osName + (osVersion.isBlank() ? "" : " " + osVersion) + (osArch.isBlank() ? "" : " (" + osArch + ")")).trim();
+        if (!osSummary.isBlank()) {
+            resp.put("os", osSummary);
+        }
+
+        String customerName = null;
+        String registeredEmail = null;
+        String customerNumber = null;
+        String licenseId = null;
+        String machineId = null;
+        String licenseStatus = null;
+
+        if (licenseCoordinator != null) {
+            try {
+                if (licenseCoordinator.getMachineIdentity() != null) {
+                    machineId = licenseCoordinator.getMachineIdentity().getMachineId();
+                }
+            } catch (Exception ignored) {}
+            try {
+                com.billing.simple.billsoft.licensing.model.LicensePayload license = licenseCoordinator.getActiveLicense();
+                if (license != null) {
+                    licenseId = license.getLicenseId();
+                    customerName = license.getCustomerName();
+                    if (license.getStatus() != null) {
+                        licenseStatus = license.getStatus().name();
+                    }
+                }
+                com.billing.simple.billsoft.licensing.model.ValidationResult validation = licenseCoordinator.getCurrentValidationResult();
+                if (validation != null && !validation.isValid()) {
+                    licenseStatus = validation.name();
+                }
+            } catch (Exception ignored) {}
+        }
+
+        if (firmDetailsRepo != null) {
+            try {
+                List<com.billing.simple.billsoft.entities.FirmDetails> firms = firmDetailsRepo.findAll();
+                if (firms != null && !firms.isEmpty()) {
+                    com.billing.simple.billsoft.entities.FirmDetails firm = firms.get(0);
+                    if (firm != null) {
+                        if ((customerName == null || customerName.isBlank()) && firm.getFirmName() != null && !firm.getFirmName().isBlank()) {
+                            customerName = firm.getFirmName().trim();
+                        }
+                        if (firm.getEmail() != null && !firm.getEmail().isBlank()) {
+                            registeredEmail = firm.getEmail().trim();
+                        }
+                        if (firm.getPhone() != null && !firm.getPhone().isBlank()) {
+                            customerNumber = firm.getPhone().trim();
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+
+        putIfPresent(resp, "customerName", customerName);
+        putIfPresent(resp, "customerNumber", customerNumber);
+        putIfPresent(resp, "registeredEmail", registeredEmail);
+        putIfPresent(resp, "licenseId", licenseId);
+        putIfPresent(resp, "machineId", machineId);
+        putIfPresent(resp, "licenseStatus", licenseStatus);
+        resp.put("supportEmail", "rupeecrm@gmail.com");
+        resp.put("supportWhatsApp", "+91 88063 90220");
+        return ResponseEntity.ok(resp);
+    }
+
+    private static void putIfPresent(Map<String, Object> target, String key, String value) {
+        if (value != null) {
+            String trimmed = value.trim();
+            if (!trimmed.isEmpty() && !"null".equalsIgnoreCase(trimmed) && !"undefined".equalsIgnoreCase(trimmed)) {
+                target.put(key, trimmed);
+            }
+        }
     }
 }

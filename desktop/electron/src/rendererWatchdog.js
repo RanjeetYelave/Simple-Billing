@@ -57,6 +57,11 @@ function buildRecoveryHtml({ appUrl, appVersion, failure }) {
     <p>${detail}</p>
     <div class="meta">Diagnostic Code: ${kind} · Version: ${escapeHtml(appVersion || 'unknown')}</div>
     <ul>${errorBlock}</ul>
+    <div style="margin: 0 0 18px; padding: 12px 14px; border-radius: 10px; background: #0f172a; border: 1px solid #334155; font-size: 0.84rem; color: #cbd5e1;">
+      <div style="font-weight: 700; color: #f8fafc; margin-bottom: 6px;">Need Help? RupeeCRM Support</div>
+      <div>Email: <a href="mailto:rupeecrm@gmail.com?subject=${encodeURIComponent('[RupeeCRM Support] Startup / Renderer Issue (' + (appVersion || 'unknown') + ')')}&body=${encodeURIComponent('Hello RupeeCRM Support Team,\n\nIssue Category: Installation or update issue\nDiagnostic Code: ' + ((failure && failure.kind) || 'RENDERER_FAILURE') + '\nRupeeCRM Version: ' + (appVersion || 'unknown') + '\n\nPlease help resolve this startup issue.')}" style="color: #34d399; font-weight: 600;">rupeecrm@gmail.com</a></div>
+      <div style="margin-top: 4px;">WhatsApp: <a href="https://wa.me/918806390220?text=${encodeURIComponent('Hello RupeeCRM Support Team,\n\nIssue Category: Installation or update issue\nDiagnostic Code: ' + ((failure && failure.kind) || 'RENDERER_FAILURE') + '\nRupeeCRM Version: ' + (appVersion || 'unknown'))}" target="_blank" rel="noopener noreferrer" style="color: #34d399; font-weight: 600;">+91 88063 90220</a></div>
+    </div>
     <div class="actions">
       <button class="btn" onclick="location.href=${JSON.stringify(safeReloadUrl)}">Retry / Reload RupeeCRM</button>
       <a class="btn btn-outline" href="/recovery.html">Open Recovery Console</a>

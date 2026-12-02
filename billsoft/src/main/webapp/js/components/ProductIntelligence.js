@@ -6116,32 +6116,40 @@
       setHubTab(newTab);
     };
 
-    return React.createElement('div', { className: 'forecast-hub-container', style: { display: 'flex', flexDirection: 'column', gap: 16 } },
+    return React.createElement('div', { className: 'forecast-hub-container rcrm-pi-workspace', style: { display: 'flex', flexDirection: 'column', gap: 8 } },
       // Category Datalist for autocomplete
       React.createElement('datalist', { id: 'master-categories-datalist' },
         categories.map(c => React.createElement('option', { key: c, value: c }))
       ),
 
-      // Top Navigation Tabs & Quick Actions Bar
-      React.createElement('div', {
-        style: {
-          display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12
-        }
-      },
-        React.createElement('div', { className: 'sub-tabs-bar', style: { margin: 0 } },
-          React.createElement('button', {
-            className: `btn ${hubTab === 'INTELLIGENCE' ? 'btn-primary' : 'btn-ghost'}`,
-            onClick: () => handleTabChange('INTELLIGENCE')
-          }, '📊 Catalog & Product Master'),
-          React.createElement('button', {
-            className: `btn ${hubTab === 'PRICING' ? 'btn-primary' : 'btn-ghost'}`,
-            onClick: () => handleTabChange('PRICING')
-          }, '🏷️ Pricing Profiles & Matrix')
+      // Top Navigation Tabs (Unified with Inventory rcrm-subtabs-track)
+      React.createElement('div', { className: 'rcrm-subtabs-track', style: { marginBottom: 4 } },
+        React.createElement('button', {
+          type: 'button',
+          className: `btn rcrm-subtab-item ${hubTab === 'INTELLIGENCE' ? 'active' : ''}`,
+          onClick: () => handleTabChange('INTELLIGENCE')
+        }, 'Catalog & Product Master'),
+        React.createElement('button', {
+          type: 'button',
+          className: `btn rcrm-subtab-item ${hubTab === 'PRICING' ? 'active' : ''}`,
+          onClick: () => handleTabChange('PRICING')
+        }, 'Pricing Profiles & Matrix')
+      ),
+
+      // Unified Page Header & Action Bar (Matches Inventory header hierarchy)
+      React.createElement('div', { className: 'manager-header rcrm-view-header rcrm-pi-header' },
+        React.createElement('div', { className: 'rcrm-view-header-title', style: { minWidth: 200 } },
+          React.createElement('h2', { className: 'card-title' },
+            'Products & Catalog Master'
+          ),
+          React.createElement('p', { className: 'rcrm-view-header-desc' },
+            'Manage product catalog, commercial pricing, tax profiles, and vendor defaults.'
+          )
         ),
-        React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+        React.createElement('div', { className: 'rcrm-action-cluster', style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
           React.createElement('button', {
             id: 'btn-nav-order-products',
-            className: 'btn btn-gold',
+            className: 'btn btn-outline btn-sm',
             onClick: () => {
               window.dispatchEvent(new CustomEvent('billsoft:navigate-subtab', {
                 detail: { page: 'firm', tab: 'inventory', inventoryTab: 'ORDER_PRODUCTS' }
@@ -6150,27 +6158,17 @@
                 detail: { page: 'firm', tab: 'inventory', inventoryTab: 'ORDER_PRODUCTS' }
               }));
             },
-            style: { display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }
-          }, '⚡ Order Products'),
-
-          hubTab === 'INTELLIGENCE' && React.createElement('button', {
-            id: 'btn-product-master-bulk-edit',
-            className: 'btn btn-primary',
-            onClick: () => {
-              setBulkEditInitialProdId(null);
-              setShowBulkEditModal(true);
-            },
-            style: { display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 }
-          }, '📋 Bulk Edit Mode'),
+            style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 500, fontSize: '0.78rem', padding: '4px 8px' }
+          }, 'Order Products'),
 
           React.createElement('button', {
-            className: 'btn btn-outline',
+            className: 'btn btn-outline btn-sm',
             onClick: () => setShowBulkAddModal(true),
-            style: { display: 'flex', alignItems: 'center', gap: 6 }
-          }, '➕ Bulk Add Products'),
+            style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 500, fontSize: '0.78rem', padding: '4px 8px' }
+          }, '+ Bulk Add Products'),
 
           React.createElement('button', {
-            className: 'btn btn-outline',
+            className: 'btn btn-outline btn-sm',
             onClick: async () => {
               try {
                 const csvData = await API.products.exportCsv();
@@ -6188,16 +6186,26 @@
                 if (typeof showToast === 'function') showToast('Failed to export CSV: ' + err.message, 'error');
               }
             },
-            style: { display: 'flex', alignItems: 'center', gap: 6 }
-          }, '📥 Export CSV'),
+            style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 500, fontSize: '0.78rem', padding: '4px 8px' }
+          }, 'Export CSV'),
 
           hubTab === 'INTELLIGENCE' && React.createElement('button', {
             id: 'btn-resync-forecasts-intelligence',
-            className: 'btn btn-outline',
+            className: 'btn btn-outline btn-sm',
             onClick: handleSync,
             disabled: syncing,
-            style: { display: 'flex', alignItems: 'center', gap: 6 }
-          }, syncing ? '⏳ Computing...' : '🔄 Re-sync Forecasts')
+            style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 500, fontSize: '0.78rem', padding: '4px 8px' }
+          }, syncing ? 'Computing...' : 'Re-sync Forecasts'),
+
+          hubTab === 'INTELLIGENCE' && React.createElement('button', {
+            id: 'btn-product-master-bulk-edit',
+            className: 'btn btn-primary btn-sm',
+            onClick: () => {
+              setBulkEditInitialProdId(null);
+              setShowBulkEditModal(true);
+            },
+            style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 600, fontSize: '0.78rem', padding: '4px 10px' }
+          }, 'Bulk Edit Mode')
         )
       ),
 
@@ -6212,90 +6220,88 @@
 
       // TAB 3: PRODUCT MASTER & INTELLIGENCE
       hubTab === 'INTELLIGENCE' && React.createElement(React.Fragment, null,
-        // Top KPI Ribbon
-        React.createElement('div', { className: 'firm-kpi-ribbon' },
-          React.createElement('div', { className: 'firm-kpi-ribbon-item' },
-            React.createElement('span', { className: 'label' }, 'Active Products'),
-            React.createElement('span', { className: 'value' }, catalogSummary.totalProducts),
-            React.createElement('span', { className: 'subtext' }, `${catalogSummary.untrackedItems || 0} catalog, ${Math.max(0, catalogSummary.totalProducts - (catalogSummary.untrackedItems || 0))} tracked`)
+        // Top KPI Ribbon (Restrained emerald & neutral tokens matching Inventory)
+        React.createElement('div', { className: 'firm-kpi-ribbon', style: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 4, padding: '4px 10px', fontSize: '0.78rem' } },
+          React.createElement('div', { className: 'firm-kpi-ribbon-item', style: { padding: '2px 8px' } },
+            React.createElement('span', { className: 'label', style: { color: 'var(--rcrm-pi-text-muted)', fontWeight: 500 } }, 'Active Products:'),
+            React.createElement('span', { className: 'value firm-kpi-ribbon-val', style: { fontVariantNumeric: 'tabular-nums', fontWeight: 700 } }, catalogSummary.totalProducts),
+            React.createElement('span', { className: 'subtext', style: { fontSize: '0.70rem', color: 'var(--rcrm-pi-text-muted)' } }, `(${catalogSummary.untrackedItems || 0} catalog, ${Math.max(0, catalogSummary.totalProducts - (catalogSummary.untrackedItems || 0))} tracked)`)
           ),
-          React.createElement('div', { className: 'firm-kpi-ribbon-item' },
-            React.createElement('span', { className: 'label' }, 'Total Stock'),
-            React.createElement('span', { className: 'value', style: { color: '#10b981' } }, fmtNum(catalogSummary.totalStockUnits, 0)),
-            React.createElement('span', { className: 'subtext' }, 'Units in warehouse ledger')
+          React.createElement('div', { className: 'firm-kpi-ribbon-item', style: { padding: '2px 8px' } },
+            React.createElement('span', { className: 'label', style: { color: 'var(--rcrm-pi-text-muted)', fontWeight: 500 } }, 'Total Stock:'),
+            React.createElement('span', { className: 'value firm-kpi-ribbon-val', style: { color: 'var(--rcrm-sem-green-fg)', fontVariantNumeric: 'tabular-nums', fontWeight: 700 } }, fmtNum(catalogSummary.totalStockUnits, 0)),
+            React.createElement('span', { className: 'subtext', style: { fontSize: '0.70rem', color: 'var(--rcrm-pi-text-muted)' } }, 'units')
           ),
           React.createElement('div', {
-            className: 'firm-kpi-ribbon-item',
-            style: { cursor: 'pointer' },
+            className: 'firm-kpi-ribbon-item clickable',
+            style: { cursor: 'pointer', padding: '2px 8px' },
             onClick: () => {
               setInventoryFilter(inventoryFilter === 'IN_INVENTORY' ? 'ALL' : 'IN_INVENTORY');
             }
           },
-            React.createElement('span', { className: 'label', style: { color: catalogSummary.lowStockAlerts > 0 ? '#f59e0b' : 'inherit' } }, 'Low Stock Alerts'),
-            React.createElement('span', { className: 'value', style: { color: catalogSummary.lowStockAlerts > 0 ? '#f59e0b' : 'inherit' } }, catalogSummary.lowStockAlerts),
-            React.createElement('span', { className: 'subtext' }, 'Products <= min level')
+            React.createElement('span', { className: 'label', style: { color: catalogSummary.lowStockAlerts > 0 ? 'var(--rcrm-sem-amber-fg)' : 'var(--rcrm-pi-text-muted)', fontWeight: 500 } }, 'Low Stock Alerts:'),
+            React.createElement('span', { className: 'value firm-kpi-ribbon-val', style: { color: catalogSummary.lowStockAlerts > 0 ? 'var(--rcrm-sem-amber-fg)' : 'var(--rcrm-pi-text)', fontVariantNumeric: 'tabular-nums', fontWeight: 700 } }, catalogSummary.lowStockAlerts)
           ),
           React.createElement('div', {
-            className: 'firm-kpi-ribbon-item',
-            style: { cursor: 'pointer' },
+            className: `firm-kpi-ribbon-item clickable ${needsSetupOnly ? 'active-filter' : ''}`,
+            style: { cursor: 'pointer', padding: '2px 8px' },
             onClick: () => setNeedsSetupOnly(!needsSetupOnly)
           },
-            React.createElement('span', { className: 'label', style: { color: needsSetupCount > 0 ? '#6366f1' : 'inherit' } }, 'Needs Master Setup'),
-            React.createElement('span', { className: 'value', style: { color: needsSetupCount > 0 ? '#6366f1' : 'inherit' } }, needsSetupCount),
-            React.createElement('span', { className: 'subtext' }, needsSetupOnly ? 'Filtered: Needs setup' : 'Missing cost/category')
+            React.createElement('span', { className: 'label', style: { color: needsSetupCount > 0 ? 'var(--rcrm-sem-blue-fg)' : 'var(--rcrm-pi-text-muted)', fontWeight: 500 } }, 'Needs Master Setup:'),
+            React.createElement('span', { className: 'value firm-kpi-ribbon-val', style: { color: needsSetupCount > 0 ? 'var(--rcrm-sem-blue-fg)' : 'var(--rcrm-pi-text)', fontVariantNumeric: 'tabular-nums', fontWeight: 700 } }, needsSetupCount),
+            needsSetupOnly && React.createElement('span', { className: 'subtext', style: { fontSize: '0.70rem', color: 'var(--rcrm-pi-emerald-dark)' } }, '(filtered)')
           )
         ),
 
-        // Filter & Action Toolbar
+        // Filter & Action Toolbar (Unified with Inventory search/filter card)
         React.createElement('div', {
-          className: 'card',
-          style: {
-            padding: '8px 14px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: 10,
-            marginBottom: 8
-          }
+          className: 'card rcrm-pi-filter-card'
         },
           React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', flex: 1 } },
-            React.createElement('input', {
-              type: 'text',
-              placeholder: '🔍 Search name, HSN/SAC, or barcode...',
-              className: 'form-control form-control-sm',
-              style: { maxWidth: 220 },
-              value: searchQuery,
-              onChange: (e) => setSearchQuery(e.target.value)
-            }),
+            React.createElement('div', { style: { position: 'relative', width: 220, minWidth: 180 } },
+              React.createElement('input', {
+                type: 'text',
+                placeholder: 'Search name, HSN/SAC, barcode...',
+                className: 'input input-sm w-full',
+                style: { paddingLeft: 10, paddingRight: 24, height: 30, fontSize: '0.80rem' },
+                value: searchQuery,
+                onChange: (e) => setSearchQuery(e.target.value)
+              }),
+              searchQuery && React.createElement('button', {
+                type: 'button',
+                style: { position: 'absolute', right: 6, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', opacity: 0.6, fontSize: '0.75rem' },
+                onClick: () => setSearchQuery('')
+              }, '✕')
+            ),
             React.createElement('select', {
-              className: 'form-control form-control-sm',
-              style: { width: 'auto' },
+              className: 'select select-sm',
+              style: { width: 170, minWidth: 140, height: 30, padding: '2px 28px 2px 8px', fontSize: '0.80rem' },
               value: selectedCategory,
               onChange: (e) => setSelectedCategory(e.target.value)
             },
               React.createElement('option', { value: 'ALL' }, 'All Categories'),
-              React.createElement('option', { value: 'UNCATEGORIZED' }, '⚠️ UNCATEGORIZED'),
+              React.createElement('option', { value: 'UNCATEGORIZED' }, 'Uncategorized'),
               categories.map(c => React.createElement('option', { key: c, value: c }, c))
             ),
             React.createElement('select', {
-              className: 'form-control form-control-sm',
-              style: { width: 'auto' },
+              className: 'select select-sm',
+              style: { width: 150, minWidth: 130, height: 30, padding: '2px 28px 2px 8px', fontSize: '0.80rem' },
               value: inventoryFilter,
               onChange: (e) => setInventoryFilter(e.target.value)
             },
               React.createElement('option', { value: 'ALL' }, 'All Status'),
-              React.createElement('option', { value: 'IN_INVENTORY' }, '📦 In Inventory'),
-              React.createElement('option', { value: 'NOT_IN_INVENTORY' }, '📄 Catalog Only')
+              React.createElement('option', { value: 'IN_INVENTORY' }, 'In Inventory'),
+              React.createElement('option', { value: 'NOT_IN_INVENTORY' }, 'Catalog Only')
             ),
             React.createElement('button', {
+              type: 'button',
               className: `btn ${needsSetupOnly ? 'btn-primary' : 'btn-outline'} btn-sm`,
               onClick: () => setNeedsSetupOnly(!needsSetupOnly),
-              style: { display: 'flex', alignItems: 'center', gap: 4 }
-            }, `⚠️ Needs Setup (${needsSetupCount})`)
+              style: { display: 'inline-flex', alignItems: 'center', gap: 4, height: 30, fontSize: '0.78rem' }
+            }, `Needs Setup (${needsSetupCount})`)
           ),
           React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
-            React.createElement('span', { style: { fontSize: '0.8rem', color: 'var(--text-secondary)' } },
+            React.createElement('span', { style: { fontSize: '0.78rem', color: 'var(--rcrm-pi-text-muted)', whiteSpace: 'nowrap' } },
               `Showing ${paginatedMasterProducts.length} of ${filteredProducts.length} products`
             )
           )
@@ -6325,7 +6331,7 @@
             className: 'data-table',
             style: { width: '100%', margin: 0, borderCollapse: 'collapse', minWidth: '100%' }
           },
-            React.createElement('thead', { style: { position: 'sticky', top: 0, background: 'var(--bg-card, #1e293b)', zIndex: 12 } },
+            React.createElement('thead', { style: { position: 'sticky', top: 0, background: 'var(--rcrm-pi-surface-alt)', zIndex: 12 } },
               React.createElement('tr', null,
                 React.createElement('th', {
                   style: {
@@ -6333,7 +6339,7 @@
                     position: 'sticky',
                     left: 0,
                     zIndex: 20,
-                    background: 'var(--bg-card, #1e293b)',
+                    background: 'var(--rcrm-pi-surface-alt)',
                     boxShadow: '2px 0 6px -1px rgba(0,0,0,0.25)'
                   }
                 }, 'Product Name'),
@@ -6375,14 +6381,14 @@
                         `🏷️ ${p.barcode}`
                       ),
                       isNeedsSetup(p) && React.createElement('span', {
-                        className: 'badge',
-                        style: { background: 'rgba(234,179,8,0.15)', color: '#ca8a04', fontSize: '0.65rem', padding: '1px 5px' }
+                        className: 'rcrm-pi-badge rcrm-pi-badge-amber',
+                        style: { fontSize: '0.65rem', padding: '1px 5px' }
                       }, 'Setup')
                     )
                   ),
                   // 2. HSN/SAC
                   React.createElement('td', null,
-                    p.hsnCode ? React.createElement('span', { className: 'badge', style: { fontFamily: 'monospace', fontSize: '0.75rem', padding: '2px 6px', background: 'var(--bg-secondary)', fontWeight: 600 } }, p.hsnCode) : React.createElement('span', { style: { color: 'var(--text-muted)' } }, '—')
+                    p.hsnCode ? React.createElement('span', { className: 'rcrm-pi-badge rcrm-pi-badge-neutral', style: { fontFamily: 'monospace', fontSize: '0.73rem', padding: '2px 6px' } }, p.hsnCode) : React.createElement('span', { style: { color: 'var(--text-muted)' } }, '—')
                   ),
                   // 3. Category
                   React.createElement('td', null,
@@ -6390,48 +6396,45 @@
                       style: {
                         fontSize: '0.8rem',
                         fontWeight: p.category && p.category !== 'UNCATEGORIZED' ? 500 : 400,
-                        color: (!p.category || p.category === 'UNCATEGORIZED') ? '#f59e0b' : 'var(--text-primary)'
+                        color: (!p.category || p.category === 'UNCATEGORIZED') ? 'var(--rcrm-sem-amber-fg)' : 'var(--rcrm-pi-text)'
                       }
                     }, p.category || 'UNCATEGORIZED')
                   ),
                   // 4. Commercials (Base Price + Cost Price + Margin)
                   React.createElement('td', { style: { textAlign: 'right' } },
-                    React.createElement('div', { style: { fontWeight: 700, color: 'var(--text-primary)', fontSize: '0.88rem' } },
+                    React.createElement('div', { style: { fontWeight: 700, color: 'var(--rcrm-pi-text)', fontSize: '0.88rem', fontVariantNumeric: 'tabular-nums' } },
                       fmtCurrency(p.price)
                     ),
-                    React.createElement('div', { style: { fontSize: '0.75rem', color: 'var(--text-secondary)', marginTop: 2 } },
+                    React.createElement('div', { style: { fontSize: '0.75rem', color: 'var(--rcrm-pi-text-muted)', marginTop: 2 } },
                       p.costPrice ? `${fmtCurrency(p.costPrice)}${marginPct != null ? ` (${marginPct}% mrg)` : ''}` : 'Cost: —'
                     )
                   ),
                   // 5. Stock Status
                   React.createElement('td', null,
                     isService ? React.createElement('span', {
-                      className: 'badge',
-                      style: { background: 'rgba(99,102,241,0.1)', color: '#6366f1', fontSize: '0.7rem' }
+                      className: 'rcrm-pi-badge rcrm-pi-badge-blue',
+                      style: { fontSize: '0.7rem' }
                     }, 'SERVICE')
                       : !isTracked ? React.createElement('span', {
-                        className: 'badge',
-                        style: { background: 'rgba(100,116,139,0.15)', color: 'var(--text-secondary)', fontSize: '0.7rem' }
+                        className: 'rcrm-pi-badge rcrm-pi-badge-neutral',
+                        style: { fontSize: '0.7rem' }
                       }, 'Catalog Only')
                         : React.createElement('div', null,
                           React.createElement('span', {
-                            style: {
-                              fontWeight: 700,
-                              fontSize: '0.85rem',
-                              color: stock <= 0 ? '#ef4444' : (stock <= minLvl ? '#f59e0b' : '#10b981')
-                            }
+                            className: `rcrm-pi-badge ${stock <= 0 ? 'rcrm-pi-badge-red' : (stock <= minLvl ? 'rcrm-pi-badge-amber' : 'rcrm-pi-badge-green')}`,
+                            style: { fontWeight: 700, fontSize: '0.75rem' }
                           }, `${fmtNum(stock, 0)} ${p.unit || 'pcs'}`),
-                          React.createElement('div', { style: { fontSize: '0.72rem', color: 'var(--text-secondary)', marginTop: 1 } },
+                          React.createElement('div', { style: { fontSize: '0.70rem', color: 'var(--rcrm-pi-text-muted)', marginTop: 2 } },
                             `Min: ${fmtNum(minLvl, 0)}`
                           )
                         )
                   ),
                   // 6. Tax & Vendor
                   React.createElement('td', null,
-                    React.createElement('div', { style: { fontSize: '0.78rem', color: 'var(--text-primary)' } },
+                    React.createElement('div', { style: { fontSize: '0.78rem', color: 'var(--rcrm-pi-text)' } },
                       `${p.gstPercentage != null ? p.gstPercentage + '%' : '0%'} GST${p.hsnCode ? ` · ${p.hsnCode}` : ''}`
                     ),
-                    React.createElement('div', { style: { fontSize: '0.72rem', color: 'var(--text-secondary)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 130, marginTop: 1 } },
+                    React.createElement('div', { style: { fontSize: '0.72rem', color: 'var(--rcrm-pi-text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 130, marginTop: 1 } },
                       p.preferredPartyId ? (partyMap[p.preferredPartyId] || `Vendor #${p.preferredPartyId}`) : 'No vendor'
                     )
                   ),
@@ -6443,25 +6446,23 @@
                     },
                       React.createElement('button', {
                         className: 'btn btn-outline btn-xs',
-                        style: { padding: '2px 6px', fontSize: '0.75rem' },
+                        style: { padding: '2px 7px', fontSize: '0.74rem' },
                         title: 'Edit product',
                         onClick: () => {
                           setBulkEditInitialProdId(p.id);
                           setShowBulkEditModal(true);
                         }
-                      }, '✏️ Edit'),
+                      }, 'Edit'),
                       React.createElement('button', {
-                        className: 'btn btn-outline btn-xs',
-                        style: { padding: '2px 6px', fontSize: '0.75rem' },
+                        className: 'rcrm-pi-icon-btn primary',
                         title: 'View Insights',
                         onClick: () => setSelectedProductId(p.id)
                       }, '📊'),
                       !isService && isTracked && React.createElement('button', {
-                        className: 'btn btn-primary btn-xs',
-                        style: { padding: '2px 6px', fontSize: '0.75rem' },
+                        className: 'rcrm-pi-icon-btn primary',
                         title: 'Quick Reorder',
                         onClick: () => handleUseRecommendation(p.id, 10)
-                      }, '⚡')
+                      }, '🛒')
                     )
                   )
                 );

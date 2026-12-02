@@ -68,6 +68,7 @@
   <script src="js/components/SettingsTelegram.js?v=20261127_v2"></script>
   <script src="js/components/DiagnosticsWorkspace.js?v=20261202_v2"></script>
   <script src="js/components/DemoModeWorkspace.js?v=20261202_v1"></script>
+  <script src="js/components/SupportCentre.js?v=20261202_v1"></script>
   <script src="js/featureLock.js"></script>
   <script src="js/modalLayerManager.js?v=20261112_v1"></script>
 
@@ -24984,7 +24985,7 @@ if (typeof window !== 'undefined') {
           )
         ) : React.createElement(Fragment, null,
           // Header & Quick Action Hierarchy (Level 4 Controls)
-          React.createElement('div', { className: 'manager-header rcrm-view-header inventory-top-toolbar', style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 8 } },
+          React.createElement('div', { className: 'manager-header rcrm-view-header rcrm-pi-header inventory-top-toolbar', style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8, flexWrap: 'wrap', gap: 8 } },
             React.createElement('div', { className: 'rcrm-view-header-title', style: { minWidth: 200 } },
               React.createElement('h2', { className: 'card-title', style: { margin: 0, fontSize: '1.15rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 } },
                 Icons.package,
@@ -25027,10 +25028,10 @@ if (typeof window !== 'undefined') {
               ),
               React.createElement('div', { style: { display: 'flex', gap: 6, alignItems: 'center' } },
                 React.createElement('button', {
-                  className: 'btn btn-gold btn-sm',
+                  className: 'btn btn-outline btn-sm',
                   onClick: () => setInventoryTab('ORDER_PRODUCTS'),
-                  style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 600, fontSize: '0.78rem', padding: '4px 10px' }
-                }, '⚡ Order Products'),
+                  style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 500, fontSize: '0.78rem', padding: '4px 10px' }
+                }, 'Order Products'),
                 React.createElement('button', {
                   className: 'btn btn-primary btn-sm',
                   onClick: openCreate,
@@ -25094,19 +25095,7 @@ if (typeof window !== 'undefined') {
 
           // Filter and Search Toolbar
           React.createElement('div', {
-            className: 'card inventory-search-filter-card',
-            style: {
-              padding: '6px 10px',
-              marginBottom: 8,
-              background: 'var(--bg-card)',
-              border: '1px solid var(--border)',
-              borderRadius: 8,
-              display: 'flex',
-              flexWrap: 'wrap',
-              gap: 8,
-              alignItems: 'center',
-              justifyContent: 'space-between'
-            }
+            className: 'card rcrm-pi-filter-card inventory-search-filter-card'
           },
             // Search & Filters Left
             React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', flex: 1 } },
@@ -25182,61 +25171,26 @@ if (typeof window !== 'undefined') {
 
         // Inventory Intelligence Overview Banner
         inventorySummary && React.createElement('div', {
-          className: 'inventory-forecast-banner',
-          style: {
-            background: 'linear-gradient(90deg, rgba(79, 70, 229, 0.05) 0%, rgba(245, 158, 11, 0.05) 100%)',
-            border: '1px solid rgba(79, 70, 229, 0.2)',
-            borderRadius: 8,
-            padding: '4px 10px',
-            marginBottom: 8,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            flexWrap: 'wrap',
-            gap: 8,
-            minHeight: 34
-          }
+          className: 'rcrm-pi-banner inventory-forecast-banner'
         },
           // Left: Intelligence KPIs
           React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' } },
             React.createElement('div', { style: { display: 'inline-flex', alignItems: 'center', gap: 5 } },
-              React.createElement('span', { style: { fontSize: '1rem' } }, '⚡'),
-              React.createElement('span', { style: { fontWeight: 700, fontSize: '0.80rem', color: 'var(--text-primary)' } }, 'Inventory Intelligence & Demand Forecasting:'),
-              React.createElement('span', { style: { fontSize: '0.72rem', color: 'var(--text-secondary)' } },
+              React.createElement('span', { style: { fontWeight: 700, fontSize: '0.80rem', color: 'var(--rcrm-pi-text)' } }, 'Inventory Intelligence & Demand Forecasting:'),
+              React.createElement('span', { style: { fontSize: '0.72rem', color: 'var(--rcrm-pi-text-muted)' } },
                 `(${inventorySummary.totalProducts || products.length} tracked items)`
               )
             ),
             React.createElement('div', { style: { display: 'inline-flex', gap: 6, alignItems: 'center', flexWrap: 'wrap' } },
               React.createElement('span', {
-                className: 'badge',
-                style: {
-                  background: (inventorySummary.outOfStockCount || 0) > 0 ? 'rgba(239, 68, 68, 0.15)' : 'var(--bg-secondary)',
-                  color: (inventorySummary.outOfStockCount || 0) > 0 ? 'var(--status-error)' : 'var(--text-secondary)',
-                  fontWeight: 700,
-                  padding: '2px 7px',
-                  fontSize: '0.72rem'
-                }
-              }, `🚫 ${inventorySummary.outOfStockCount || 0} Out of Stock`),
+                className: `rcrm-pi-badge ${(inventorySummary.outOfStockCount || 0) > 0 ? 'rcrm-pi-badge-red' : 'rcrm-pi-badge-neutral'}`
+              }, `${inventorySummary.outOfStockCount || 0} Out of Stock`),
               React.createElement('span', {
-                className: 'badge',
-                style: {
-                  background: (inventorySummary.criticalCount || 0) > 0 ? 'rgba(245, 158, 11, 0.15)' : 'var(--bg-secondary)',
-                  color: (inventorySummary.criticalCount || 0) > 0 ? 'var(--status-warning)' : 'var(--text-secondary)',
-                  fontWeight: 700,
-                  padding: '2px 7px',
-                  fontSize: '0.72rem'
-                }
-              }, `⚠️ ${inventorySummary.criticalCount || 0} Critical Risks (<7d)`),
+                className: `rcrm-pi-badge ${(inventorySummary.criticalCount || 0) > 0 ? 'rcrm-pi-badge-amber' : 'rcrm-pi-badge-neutral'}`
+              }, `${inventorySummary.criticalCount || 0} Critical Risks (<7d)`),
               React.createElement('span', {
-                className: 'badge',
-                style: {
-                  background: 'rgba(99, 102, 241, 0.12)',
-                  color: '#6366F1',
-                  fontWeight: 700,
-                  padding: '2px 7px',
-                  fontSize: '0.72rem'
-                }
-              }, `📦 ${inventorySummary.totalReplenishmentUnits || 0} Units Suggested`)
+                className: 'rcrm-pi-badge rcrm-pi-badge-blue'
+              }, `${inventorySummary.totalReplenishmentUnits || 0} Units Suggested`)
             )
           ),
           // Right: Quick Actions
@@ -25387,21 +25341,21 @@ if (typeof window !== 'undefined') {
             React.createElement('button', {
               className: 'btn btn-xs btn-outline',
               onClick: () => setInventoryTab('FORECAST_DASHBOARD'),
-              style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 600, fontSize: '0.74rem', height: 26, padding: '2px 8px' },
+              style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 500, fontSize: '0.74rem', height: 26, padding: '2px 8px' },
               title: 'Open full Forecast Analytics Dashboard'
-            }, '📊 Forecast Dashboard'),
+            }, 'Forecast Dashboard'),
             React.createElement('button', {
-              className: 'btn btn-xs btn-gold',
+              className: 'btn btn-xs btn-outline',
               onClick: () => setInventoryTab('ORDER_PRODUCTS'),
-              style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 700, fontSize: '0.74rem', height: 26, padding: '2px 8px' },
+              style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 600, fontSize: '0.74rem', height: 26, padding: '2px 8px' },
               title: 'Open Reorder Queue & Order Products workspace'
-            }, '⚡ Open Reorder Queue')
+            }, 'Open Reorder Queue')
           )
         ),
 
         // Product Table
         loading ? React.createElement(RupeeCRMLoader, { message: 'Loading products & stock inventory...', size: 56, style: { minHeight: 280 } }) :
-          React.createElement('div', { className: 'card firm-table-card inventory-table' },
+          React.createElement('div', { className: 'card firm-table-card rcrm-pi-table-card inventory-table' },
             React.createElement('div', { className: 'table-container', tabIndex: 0, onKeyDown: handleScrollKeyDown, style: { outline: 'none' } },
               React.createElement('table', { style: { width: '100%', margin: 0, tableLayout: 'auto' } },
                 React.createElement('thead', null, React.createElement('tr', null,
@@ -25629,46 +25583,40 @@ if (typeof window !== 'undefined') {
 
                         // Column 10: Actions
                         React.createElement('td', { style: { textAlign: 'center', verticalAlign: 'middle', whiteSpace: 'nowrap' } },
-                          React.createElement('div', { style: { display: 'inline-flex', gap: 1, justifyContent: 'center', alignItems: 'center', whiteSpace: 'nowrap' } },
+                          React.createElement('div', { style: { display: 'inline-flex', gap: 2, justifyContent: 'center', alignItems: 'center', whiteSpace: 'nowrap' } },
                             // Demand Forecast Insights Modal button
                             !isService && React.createElement('button', {
-                              className: 'btn btn-sm btn-ghost',
+                              className: 'rcrm-pi-icon-btn primary',
                               title: 'View Demand Forecast & Inventory Intelligence',
-                              style: { color: 'var(--primary)', padding: '1px 2px', height: 22, minWidth: 20, fontSize: '0.78rem' },
                               onClick: () => setSelectedDetailProdId(p.id)
                             }, '📊'),
                             // Quick Reorder PO button
                             !isService && React.createElement('button', {
-                              className: 'btn btn-sm btn-ghost',
+                              className: recQty > 0 ? 'rcrm-pi-icon-btn primary' : 'rcrm-pi-icon-btn',
                               title: recQty > 0 ? `Create PO for ${recQty} ${p.unit || 'pcs'}` : 'Create Purchase Order for this item',
-                              style: { color: recQty > 0 ? 'var(--accent-gold, #D4AF37)' : 'var(--text-secondary)', padding: '1px 2px', height: 22, minWidth: 20, fontSize: '0.78rem' },
                               onClick: () => handleUseReorderRecommendation(p.id, recQty > 0 ? recQty : 10)
                             }, '🛒'),
                             // Quick Stock Adjust Modal button (for bulk Add / Deduct / Set with notes)
                             !isService && React.createElement('button', {
-                              className: 'btn btn-sm btn-ghost',
+                              className: 'rcrm-pi-icon-btn',
                               title: 'Quick Adjust Modal (Bulk Add/Deduct with audit note)',
-                              style: { color: 'var(--text-secondary)', padding: '1px 2px', height: 22, minWidth: 20, fontSize: '0.78rem' },
                               onClick: () => openQuickAdjust(p)
                             }, '⚡'),
                             // Movement History button
                             React.createElement('button', {
-                              className: 'btn btn-sm btn-ghost',
+                              className: 'rcrm-pi-icon-btn',
                               title: 'View Movement Ledger',
-                              style: { color: 'var(--text-secondary)', padding: '1px 2px', height: 22, minWidth: 20, fontSize: '0.78rem' },
                               onClick: () => openHistory(p)
                             }, '📜'),
                             // Edit button
                             React.createElement('button', {
-                              className: 'btn btn-sm btn-ghost',
+                              className: 'rcrm-pi-icon-btn',
                               title: 'Edit Full Product Details',
-                              style: { color: 'var(--text-secondary)', padding: '1px 2px', height: 22, minWidth: 20, fontSize: '0.78rem' },
                               onClick: () => openEdit(p)
                             }, Icons.edit),
                             // Archive button
                             React.createElement('button', {
-                              className: 'btn btn-sm btn-ghost',
-                              style: { color: 'var(--status-error)', padding: '1px 2px', height: 22, minWidth: 20, fontSize: '0.78rem' },
+                              className: 'rcrm-pi-icon-btn danger',
                               title: 'Archive Product',
                               onClick: () => handleDelete(p.id)
                             }, Icons.trash)
@@ -41502,7 +41450,8 @@ function PartyDetailModal({
 
     function ContactAdminRecovery({ onBackToLogin }) {
       const [copied, setCopied] = useState(false);
-      const email = 'yelaveranjeet@gmail.com';
+      const email = 'rupeecrm@gmail.com';
+      const whatsappUrl = 'https://wa.me/918806390220';
 
       const handleCopyEmail = () => {
         if (navigator.clipboard) {
@@ -41516,73 +41465,50 @@ function PartyDetailModal({
       return React.createElement('div', { className: 'login-container' },
         React.createElement('div', {
           className: 'login-card',
-          style: { maxWidth: 460, width: '100%', boxSizing: 'border-box', padding: '36px 30px', textAlign: 'center' }
+          style: { maxWidth: 620, width: '100%', boxSizing: 'border-box', padding: '32px 28px', textAlign: 'left' }
         },
-          React.createElement('div', { style: { display: 'flex', justifyContent: 'center', marginBottom: 18 } },
-            React.createElement(RupeeCRMLogo, { size: 50, showWordmark: true, showTagline: false })
-          ),
-          React.createElement('div', {
-            style: {
-              width: 52, height: 52, borderRadius: '50%',
-              background: 'linear-gradient(135deg, rgba(99,102,241,0.15), rgba(16,185,129,0.15))',
-              border: '1px solid rgba(99,102,241,0.3)',
-              color: 'var(--primary, #6366f1)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              margin: '0 auto 14px', fontSize: '1.5rem'
-            }
-          }, '🔑'),
-          React.createElement('h2', {
-            style: { fontSize: '1.25rem', fontWeight: 700, margin: '0 0 8px', color: 'var(--text)' }
-          }, 'Password / PIN Recovery'),
-          React.createElement('p', {
-            style: { fontSize: '0.86rem', color: 'var(--text-secondary)', lineHeight: 1.5, margin: '0 0 20px' }
-          }, 'RupeeCRM is an offline-first desktop business application. For security, passwords and Master PINs must be reset by your system administrator or authorized IT personnel.'),
-
-          // Support info box
-          React.createElement('div', {
-            style: {
-              background: 'var(--bg-secondary, #f8fafc)',
-              border: '1px solid var(--border, #e2e8f0)',
-              borderRadius: 12,
-              padding: '16px 18px',
-              textAlign: 'left',
-              marginBottom: 20
-            }
-          },
-            React.createElement('div', {
-              style: { fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 6 }
-            }, 'Technical Support & Helpdesk'),
-            React.createElement('div', {
-              style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.92rem', fontWeight: 600, color: 'var(--text)', marginBottom: 12 }
-            },
-              React.createElement('span', null, '✉️'),
-              React.createElement('span', null, email)
+          React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 12 } },
+            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12 } },
+              React.createElement(RupeeCRMLogo, { size: 42, showWordmark: true, showTagline: false }),
+              React.createElement('div', null,
+                React.createElement('h2', { style: { fontSize: '1.2rem', fontWeight: 700, margin: 0, color: 'var(--text)' } }, 'Password / PIN Recovery'),
+                React.createElement('p', { style: { fontSize: '0.82rem', color: 'var(--text-secondary)', margin: '2px 0 0' } }, 'Contact RupeeCRM Support via Email or WhatsApp')
+              )
             ),
-            React.createElement('div', { style: { display: 'flex', gap: 8 } },
-              React.createElement('button', {
-                type: 'button',
-                className: 'btn btn-outline btn-sm',
-                onClick: handleCopyEmail,
-                style: { flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: '0.8rem', fontWeight: 600 }
-              }, copied ? '✅ Copied' : '📋 Copy Email'),
-              React.createElement('a', {
-                href: `mailto:${email}?subject=RupeeCRM%20Password%20Recovery%20Request`,
-                className: 'btn btn-primary btn-sm',
-                style: { flex: 1, textDecoration: 'none', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, fontSize: '0.8rem', fontWeight: 600 }
-              }, '✉️ Send Email')
-            )
+            React.createElement('button', {
+              type: 'button',
+              className: 'btn btn-outline btn-sm',
+              onClick: onBackToLogin
+            }, '← Back to Login')
           ),
 
-          // Primary Back to Login Button
-          React.createElement('button', {
-            type: 'button',
-            className: 'btn btn-primary w-full',
-            style: { padding: '12px', fontSize: '0.95rem', fontWeight: 600, borderRadius: '8px', marginBottom: 16 },
-            onClick: onBackToLogin
-          }, '← Back to Login'),
+          typeof window !== 'undefined' && window.SupportCentrePanel
+            ? React.createElement(window.SupportCentrePanel, {
+                defaultCategory: 'Forgot password/PIN',
+                compact: true
+              })
+            : React.createElement('div', {
+                style: {
+                  background: 'var(--bg-secondary, #f8fafc)',
+                  border: '1px solid var(--border, #e2e8f0)',
+                  borderRadius: 12,
+                  padding: '16px 18px',
+                  textAlign: 'left',
+                  marginBottom: 20
+                }
+              },
+                React.createElement('div', { style: { fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-secondary)', textTransform: 'uppercase', marginBottom: 8 } }, 'Official Support Channels'),
+                React.createElement('div', { style: { fontSize: '0.9rem', fontWeight: 600, marginBottom: 6 } }, '✉️ ', email),
+                React.createElement('div', { style: { fontSize: '0.9rem', fontWeight: 600, marginBottom: 12 } }, '💬 +91 88063 90220'),
+                React.createElement('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
+                  React.createElement('button', { type: 'button', className: 'btn btn-outline btn-sm', onClick: handleCopyEmail }, copied ? '✅ Copied' : '📋 Copy Email'),
+                  React.createElement('a', { href: `mailto:${email}?subject=RupeeCRM%20Password%20Recovery%20Request`, className: 'btn btn-primary btn-sm', style: { textDecoration: 'none' } }, '✉️ Send Email'),
+                  React.createElement('a', { href: whatsappUrl, target: '_blank', rel: 'noopener noreferrer', className: 'btn btn-primary btn-sm', style: { textDecoration: 'none', background: '#15803d', borderColor: '#15803d' } }, '💬 WhatsApp')
+                )
+              ),
 
           // Secondary subtle Technical Diagnostics Link
-          React.createElement('div', { style: { marginTop: 8 } },
+          React.createElement('div', { style: { marginTop: 14, textAlign: 'center' } },
             React.createElement('a', {
               href: '/recovery.html',
               style: {
@@ -41646,7 +41572,14 @@ function PartyDetailModal({
           // ── Health Diagnostics Matrix ──
           React.createElement(SystemHealthMatrix, null),
 
-          React.createElement('button', { className: 'login-footer-link', onClick: () => setShowRecovery(true) }, 'Forgot Password? / Need Help?')
+          React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 4 } },
+            React.createElement('button', { className: 'login-footer-link', onClick: () => setShowRecovery(true) }, 'Forgot Password? / Need Help?'),
+            React.createElement('button', {
+              type: 'button',
+              className: 'login-footer-link',
+              onClick: () => window.openRupeeSupportCentre && window.openRupeeSupportCentre({ defaultCategory: 'Forgot password/PIN' })
+            }, 'Support Centre')
+          )
         )
       );
     }
@@ -43110,7 +43043,17 @@ function PartyDetailModal({
             disabled: checking,
             onClick: handleCheckOnline,
             style: { padding: '12px', fontSize: '0.95rem', fontWeight: 600 }
-          }, checking ? 'Checking Online Activation...' : '🔍 Check Online Activation')
+          }, checking ? 'Checking Online Activation...' : '🔍 Check Online Activation'),
+
+          React.createElement('button', {
+            type: 'button',
+            className: 'btn btn-outline w-full',
+            style: { marginTop: 10, padding: '10px 14px', fontWeight: 600 },
+            onClick: () => window.openRupeeSupportCentre && window.openRupeeSupportCentre({
+              defaultCategory: (isSuspended || isRevoked || isPaidExpired) ? 'Licence expired, suspended or revoked' : 'Activation issue',
+              initialContext: licenseInfo || null
+            })
+          }, '🎧 Contact RupeeCRM Support Centre')
         )
       );
     }
@@ -44662,7 +44605,7 @@ function PartyDetailModal({
             ),
             React.createElement('div', null,
               React.createElement('div', { style: { fontSize: '0.72rem', color: 'var(--text-secondary)', fontWeight: 600, textTransform: 'uppercase' } }, 'LICENSOR / DEVELOPER'),
-              React.createElement('div', { style: { fontWeight: 700, fontSize: '0.92rem', color: 'var(--text)' } }, 'Ranjeet Yelave (Indie Dev)')
+              React.createElement('div', { style: { fontWeight: 700, fontSize: '0.92rem', color: 'var(--text)' } }, 'Team RupeeCRM in collaboration with Spar Software Solutions – 2026')
             )
           ),
 
@@ -45353,7 +45296,7 @@ function PartyDetailModal({
         title: 'RupeeCRM End User License Agreement (EULA)',
         version: '1.0.0',
         effectiveDate: 'January 1, 2026',
-        developer: 'Ranjeet Yelave (Independent Software Developer)',
+        developer: 'Team RupeeCRM in collaboration with Spar Software Solutions – 2026',
         sections: []
       };
 
@@ -45512,7 +45455,7 @@ function PartyDetailModal({
       const [copied, setCopied] = useState(false);
       const [appVersion, setAppVersion] = useState(null);
       const [isDemoActive, setIsDemoActive] = useState(() => Boolean(window.__rupeecrmIsDemoMode));
-      const email = 'yelaveranjeet@gmail.com';
+      const email = 'rupeecrm@gmail.com';
 
       useEffect(() => {
         if (typeof API !== 'undefined' && API.demo && typeof API.demo.getStatus === 'function') {
@@ -45567,45 +45510,32 @@ function PartyDetailModal({
           )
         ),
 
-        // Helpdesk & Support Card
+        // Helpdesk & Support Centre Card
         React.createElement('div', { className: 'card', style: { padding: '28px', borderRadius: 16 } },
           React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 } },
-            React.createElement('div', { style: { fontSize: '1.6rem', padding: 10, borderRadius: 12, background: 'rgba(37,99,235,0.1)', color: '#2563eb' } }, '🎧'),
+            React.createElement('div', { style: { fontSize: '1.6rem', padding: 10, borderRadius: 12, background: 'rgba(5,150,105,0.1)', color: '#059669' } }, '🎧'),
             React.createElement('div', null,
-              React.createElement('h3', { style: { margin: 0, fontSize: '1.2rem', fontWeight: 700 } }, 'Technical Support & Helpdesk'),
-              React.createElement('p', { style: { margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' } }, 'Reach out for troubleshooting, feature requests, or enterprise support')
+              React.createElement('h3', { style: { margin: 0, fontSize: '1.2rem', fontWeight: 700 } }, 'RupeeCRM Support Centre'),
+              React.createElement('p', { style: { margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' } }, 'Select an issue category and reach out via Email or WhatsApp')
             )
           ),
-          React.createElement('div', {
-            style: {
-              background: 'var(--bg-secondary, #f8fafc)', border: '1px solid var(--border)', padding: '18px 20px',
-              borderRadius: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14
-            }
-          },
-            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12 } },
-              React.createElement('div', { style: { fontSize: '1.4rem' } }, '✉️'),
-              React.createElement('div', null,
-                React.createElement('div', { style: { fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' } }, 'Primary Support Email'),
-                React.createElement('a', {
-                  href: `mailto:${email}`,
-                  style: { fontSize: '1.05rem', fontWeight: 700, color: 'var(--primary)', textDecoration: 'none' }
-                }, email)
+          typeof window !== 'undefined' && window.SupportCentrePanel
+            ? React.createElement(window.SupportCentrePanel, { defaultCategory: 'Other' })
+            : React.createElement('div', {
+                style: {
+                  background: 'var(--bg-secondary, #f8fafc)', border: '1px solid var(--border)', padding: '18px 20px',
+                  borderRadius: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14
+                }
+              },
+                React.createElement('div', null,
+                  React.createElement('div', { style: { fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600, textTransform: 'uppercase' } }, 'Official Support'),
+                  React.createElement('div', { style: { fontWeight: 700, color: 'var(--primary)' } }, email + ' · +91 88063 90220')
+                ),
+                React.createElement('div', { style: { display: 'flex', gap: 10 } },
+                  React.createElement('button', { type: 'button', className: 'btn btn-outline btn-sm', onClick: handleCopyEmail }, copied ? '✅ Copied' : '📋 Copy Email'),
+                  React.createElement('a', { href: `mailto:${email}?subject=RupeeCRM%20Support%20Request`, className: 'btn btn-primary btn-sm', style: { textDecoration: 'none' } }, '✉️ Send Email')
+                )
               )
-            ),
-            React.createElement('div', { style: { display: 'flex', gap: 10 } },
-              React.createElement('button', {
-                type: 'button',
-                className: 'btn btn-outline btn-sm',
-                onClick: handleCopyEmail,
-                style: { display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }
-              }, copied ? '✅ Copied' : '📋 Copy Email'),
-              React.createElement('a', {
-                href: `mailto:${email}?subject=RupeeCRM%20Support%20Request`,
-                className: 'btn btn-primary btn-sm',
-                style: { textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }
-              }, '✉️ Send Email')
-            )
-          )
         ),
 
         // Feature Lock PIN Recovery Card
@@ -45767,8 +45697,8 @@ function PartyDetailModal({
           ),
           React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 } },
             React.createElement('div', { style: { padding: '16px', borderRadius: 12, border: '1px solid var(--border)', background: 'var(--bg-secondary, #f8fafc)' } },
-              React.createElement('div', { style: { fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600, textTransform: 'uppercase' } }, 'Lead Developer & Architect'),
-              React.createElement('div', { style: { fontSize: '1.15rem', fontWeight: 800, marginTop: 4, color: 'var(--text)' } }, 'Ranjeet Yelave')
+              React.createElement('div', { style: { fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600, textTransform: 'uppercase' } }, 'Development Credits'),
+              React.createElement('div', { style: { fontSize: '1.02rem', fontWeight: 800, marginTop: 4, color: 'var(--text)' } }, 'Team RupeeCRM in collaboration with Spar Software Solutions – 2026')
             ),
             React.createElement('div', { style: { padding: '16px', borderRadius: 12, border: '1px solid var(--border)', background: 'var(--bg-secondary, #f8fafc)' } },
               React.createElement('div', { style: { fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600, textTransform: 'uppercase' } }, 'Release Year'),
@@ -45781,7 +45711,7 @@ function PartyDetailModal({
               display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.85rem', color: 'var(--text-secondary)'
             }
           },
-            React.createElement('div', { style: { fontWeight: 600, color: 'var(--text)' } }, '© 2026 Ranjeet Yelave. All Rights Reserved.'),
+            React.createElement('div', { style: { fontWeight: 600, color: 'var(--text)' } }, 'Team RupeeCRM in collaboration with Spar Software Solutions – 2026'),
             React.createElement('div', { style: { fontSize: '0.8rem', lineHeight: 1.5 } },
               'RupeeCRM is proprietary business billing, quotation, customer relationship, inventory & HR management software. Unauthorized distribution, copying, or reverse engineering is strictly prohibited.'
             )
@@ -56698,9 +56628,62 @@ function PartyDetailModal({
       );
     }
 
+    function UniversalSupportOverlay() {
+      const [modalState, setModalState] = useState({ open: false, defaultCategory: 'Other', initialContext: null });
+
+      useEffect(() => {
+        const handler = (e) => {
+          const detail = (e && e.detail) || {};
+          setModalState({
+            open: true,
+            defaultCategory: detail.defaultCategory || 'Other',
+            initialContext: detail.initialContext || null
+          });
+        };
+        window.addEventListener('rupeecrm:open-support-centre', handler);
+        return () => window.removeEventListener('rupeecrm:open-support-centre', handler);
+      }, []);
+
+      return React.createElement(React.Fragment, null,
+        React.createElement('button', {
+          id: 'rupee-universal-support-pill',
+          type: 'button',
+          onClick: () => setModalState({ open: true, defaultCategory: 'Other', initialContext: null }),
+          title: 'Open RupeeCRM Support Centre',
+          style: {
+            position: 'fixed',
+            bottom: 14,
+            right: 16,
+            zIndex: 9990,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            padding: '7px 13px',
+            borderRadius: 999,
+            border: '1px solid rgba(5, 150, 105, 0.35)',
+            background: 'var(--bg-card, #ffffff)',
+            color: 'var(--primary, #059669)',
+            fontSize: '0.78rem',
+            fontWeight: 700,
+            cursor: 'pointer',
+            boxShadow: '0 4px 14px rgba(15, 23, 42, 0.14)'
+          }
+        }, '🎧 Support'),
+        typeof window !== 'undefined' && window.SupportCentreModal
+          ? React.createElement(window.SupportCentreModal, {
+              isOpen: modalState.open,
+              onClose: () => setModalState(prev => ({ ...prev, open: false })),
+              defaultCategory: modalState.defaultCategory,
+              initialContext: modalState.initialContext
+            })
+          : null
+      );
+    }
+
     ReactDOM.createRoot(document.getElementById('root')).render(
       React.createElement(React.Fragment, null,
         React.createElement(ErrorBoundary, null, React.createElement(App)),
+        React.createElement(UniversalSupportOverlay),
         React.createElement(PersistentLiveConsole)
       )
     );

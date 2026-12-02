@@ -127,14 +127,10 @@
       os: detectClientOs(),
       ...(initialContext && typeof initialContext === 'object' ? initialContext : {})
     }));
-    const [selectedChannel, setSelectedChannel] = useState(null); // null | 'email' | 'whatsapp'
-    const [step, setStep] = useState('choose'); // 'choose' | 'compose' | 'review'
     const [category, setCategory] = useState(
       ISSUE_CATEGORIES.includes(defaultCategory) ? defaultCategory : 'Other'
     );
     const [description, setDescription] = useState('');
-    const [draftMessage, setDraftMessage] = useState('');
-    const [copied, setCopied] = useState(false);
 
     useEffect(() => {
       let active = true;
@@ -152,41 +148,23 @@
       return () => { active = false; };
     }, []);
 
-    const startChannel = (ch) => {
-      setSelectedChannel(ch);
-      setStep('compose');
-    };
-
-    const handleContinue = (e) => {
-      if (e && e.preventDefault) e.preventDefault();
+    const handleDirectOpen = (channel) => {
       const generated = buildSupportMessage({
         category,
         description,
-        channel: selectedChannel,
+        channel,
         context: contextData
       });
-      setDraftMessage(generated);
-      setStep('review');
-    };
-
-    const handleSend = () => {
-      if (selectedChannel === 'whatsapp') {
-        const encoded = encodeURIComponent(draftMessage.slice(0, 3500));
+      if (channel === 'whatsapp') {
+        const encoded = encodeURIComponent(generated.slice(0, 3500));
         openExternalLink(`${OFFICIAL_CONTACT.whatsappUrl}?text=${encoded}`);
       } else {
         const subject = `RupeeCRM Support Request - ${category}`;
-        openExternalLink(`mailto:${OFFICIAL_CONTACT.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(draftMessage)}`);
+        openExternalLink(`mailto:${OFFICIAL_CONTACT.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(generated)}`);
       }
-    };
-
-    const handleCopy = () => {
-      try {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(draftMessage);
-          setCopied(true);
-          setTimeout(() => setCopied(false), 2000);
-        }
-      } catch (_) {}
+      if (typeof onClose === 'function') {
+        onClose();
+      }
     };
 
     const inputStyle = {
@@ -202,127 +180,55 @@
 
     return ReactRef.createElement('div', {
       'data-testid': 'rupee-support-centre',
-      style: { display: 'flex', flexDirection: 'column', gap: compact ? 12 : 16, textAlign: 'left' }
+      style: { display: 'flex', flexDirection: 'column', gap: compact ? 12 : 14, textAlign: 'left' }
     },
-      step === 'choose' && ReactRef.createElement('div', {
-        style: { display: 'flex', flexDirection: 'column', gap: 14 }
-      },
-        ReactRef.createElement('div', null,
-          ReactRef.createElement('h3', { style: { margin: 0, fontSize: '1.15rem', fontWeight: 700, color: 'var(--text, #111827)' } }, 'RupeeCRM Support'),
-          ReactRef.createElement('p', { style: { margin: '4px 0 0', fontSize: '0.88rem', color: 'var(--text-secondary, #6b7280)' } }, "We're here to help you.")
-        ),
-        ReactRef.createElement('div', {
-          style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }
+      ReactRef.createElement('div', null,
+        ReactRef.createElement('h3', { style: { margin: 0, fontSize: '1.15rem', fontWeight: 700, color: 'var(--text, #111827)' } }, 'RupeeCRM Support'),
+        ReactRef.createElement('p', { style: { margin: '4px 0 0', fontSize: '0.86rem', color: 'var(--text-secondary, #6b7280)' } }, "Select an issue category, optionally add a short description, and choose Email or WhatsApp.")
+      ),
+      ReactRef.createElement('div', null,
+        ReactRef.createElement('label', { style: { display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-secondary, #4b5563)', marginBottom: 4 } }, 'Issue Category'),
+        ReactRef.createElement('select', {
+          value: category,
+          onChange: e => setCategory(e.target.value),
+          style: inputStyle,
+          'data-testid': 'support-category-select'
         },
-          ReactRef.createElement('button', {
-            type: 'button',
-            className: 'btn btn-primary',
-            'data-testid': 'support-email-choice-btn',
-            onClick: () => startChannel('email'),
-            style: { padding: '12px 16px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }
-          }, '✉️ Email Support'),
-          ReactRef.createElement('button', {
-            type: 'button',
-            className: 'btn btn-primary',
-            'data-testid': 'support-whatsapp-choice-btn',
-            onClick: () => startChannel('whatsapp'),
-            style: { padding: '12px 16px', fontWeight: 700, background: '#15803d', borderColor: '#15803d', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }
-          }, '💬 WhatsApp Support')
+          ISSUE_CATEGORIES.map(cat => ReactRef.createElement('option', { key: cat, value: cat }, cat))
         )
       ),
-
-      step === 'compose' && ReactRef.createElement('form', {
-        onSubmit: handleContinue,
-        style: { display: 'flex', flexDirection: 'column', gap: 12 }
-      },
-        ReactRef.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
-          ReactRef.createElement('div', { style: { fontWeight: 700, fontSize: '0.98rem' } },
-            selectedChannel === 'whatsapp' ? 'WhatsApp Support Request' : 'Email Support Request'
-          ),
-          ReactRef.createElement('button', {
-            type: 'button',
-            className: 'btn btn-ghost btn-sm',
-            onClick: () => setStep('choose')
-          }, '← Back')
-        ),
-        ReactRef.createElement('div', null,
-          ReactRef.createElement('label', { style: { display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-secondary, #4b5563)', marginBottom: 4 } }, 'Issue Category'),
-          ReactRef.createElement('select', {
-            value: category,
-            onChange: e => setCategory(e.target.value),
-            style: inputStyle,
-            'data-testid': 'support-category-select'
-          },
-            ISSUE_CATEGORIES.map(cat => ReactRef.createElement('option', { key: cat, value: cat }, cat))
-          )
-        ),
-        ReactRef.createElement('div', null,
-          ReactRef.createElement('label', { style: { display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-secondary, #4b5563)', marginBottom: 4 } }, 'Description (Optional)'),
-          ReactRef.createElement('textarea', {
-            rows: 3,
-            value: description,
-            onChange: e => setDescription(e.target.value),
-            placeholder: 'Briefly describe how we can help...',
-            'data-testid': 'support-description-input',
-            style: { ...inputStyle, resize: 'vertical', fontFamily: 'inherit' }
-          })
-        ),
-        ReactRef.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8 } },
-          onClose && ReactRef.createElement('button', { type: 'button', className: 'btn btn-outline btn-sm', onClick: onClose }, 'Cancel'),
-          ReactRef.createElement('button', {
-            type: 'submit',
-            className: 'btn btn-primary btn-sm',
-            'data-testid': 'support-continue-btn',
-            style: { fontWeight: 700, padding: '9px 18px' }
-          }, `Continue with ${selectedChannel === 'whatsapp' ? 'WhatsApp' : 'Email'} →`)
-        )
-      ),
-
-      step === 'review' && ReactRef.createElement('div', {
-        style: { display: 'flex', flexDirection: 'column', gap: 12 }
-      },
-        ReactRef.createElement('div', {
-          style: {
-            padding: '10px 12px',
-            borderRadius: 8,
-            background: 'rgba(5, 150, 105, 0.08)',
-            border: '1px solid rgba(5, 150, 105, 0.25)',
-            fontSize: '0.82rem',
-            color: 'var(--text, #111827)',
-            lineHeight: 1.45
-          }
-        }, 'Review or edit your support message below. Your default email client or WhatsApp will open with this content pre-filled — please press Send to submit.'),
+      ReactRef.createElement('div', null,
+        ReactRef.createElement('label', { style: { display: 'block', fontSize: '0.78rem', fontWeight: 600, color: 'var(--text-secondary, #4b5563)', marginBottom: 4 } }, 'Description (Optional)'),
         ReactRef.createElement('textarea', {
-          rows: 8,
-          value: draftMessage,
-          onChange: e => setDraftMessage(e.target.value),
-          'data-testid': 'support-message-preview',
-          style: { ...inputStyle, fontFamily: 'ui-monospace, Menlo, monospace', fontSize: '0.8rem', lineHeight: 1.45, resize: 'vertical' }
-        }),
-        ReactRef.createElement('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center' } },
-          ReactRef.createElement('button', {
-            type: 'button',
-            className: 'btn btn-outline btn-sm',
-            onClick: () => setStep('compose')
-          }, '← Back'),
-          ReactRef.createElement('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
-            ReactRef.createElement('button', {
-              type: 'button',
-              className: 'btn btn-outline btn-sm',
-              onClick: handleCopy
-            }, copied ? 'Copied' : 'Copy Message'),
-            ReactRef.createElement('button', {
-              type: 'button',
-              className: 'btn btn-primary btn-sm',
-              'data-testid': 'support-open-channel-btn',
-              onClick: handleSend,
-              style: selectedChannel === 'whatsapp'
-                ? { background: '#15803d', borderColor: '#15803d', fontWeight: 700 }
-                : { fontWeight: 700 }
-            }, selectedChannel === 'whatsapp' ? 'Open WhatsApp →' : 'Open Email App →')
-          )
-        )
-      )
+          rows: compact ? 2 : 3,
+          value: description,
+          onChange: e => setDescription(e.target.value),
+          placeholder: 'Briefly describe how we can help...',
+          'data-testid': 'support-description-input',
+          style: { ...inputStyle, resize: 'vertical', fontFamily: 'inherit' }
+        })
+      ),
+      ReactRef.createElement('div', {
+        style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 10 }
+      },
+        ReactRef.createElement('button', {
+          type: 'button',
+          className: 'btn btn-primary',
+          'data-testid': 'support-email-choice-btn',
+          onClick: () => handleDirectOpen('email'),
+          style: { padding: '11px 16px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }
+        }, '✉️ Email Support'),
+        ReactRef.createElement('button', {
+          type: 'button',
+          className: 'btn btn-primary',
+          'data-testid': 'support-whatsapp-choice-btn',
+          onClick: () => handleDirectOpen('whatsapp'),
+          style: { padding: '11px 16px', fontWeight: 700, background: '#15803d', borderColor: '#15803d', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }
+        }, '💬 WhatsApp Support')
+      ),
+      ReactRef.createElement('p', {
+        style: { margin: 0, fontSize: '0.76rem', color: 'var(--text-secondary, #6b7280)', lineHeight: 1.4 }
+      }, 'Opens your default email client or WhatsApp with your support details prefilled so you can send your message directly.')
     );
   }
 

@@ -548,11 +548,15 @@
 
   function navigateToSupport() {
     isSettingsSessionAuthorized = false;
+    if (typeof window !== 'undefined' && typeof window.openRupeeSupportCentre === 'function') {
+      window.openRupeeSupportCentre({ defaultCategory: 'Forgot password/PIN' });
+      return;
+    }
     if (typeof BillsoftSearchEngine !== 'undefined' && BillsoftSearchEngine.dispatchNavigate) {
-      BillsoftSearchEngine.dispatchNavigate({ page: 'settings', tab: 'credits' });
+      BillsoftSearchEngine.dispatchNavigate({ page: 'settings', tab: 'help-about' });
     } else if (typeof window !== 'undefined') {
-      window.__billsoftPendingNav = { page: 'settings', tab: 'credits', ts: Date.now() };
-      window.dispatchEvent(new CustomEvent('billsoft:navigate-subtab', { detail: { page: 'settings', tab: 'credits' } }));
+      window.__billsoftPendingNav = { page: 'settings', tab: 'help-about', ts: Date.now() };
+      window.dispatchEvent(new CustomEvent('billsoft:navigate-subtab', { detail: { page: 'settings', tab: 'help-about' } }));
     }
   }
 

@@ -57,10 +57,10 @@ test('Persistent DEMO MODE banner is implemented in index.html', () => {
   assert(content.includes('Reset Demo Data'), 'Reset Demo Data action must be present in banner');
 });
 
-test('Help & About includes Sales Evaluation & Demo Mode card and PIN 0000 access gate', () => {
+test('Updates & License includes Demo Mode workspace and PIN entry modal hooks', () => {
   const content = fs.readFileSync(indexHtmlPath, 'utf8');
-  assert(content.includes('Sales Evaluation & Demo Mode'), 'Demo mode card title must exist in Help & About');
-  assert(content.includes('0000'), 'Default access PIN 0000 must be referenced');
+  assert(content.includes("id: 'demo', label: 'Demo Mode'"), 'Demo Mode subtab must exist in Updates & License');
+  assert(content.includes('window.DemoModeWorkspace'), 'DemoModeWorkspace must be rendered in Updates & License');
   assert(content.includes('__rupeecrmOpenDemoEntryModal'), 'Entry modal trigger must be defined');
   assert(content.includes('showDemoEntryModal'), 'showDemoEntryModal state must exist');
   assert(content.includes('showDemoExitModal'), 'showDemoExitModal state must exist');

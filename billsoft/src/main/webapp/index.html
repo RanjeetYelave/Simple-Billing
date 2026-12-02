@@ -6823,6 +6823,7 @@
         if (s === 'letters' || s === 'letter-pad' || s === 'letter_pad' || s === 'letterpad' || s === 'letter') return 'letters';
         if (s === 'statements' || s === 'ledgers' || s === 'statements-ledgers' || s === 'statements_ledgers' || s === 'reports') return 'statements';
         if (s === 'profile' || s === 'business' || s === 'details' || s === 'settings') return 'profile';
+        if (s === 'invoicing' || s === 'documents' || s === 'invoicing-documents' || s === 'print') return 'invoicing';
         if (s === 'paperwork') {
           if (sub) {
             const subNorm = normalizeFirmTab(sub);
@@ -6897,7 +6898,8 @@
         { id: 'orders', label: 'Purchase Orders', icon: Icons.download },
         { id: 'letters', label: 'Letter Pad', icon: Icons.fileText },
         { id: 'statements', label: 'Statements & Ledgers', icon: Icons.barChart },
-        { id: 'profile', label: 'Business Profile', icon: Icons.building }
+        { id: 'profile', label: 'Business Profile', icon: Icons.building },
+        { id: 'invoicing', label: 'Invoicing & Documents', icon: Icons.fileText }
       ];
 
       return React.createElement('div', { className: 'firm-viewport-container' },
@@ -6918,7 +6920,8 @@
           activeTab === 'orders' && React.createElement(PurchaseOrderManager, { key: API.firmId }),
           activeTab === 'letters' && React.createElement(LetterPadManager, { key: API.firmId, globalFirms: firms }),
           activeTab === 'statements' && React.createElement(StatementManager, { key: API.firmId, globalFirms: firms }),
-          activeTab === 'profile' && React.createElement(FirmProfile, { key: API.firmId, onFirmChanged: onFirmChanged })
+          activeTab === 'profile' && React.createElement(FirmProfile, { key: API.firmId, onFirmChanged: onFirmChanged }),
+          activeTab === 'invoicing' && React.createElement(SettingsInvoicingDocuments, { key: API.firmId, onFirmChanged: onFirmChanged })
         )
       );
     }
@@ -45524,133 +45527,6 @@ function PartyDetailModal({
               )
         ),
 
-        // Feature Lock PIN Recovery Card
-        React.createElement('div', { className: 'card', style: { padding: '22px 28px', borderRadius: 16 } },
-          React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 14, flexWrap: 'wrap' } },
-            React.createElement('div', null,
-              React.createElement('h3', { style: { margin: 0, fontSize: '1.05rem', fontWeight: 700 } }, '🔑 Feature Lock PIN Recovery'),
-              React.createElement('p', { style: { margin: '4px 0 0', fontSize: '0.84rem', color: 'var(--text-secondary)', lineHeight: 1.45 } },
-                'Forgotten your Feature Lock PIN? Reach out through Support Centre for identity-verified recovery.'
-              )
-            ),
-            React.createElement('button', {
-              type: 'button',
-              className: 'btn btn-outline btn-sm',
-              onClick: () => window.openRupeeSupportCentre && window.openRupeeSupportCentre({ defaultCategory: 'Forgot password/PIN' })
-            }, 'Open Support Centre')
-          )
-        ),
-
-        // Sales Evaluation & Demonstration Mode Card
-        React.createElement('div', {
-          className: 'card',
-          style: {
-            padding: '24px 28px',
-            borderRadius: 16,
-            border: isDemoActive ? '2px solid #d97706' : '1px solid rgba(217, 119, 6, 0.35)',
-            background: isDemoActive ? 'rgba(217, 119, 6, 0.04)' : 'inherit'
-          }
-        },
-          React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14 } },
-            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12 } },
-              React.createElement('div', { style: { fontSize: '1.5rem', padding: 10, borderRadius: 12, background: 'rgba(217,119,6,0.12)', color: '#d97706' } }, '🎭'),
-              React.createElement('div', null,
-                React.createElement('h3', { style: { margin: 0, fontSize: '1.15rem', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 } },
-                  'Sales Evaluation & Demo Mode',
-                  isDemoActive && React.createElement('span', { className: 'rcrm-demo-pill' }, 'ACTIVE')
-                ),
-                React.createElement('p', { style: { margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' } }, 'Explore RupeeCRM with preloaded fictional business datasets')
-              )
-            )
-          ),
-          React.createElement('p', { style: { fontSize: '0.88rem', color: 'var(--text)', lineHeight: 1.5, margin: '0 0 16px 0' } },
-            isDemoActive
-              ? "You are currently exploring in Demo Mode across 3 fictional companies (Apex Plumbing Solutions, Bright Electrical Traders, Mehta Industrial Supplies). Your real business records remain safe and untouched."
-              : "Demo Mode enables salesmen and evaluators to demonstrate complete application features using realistic preloaded fictional data. The real business database is completely isolated and untouched."
-          ),
-          React.createElement('div', {
-            style: {
-              background: 'var(--bg-secondary, #f8fafc)', border: '1px solid var(--border)', padding: '14px 18px',
-              borderRadius: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12
-            }
-          },
-            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 10 } },
-              React.createElement('span', { style: { fontSize: '1.2rem' } }, '🔑'),
-              React.createElement('span', { style: { fontSize: '0.90rem', fontWeight: 600, color: 'var(--text)' } }, 'Protected access · PIN required')
-            ),
-            React.createElement('div', { style: { display: 'flex', gap: 10 } },
-              isDemoActive
-                ? React.createElement(React.Fragment, null,
-                    React.createElement('button', {
-                      type: 'button',
-                      className: 'btn btn-outline btn-sm',
-                      style: { fontWeight: 600 },
-                      onClick: () => {
-                        if (typeof window !== 'undefined' && typeof window.__rupeecrmResetDemo === 'function') {
-                          window.__rupeecrmResetDemo();
-                        }
-                      }
-                    }, '🔄 Reset Demo Data'),
-                    React.createElement('button', {
-                      type: 'button',
-                      className: 'btn btn-primary btn-sm',
-                      style: { background: '#dc2626', borderColor: '#dc2626', fontWeight: 700 },
-                      onClick: () => {
-                        if (typeof window !== 'undefined' && typeof window.__rupeecrmOpenDemoExitModal === 'function') {
-                          window.__rupeecrmOpenDemoExitModal();
-                        }
-                      }
-                    }, '✕ Exit Demo Mode')
-                  )
-                : React.createElement('button', {
-                    type: 'button',
-                    className: 'btn btn-primary btn-sm',
-                    style: { background: '#d97706', borderColor: '#d97706', display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700 },
-                    onClick: () => {
-                      if (typeof window !== 'undefined' && typeof window.__rupeecrmOpenDemoEntryModal === 'function') {
-                        window.__rupeecrmOpenDemoEntryModal();
-                      }
-                    }
-                  }, '🎭 Enter Demo Mode')
-            )
-          )
-        ),
-
-        // Keyboard Shortcuts Cheatsheet Card
-        React.createElement('div', { className: 'card', style: { padding: '24px 28px', borderRadius: 16 } },
-          React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 } },
-            React.createElement('div', { style: { fontSize: '1.5rem', padding: 10, borderRadius: 12, background: 'rgba(99,102,241,0.1)', color: 'var(--primary)' } }, '⌨️'),
-            React.createElement('div', null,
-              React.createElement('h3', { style: { margin: 0, fontSize: '1.15rem', fontWeight: 700 } }, 'Keyboard Shortcuts & Power Navigation'),
-              React.createElement('p', { style: { margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' } }, 'Boost daily cashier and bookkeeping productivity with universal hotkeys')
-            )
-          ),
-          React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12 } },
-            [
-              { key: 'Ctrl + K  /  ⌘K', desc: 'Omnisearch & Quick Action Bar' },
-              { key: 'Alt + C  /  ⌥C', desc: 'Casio Handheld Calculator & Omni Math' },
-              { key: 'Ctrl + B  /  ⌘B', desc: 'Instant New Invoice / POS Bill' },
-              { key: 'Ctrl + Shift + L', desc: 'Lock Session & Protect Screen' },
-              { key: 'Esc', desc: 'Dismiss Active Modal or Dialog' }
-            ].map((s, idx) => React.createElement('div', {
-              key: idx,
-              style: {
-                padding: '12px 14px', borderRadius: 10, background: 'var(--bg-secondary)',
-                border: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 4
-              }
-            },
-              React.createElement('kbd', {
-                style: {
-                  fontFamily: 'monospace', fontWeight: 700, fontSize: '0.82rem',
-                  background: 'var(--bg-card)', padding: '2px 8px', borderRadius: 6,
-                  border: '1px solid var(--border)', display: 'inline-block', width: 'fit-content', color: 'var(--primary)'
-                }
-              }, s.key),
-              React.createElement('span', { style: { fontSize: '0.78rem', color: 'var(--text-secondary)' } }, s.desc)
-            ))
-          )
-        ),
-
         // Three-Party Partnership & Attribution Card
         React.createElement('div', { className: 'card', 'data-testid': 'partnership-credits-card', style: { padding: '28px', borderRadius: 16 } },
           React.createElement('div', { style: { textAlign: 'center', marginBottom: 22 } },
@@ -46007,7 +45883,7 @@ function PartyDetailModal({
     }
 
     // ─── SETTINGS INVOICING & DOCUMENTS ───
-    function SettingsInvoicingDocuments() {
+    function SettingsInvoicingDocuments({ onFirmChanged } = {}) {
       const [loading, setLoading] = useState(true);
       const [saving, setSaving] = useState(false);
       const [firm, setFirm] = useState(null);
@@ -46025,10 +45901,10 @@ function PartyDetailModal({
           const f = fid ? await API.firm.get(fid) : await API.firm.getCurrent();
           if (f) {
             setFirm(f);
-            if (f.invoicePrintFormat) setFormat(f.invoicePrintFormat);
-            if (f.invoicePrintTheme) setTheme(f.invoicePrintTheme);
-            if (f.invoicePrintThemeColor) setThemeColor(f.invoicePrintThemeColor);
-            if (f.footerNote) setFooterNote(f.footerNote);
+            setFormat(f.invoicePrintFormat || 'A4');
+            setTheme(f.invoicePrintTheme || 'CLASSIC');
+            setThemeColor(f.invoicePrintThemeColor || '#007AA6');
+            setFooterNote(f.footerNote || '');
 
             const savedWaShare = localStorage.getItem('rupeecrm_auto_share_whatsapp_' + f.id);
             setAutoShareWhatsApp(savedWaShare === 'true' || Boolean(f.autoShareWhatsApp));
@@ -46043,6 +45919,8 @@ function PartyDetailModal({
                   confirmed: (parsed.confirmedTypes || []).length,
                   rejected: (parsed.rejectedTypes || []).length
                 });
+              } else {
+                setLearnedStats({ confirmed: 0, rejected: 0 });
               }
             } catch (e) {}
           }
@@ -46070,6 +45948,9 @@ function PartyDetailModal({
           };
           await API.firm.update(firm.id, payload);
           localStorage.setItem('rupeecrm_auto_share_whatsapp_' + firm.id, autoShareWhatsApp ? 'true' : 'false');
+          if (typeof onFirmChanged === 'function') {
+            onFirmChanged();
+          }
           window.showToast && window.showToast('Invoicing and document preferences saved!', 'success');
         } catch (e) {
           window.showToast && window.showToast('Failed to save settings: ' + (e.message || 'Network error'), 'error');
@@ -46401,17 +46282,23 @@ function PartyDetailModal({
       );
     }
 
-    // ─── SETTINGS DATA & SYSTEM ───
-    function SettingsDataAndSystem({ initialSubtab }) {
+    // ─── SETTINGS BACKUP & RESET ───
+    function SettingsDataAndSystem() {
+      return React.createElement('div', { style: { maxWidth: 960, margin: '0 auto' } },
+        React.createElement(BackupRestore, { key: API.firmId })
+      );
+    }
+
+    function SettingsSoftwareAndLicensing({ initialSubtab, onStartUpdate, onInstallStaged }) {
       const [subtab, setSubtab] = useState(() => {
-        if (initialSubtab === 'maintenance') return 'diagnostics';
-        const valid = ['backup', 'diagnostics', 'demo'];
-        return valid.includes(initialSubtab) ? initialSubtab : 'backup';
+        const mapped = initialSubtab === 'maintenance' ? 'diagnostics' : initialSubtab;
+        const valid = ['updates', 'licensing', 'diagnostics', 'demo'];
+        return valid.includes(mapped) ? mapped : 'updates';
       });
       useEffect(() => {
         if (!initialSubtab) return;
         const mapped = initialSubtab === 'maintenance' ? 'diagnostics' : initialSubtab;
-        if (['backup', 'diagnostics', 'demo'].includes(mapped)) {
+        if (['updates', 'licensing', 'diagnostics', 'demo'].includes(mapped)) {
           setSubtab(mapped);
         }
       }, [initialSubtab]);
@@ -46552,8 +46439,7 @@ function PartyDetailModal({
         }
       };
 
-      return React.createElement('div', { style: { maxWidth: 960, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 20 } },
-        // Sub-navigation pill bar
+      return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 20 } },
         React.createElement('div', {
           className: 'rcrm-subtab-pills',
           style: {
@@ -46565,9 +46451,10 @@ function PartyDetailModal({
           }
         },
           [
-            { id: 'backup', label: 'Backup & Vault', icon: '💾' },
-            { id: 'diagnostics', label: 'Developer Access', icon: '🛠️' },
-            { id: 'demo', label: 'Demo Mode', icon: '🎭' }
+            { id: 'updates', label: 'Updates', icon: '🔄', domId: 'settings-tab-updates' },
+            { id: 'licensing', label: 'License', icon: '🛡️', domId: 'settings-tab-licensing' },
+            { id: 'diagnostics', label: 'Developer Access', icon: '🛠️', domId: 'settings-tab-developer' },
+            { id: 'demo', label: 'Demo Mode', icon: '🎭', domId: 'settings-tab-demo' }
           ].map(p => {
             const isActive = subtab === p.id;
             return React.createElement('button', {
@@ -46580,10 +46467,8 @@ function PartyDetailModal({
             }, React.createElement('span', null, p.icon), p.label);
           })
         ),
-
-        // Subtab: Backup & Vault
-        subtab === 'backup' && React.createElement(BackupRestore, { key: API.firmId }),
-
+        subtab === 'updates' && React.createElement(SoftwareUpdate, { key: API.firmId, onStartUpdate: onStartUpdate, onInstallStaged: onInstallStaged }),
+        subtab === 'licensing' && React.createElement(SettingsLicensingEula, null),
         // Subtab: Developer Access (PIN-gated for current session: System Status & Verbose Developer Logging)
         subtab === 'diagnostics' && (
           !devUnlocked
@@ -46857,59 +46742,12 @@ function PartyDetailModal({
       );
     }
 
-    function SettingsSoftwareAndLicensing({ initialSubtab, onStartUpdate, onInstallStaged }) {
-      const [subtab, setSubtab] = useState(() => {
-        const valid = ['updates', 'licensing', 'about'];
-        return valid.includes(initialSubtab) ? initialSubtab : 'updates';
-      });
-      useEffect(() => {
-        if (initialSubtab && ['updates', 'licensing', 'about'].includes(initialSubtab)) {
-          setSubtab(initialSubtab);
-        }
-      }, [initialSubtab]);
-
-      return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 20 } },
-        React.createElement('div', {
-          style: {
-            display: 'flex',
-            gap: 8,
-            overflowX: 'auto',
-            paddingBottom: 12,
-            borderBottom: '1px solid var(--border)'
-          }
-        },
-          [
-            { id: 'updates', label: 'Updates', icon: '🔄', domId: 'settings-tab-updates' },
-            { id: 'licensing', label: 'License', icon: '🛡️', domId: 'settings-tab-licensing' }
-          ].map(p => {
-            const isActive = subtab === p.id;
-            return React.createElement('button', {
-              key: p.id,
-              id: p.domId,
-              type: 'button',
-              className: `btn btn-sm ${isActive ? 'btn-primary' : 'btn-ghost'}`,
-              onClick: () => setSubtab(p.id),
-              style: { display: 'flex', alignItems: 'center', gap: 6, fontWeight: isActive ? 700 : 500, whiteSpace: 'nowrap' }
-            }, React.createElement('span', null, p.icon), p.label);
-          })
-        ),
-        subtab === 'updates' && React.createElement(SoftwareUpdate, { key: API.firmId, onStartUpdate: onStartUpdate, onInstallStaged: onInstallStaged }),
-        subtab === 'licensing' && React.createElement(SettingsLicensingEula, null)
-      );
-    }
-
     function SettingsHub({ onFirmChanged, onStartUpdate, onInstallStaged }) {
       const normalizeSettingsTab = (t) => {
-        if (!t) return { category: 'firm', subtab: null };
+        if (!t) return { category: 'help-about', subtab: null };
         const low = String(t).toLowerCase();
         if (low === 'help-about' || low === 'help' || low === 'about' || low === 'credits' || low === 'support' || low === 'contact-support') {
           return { category: 'help-about', subtab: low === 'support' || low === 'contact-support' ? 'support' : null };
-        }
-        if (low === 'firm' || low === 'profile' || low === 'branding' || low === 'business') {
-          return { category: 'firm', subtab: null };
-        }
-        if (low === 'invoicing' || low === 'documents' || low === 'print' || low === 'document') {
-          return { category: 'invoicing', subtab: null };
         }
         if (low === 'integrations' || low === 'integration' || low === 'telegram' || low === 'bot' || low === 'whatsapp') {
           return { category: 'integrations', subtab: low === 'whatsapp' ? 'whatsapp' : 'telegram' };
@@ -46923,8 +46761,8 @@ function PartyDetailModal({
         if (low === 'notifications' || low === 'alerts' || low === 'notification' || low === 'alert') {
           return { category: 'notifications', subtab: null };
         }
-        if (low === 'system' || low === 'data' || low === 'backup' || low === 'restore' || low === 'vault') {
-          return { category: 'system', subtab: 'backup' };
+        if (low === 'system' || low === 'data' || low === 'backup' || low === 'restore' || low === 'vault' || low === 'reset') {
+          return { category: 'system', subtab: null };
         }
         if (low === 'updates-license' || low === 'software-licensing' || low === 'updates' || low === 'update' || low === 'software' || low === 'network') {
           return { category: 'updates-license', subtab: 'updates' };
@@ -46933,12 +46771,12 @@ function PartyDetailModal({
           return { category: 'updates-license', subtab: 'licensing' };
         }
         if (low === 'diagnostics' || low === 'health' || low === 'telemetry' || low === 'system-health' || low === 'maintenance' || low === 'developer' || low === 'logs' || low === 'developer-access') {
-          return { category: 'system', subtab: 'diagnostics' };
+          return { category: 'updates-license', subtab: 'diagnostics' };
         }
         if (low === 'demo' || low === 'evaluation') {
-          return { category: 'system', subtab: 'demo' };
+          return { category: 'updates-license', subtab: 'demo' };
         }
-        return { category: 'firm', subtab: null };
+        return { category: 'help-about', subtab: null };
       };
 
       const getInitialNav = () => {
@@ -46949,7 +46787,7 @@ function PartyDetailModal({
         return null;
       };
       const initialNav = getInitialNav();
-      const initialParsed = normalizeSettingsTab((initialNav && initialNav.tab) || 'firm');
+      const initialParsed = normalizeSettingsTab((initialNav && initialNav.tab) || 'help-about');
       const [category, setCategory] = useState(initialParsed.category);
       const [subtab, setSubtab] = useState(initialParsed.subtab);
 
@@ -46988,13 +46826,11 @@ function PartyDetailModal({
         React.createElement(RupeeCRMModuleNav, {
           tabs: [
             { id: 'help-about', label: 'Help & About', icon: Icons.info || Icons.shield, domId: 'settings-tab-help-about' },
-            { id: 'firm', label: 'Business & Firm', icon: Icons.building, domId: 'settings-tab-firm' },
-            { id: 'invoicing', label: 'Invoicing & Documents', icon: Icons.fileText, domId: 'settings-tab-invoicing' },
             { id: 'integrations', label: 'Integrations', icon: Icons.send, domId: 'settings-tab-telegram' },
             { id: 'preferences', label: 'Preferences', icon: Icons.layout, domId: 'settings-tab-appearance' },
             { id: 'security', label: 'Security & Access', icon: Icons.lock, domId: 'settings-tab-security' },
             { id: 'notifications', label: 'Notifications', icon: Icons.bell, domId: 'settings-tab-notifications' },
-            { id: 'system', label: 'Data & System', icon: Icons.database, domId: 'settings-tab-backup' },
+            { id: 'system', label: 'Backup & Reset', icon: Icons.database, domId: 'settings-tab-backup' },
             { id: 'updates-license', label: 'Updates & License', icon: Icons.shield, domId: 'settings-tab-legal' }
           ],
           activeTab: activeCategory,
@@ -47010,13 +46846,11 @@ function PartyDetailModal({
           style: { marginBottom: 20 }
         }),
         activeCategory === 'help-about' && React.createElement(CreditsHelpdesk, null),
-        activeCategory === 'firm' && React.createElement(FirmProfile, { key: API.firmId, onFirmChanged: onFirmChanged }),
-        activeCategory === 'invoicing' && React.createElement(SettingsInvoicingDocuments, { key: API.firmId }),
         activeCategory === 'integrations' && React.createElement(SettingsIntegrations, { key: API.firmId, initialSubtab: subtab }),
         activeCategory === 'preferences' && React.createElement(SettingsAppearance, null),
         activeCategory === 'security' && React.createElement(SettingsSecurity, null),
         activeCategory === 'notifications' && React.createElement(SettingsNotifications, null),
-        activeCategory === 'system' && React.createElement(SettingsDataAndSystem, { key: API.firmId, initialSubtab: subtab }),
+        activeCategory === 'system' && React.createElement(SettingsDataAndSystem, null),
         activeCategory === 'updates-license' && React.createElement(SettingsSoftwareAndLicensing, { key: API.firmId, initialSubtab: subtab, onStartUpdate: onStartUpdate, onInstallStaged: onInstallStaged })
       );
     }
@@ -56697,7 +56531,7 @@ function PartyDetailModal({
       );
     }
 
-    function UniversalSupportOverlay() {
+    function SupportModalHost() {
       const [modalState, setModalState] = useState({ open: false, defaultCategory: 'Other', initialContext: null });
 
       useEffect(() => {
@@ -56713,46 +56547,20 @@ function PartyDetailModal({
         return () => window.removeEventListener('rupeecrm:open-support-centre', handler);
       }, []);
 
-      return React.createElement(React.Fragment, null,
-        React.createElement('button', {
-          id: 'rupee-universal-support-pill',
-          type: 'button',
-          onClick: () => setModalState({ open: true, defaultCategory: 'Other', initialContext: null }),
-          title: 'Open RupeeCRM Support Centre',
-          style: {
-            position: 'fixed',
-            bottom: 14,
-            right: 16,
-            zIndex: 9990,
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 6,
-            padding: '7px 13px',
-            borderRadius: 999,
-            border: '1px solid rgba(5, 150, 105, 0.35)',
-            background: 'var(--bg-card, #ffffff)',
-            color: 'var(--primary, #059669)',
-            fontSize: '0.78rem',
-            fontWeight: 700,
-            cursor: 'pointer',
-            boxShadow: '0 4px 14px rgba(15, 23, 42, 0.14)'
-          }
-        }, '🎧 Support'),
-        typeof window !== 'undefined' && window.SupportCentreModal
-          ? React.createElement(window.SupportCentreModal, {
-              isOpen: modalState.open,
-              onClose: () => setModalState(prev => ({ ...prev, open: false })),
-              defaultCategory: modalState.defaultCategory,
-              initialContext: modalState.initialContext
-            })
-          : null
-      );
+      return typeof window !== 'undefined' && window.SupportCentreModal
+        ? React.createElement(window.SupportCentreModal, {
+            isOpen: modalState.open,
+            onClose: () => setModalState(prev => ({ ...prev, open: false })),
+            defaultCategory: modalState.defaultCategory,
+            initialContext: modalState.initialContext
+          })
+        : null;
     }
 
     ReactDOM.createRoot(document.getElementById('root')).render(
       React.createElement(React.Fragment, null,
         React.createElement(ErrorBoundary, null, React.createElement(App)),
-        React.createElement(UniversalSupportOverlay),
+        React.createElement(SupportModalHost),
         React.createElement(PersistentLiveConsole)
       )
     );

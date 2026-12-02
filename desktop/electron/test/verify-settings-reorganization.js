@@ -30,39 +30,47 @@ function runTest(name, fn) {
 // ─── SUITE 1: 7 TOP-LEVEL SETTINGS CATEGORIES ───
 console.log('\n--- Suite 1: 7 Top-Level Settings Categories ---');
 
-runTest('1.1: SettingsHub declares Help & About first and Updates & License last', () => {
+runTest('1.1: SettingsHub declares Help & About first and Updates & License last (without Firm/Invoicing duplicates)', () => {
   const idxHelp = indexHtml.indexOf("id: 'help-about', label: 'Help & About'");
-  const idxFirm = indexHtml.indexOf("id: 'firm', label: 'Business & Firm'");
+  const idxSystem = indexHtml.indexOf("id: 'system', label: 'Backup & Reset'");
   const idxUpdates = indexHtml.indexOf("id: 'updates-license', label: 'Updates & License'");
+  const hubStart = indexHtml.indexOf('function SettingsHub(');
+  const hubEnd = indexHtml.indexOf('function NetworkConnectivityModal(');
+  const hubBlock = indexHtml.slice(hubStart, hubEnd);
   assert(idxHelp > 0, 'Category 1 Help & About missing');
-  assert(idxFirm > idxHelp, 'Help & About must come before Business & Firm');
-  assert(indexHtml.includes("id: 'invoicing', label: 'Invoicing & Documents'"), 'Invoicing & Documents missing');
+  assert(idxSystem > idxHelp, 'Help & About must come before Backup & Reset');
+  assert(!hubBlock.includes("id: 'firm', label: 'Business & Firm'"), 'Business & Firm must not be duplicated in SettingsHub');
+  assert(!hubBlock.includes("id: 'invoicing', label: 'Invoicing & Documents'"), 'Invoicing & Documents must live in FirmPage, not SettingsHub');
   assert(indexHtml.includes("id: 'integrations', label: 'Integrations'"), 'Integrations missing');
   assert(indexHtml.includes("id: 'preferences', label: 'Preferences'"), 'Preferences missing');
   assert(indexHtml.includes("id: 'security', label: 'Security & Access'"), 'Security & Access missing');
   assert(indexHtml.includes("id: 'notifications', label: 'Notifications'"), 'Notifications missing');
-  assert(indexHtml.includes("id: 'system', label: 'Data & System'"), 'Data & System missing');
-  assert(idxUpdates > idxFirm, 'Updates & License must be last');
+  assert(idxUpdates > idxSystem, 'Updates & License must be last');
+  assert(!indexHtml.includes('rupee-universal-support-pill'), 'Floating Support pill must be removed');
 });
 
-runTest('1.2: SettingsHub preserves legacy DOM IDs on category navigation tabs', () => {
-  assert(indexHtml.includes("domId: 'settings-tab-firm'"), 'settings-tab-firm DOM ID missing');
+runTest('1.2: SettingsHub preserves legacy DOM IDs and FirmPage hosts Invoicing & Documents', () => {
+  assert(indexHtml.includes("domId: 'settings-tab-help-about'"), 'settings-tab-help-about DOM ID missing');
   assert(indexHtml.includes("domId: 'settings-tab-telegram'"), 'settings-tab-telegram DOM ID missing');
   assert(indexHtml.includes("domId: 'settings-tab-appearance'"), 'settings-tab-appearance DOM ID missing');
   assert(indexHtml.includes("domId: 'settings-tab-backup'"), 'settings-tab-backup DOM ID missing');
   assert(indexHtml.includes("domId: 'settings-tab-legal'"), 'settings-tab-legal DOM ID missing');
+  const firmStart = indexHtml.indexOf('function FirmPage(');
+  const firmEnd = indexHtml.indexOf('function GoalProgressChart(');
+  const firmBlock = indexHtml.slice(firmStart, firmEnd);
+  assert(firmBlock.includes("id: 'invoicing', label: 'Invoicing & Documents'"), 'Invoicing & Documents tab missing in FirmPage');
+  assert(firmBlock.includes('React.createElement(SettingsInvoicingDocuments'), 'SettingsInvoicingDocuments must render inside FirmPage');
 });
 
 // ─── SUITE 2: BACKWARD COMPATIBLE TAB NORMALIZATION ───
 console.log('\n--- Suite 2: Backward Compatible Tab Normalization ---');
 
-runTest('2.1: normalizeSettingsTab maps legacy and new tabs correctly', () => {
-  assert(indexHtml.includes("if (low === 'firm' || low === 'profile' || low === 'branding' || low === 'business')"), 'Firm aliases missing');
-  assert(indexHtml.includes("if (low === 'invoicing' || low === 'documents' || low === 'print' || low === 'document')"), 'Invoicing aliases missing');
+runTest('2.1: normalizeSettingsTab maps default and deep-link tabs correctly', () => {
+  assert(indexHtml.includes("if (!t) return { category: 'help-about', subtab: null };"), 'Default Settings tab must be Help & About');
   assert(indexHtml.includes("if (low === 'integrations' || low === 'integration' || low === 'telegram' || low === 'bot' || low === 'whatsapp')"), 'Integrations aliases missing');
   assert(indexHtml.includes("if (low === 'preferences' || low === 'appearance' || low === 'theme' || low === 'display'"), 'Preferences aliases missing');
   assert(indexHtml.includes("if (low === 'security' || low === 'lock' || low === 'password'"), 'Security aliases missing');
-  assert(indexHtml.includes("if (low === 'system' || low === 'data' || low === 'backup' || low === 'restore' || low === 'vault')"), 'System backup aliases missing');
+  assert(indexHtml.includes("if (low === 'system' || low === 'data' || low === 'backup' || low === 'restore' || low === 'vault' || low === 'reset')"), 'Backup & Reset aliases missing');
   assert(indexHtml.includes("if (low === 'updates-license' || low === 'software-licensing' || low === 'updates' || low === 'update' || low === 'software' || low === 'network')"), 'Updates aliases missing');
   assert(indexHtml.includes("if (low === 'license' || low === 'licensing' || low === 'legal' || low === 'eula'"), 'Licensing aliases missing');
   assert(indexHtml.includes("if (low === 'help-about' || low === 'help' || low === 'about' || low === 'credits' || low === 'support' || low === 'contact-support')"), 'Help & About aliases missing');
@@ -72,7 +80,7 @@ runTest('2.1: normalizeSettingsTab maps legacy and new tabs correctly', () => {
 console.log('\n--- Suite 3: Invoicing & Documents Workspace ---');
 
 runTest('3.1: SettingsInvoicingDocuments component is defined', () => {
-  assert(indexHtml.includes('function SettingsInvoicingDocuments()'), 'SettingsInvoicingDocuments missing');
+  assert(indexHtml.includes('function SettingsInvoicingDocuments('), 'SettingsInvoicingDocuments missing');
   assert(indexHtml.includes('Invoicing & Document Settings'), 'Invoicing & Document Settings title missing');
 });
 
@@ -98,25 +106,27 @@ runTest('4.1: SettingsIntegrations component is defined', () => {
 // ─── SUITE 5: DATA & SYSTEM WORKSPACE WITH SEPARATED DEVELOPER ACCESS & DEMO MODE ───
 console.log('\n--- Suite 5: Data & System Workspace (Developer Access & Demo Mode Separation) ---');
 
-runTest('5.1: SettingsDataAndSystem declares Backup & Vault, Developer Access, and Demo Mode only', () => {
+runTest('5.1: SettingsDataAndSystem renders BackupRestore only (Backup & Reset)', () => {
   assert(indexHtml.includes('function SettingsDataAndSystem('), 'SettingsDataAndSystem missing');
   const startIdx = indexHtml.indexOf('function SettingsDataAndSystem(');
   const endIdx = indexHtml.indexOf('function SettingsSoftwareAndLicensing(');
   const block = indexHtml.slice(startIdx, endIdx);
-  assert(block.includes("id: 'backup', label: 'Backup & Vault'"), 'Backup & Vault subtab missing');
-  assert(block.includes("id: 'diagnostics', label: 'Developer Access'"), 'Developer Access subtab missing');
-  assert(block.includes("id: 'demo', label: 'Demo Mode'"), 'Demo Mode subtab missing');
-  assert(!block.includes("id: 'updates'"), 'Software Updates must not remain in SettingsDataAndSystem');
-  assert(!block.includes("id: 'licensing'"), 'Licensing must not remain in SettingsDataAndSystem');
+  assert(block.includes('BackupRestore'), 'BackupRestore missing in SettingsDataAndSystem');
+  assert(!block.includes("id: 'diagnostics'"), 'Developer Access must not remain in Backup & Reset');
+  assert(!block.includes("id: 'demo'"), 'Demo Mode must not remain in Backup & Reset');
+  assert(!block.includes("id: 'updates'"), 'Software Updates must not remain in Backup & Reset');
+  assert(!block.includes("id: 'licensing'"), 'Licensing must not remain in Backup & Reset');
 });
 
-runTest('5.1b: SettingsSoftwareAndLicensing (Updates & License) declares Updates and License only', () => {
+runTest('5.1b: SettingsSoftwareAndLicensing (Updates & License) declares Updates, License, Developer Access, and Demo Mode', () => {
   assert(indexHtml.includes('function SettingsSoftwareAndLicensing('), 'SettingsSoftwareAndLicensing missing');
   const startIdx = indexHtml.indexOf('function SettingsSoftwareAndLicensing(');
   const endIdx = indexHtml.indexOf('function SettingsHub(');
   const block = indexHtml.slice(startIdx, endIdx);
   assert(block.includes("id: 'updates', label: 'Updates'"), 'Updates subtab missing');
   assert(block.includes("id: 'licensing', label: 'License'"), 'License subtab missing');
+  assert(block.includes("id: 'diagnostics', label: 'Developer Access'"), 'Developer Access subtab missing in Updates & License');
+  assert(block.includes("id: 'demo', label: 'Demo Mode'"), 'Demo Mode subtab missing in Updates & License');
   assert(!block.includes("id: 'about'"), 'About subtab must not remain in Updates & License');
 });
 

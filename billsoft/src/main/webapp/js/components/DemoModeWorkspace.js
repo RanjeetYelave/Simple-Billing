@@ -95,7 +95,7 @@
     },
     {
       title: 'Generate Reports & Backups',
-      steps: 'Open Reports / Statements for PDF, CSV, or Excel exports. Use Settings → Data & System → Backup & Vault to export or restore complete backups.'
+      steps: 'Open Reports / Statements for PDF, CSV, or Excel exports. Use Settings → Backup & Reset to export or restore complete backups.'
     },
     {
       title: 'Use Demo Mode & Reset Demo Data',

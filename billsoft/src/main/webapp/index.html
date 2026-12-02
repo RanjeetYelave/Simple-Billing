@@ -66,7 +66,7 @@
   <script src="js/components/ProductIntelligence.js?v=20261029_matrix_operator_v4"></script>
   <script src="js/components/DebtorsCollectionsWorkspace.js?v=20261126_v1"></script>
   <script src="js/components/SettingsTelegram.js?v=20261127_v2"></script>
-  <script src="js/components/DiagnosticsWorkspace.js?v=20261202_v1"></script>
+  <script src="js/components/DiagnosticsWorkspace.js?v=20261202_v2"></script>
   <script src="js/components/DemoModeWorkspace.js?v=20261202_v1"></script>
   <script src="js/featureLock.js"></script>
   <script src="js/modalLayerManager.js?v=20261112_v1"></script>
@@ -5582,6 +5582,7 @@
         { id: 'planner', label: 'Planner', icon: Icons.planner },
         { id: 'inbox', label: 'Inbox', icon: Icons.inbox },
         { id: 'hr', label: 'HR', icon: Icons.users },
+        { id: 'statistics', label: 'Statistics', icon: Icons.barChart },
         { id: 'settings', label: 'Settings', icon: Icons.settings },
       ];
 
@@ -15581,10 +15582,10 @@ if (typeof window !== 'undefined') {
               className: 'kpi-card kpi-blue',
               style: { cursor: 'pointer', transition: 'transform 0.15s ease, box-shadow 0.15s ease', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' },
               onClick: () => {
-                window.__billsoftDiagTab = 'business';
-                BillsoftSearchEngine.dispatchNavigate({ page: 'settings', tab: 'business-statistics' });
+                window.__billsoftStatsTab = 'business';
+                BillsoftSearchEngine.dispatchNavigate({ page: 'statistics', tab: 'business' });
               },
-              title: 'Open Business Statistics in Diagnostics'
+              title: 'Open Business Statistics'
             },
               React.createElement('div', null,
                 React.createElement('div', { className: 'kpi-icon' }, '⚡'),
@@ -46320,12 +46321,19 @@ function PartyDetailModal({
     }
 
     // ─── SETTINGS DATA & SYSTEM ───
-    function SettingsDataAndSystem({ initialSubtab, onStartUpdate, onInstallStaged }) {
+    function SettingsDataAndSystem({ initialSubtab }) {
       const [subtab, setSubtab] = useState(() => {
         if (initialSubtab === 'maintenance') return 'diagnostics';
-        const valid = ['backup', 'updates', 'licensing', 'diagnostics', 'demo'];
+        const valid = ['backup', 'diagnostics', 'demo'];
         return valid.includes(initialSubtab) ? initialSubtab : 'backup';
       });
+      useEffect(() => {
+        if (!initialSubtab) return;
+        const mapped = initialSubtab === 'maintenance' ? 'diagnostics' : initialSubtab;
+        if (['backup', 'diagnostics', 'demo'].includes(mapped)) {
+          setSubtab(mapped);
+        }
+      }, [initialSubtab]);
 
       // Developer Access session gate (re-locks on app restart)
       const [devUnlocked, setDevUnlocked] = useState(() => Boolean(window.__rupeecrmDevUnlocked));
@@ -46477,8 +46485,6 @@ function PartyDetailModal({
         },
           [
             { id: 'backup', label: 'Backup & Vault', icon: '💾' },
-            { id: 'updates', label: 'Software Updates', icon: '🔄' },
-            { id: 'licensing', label: 'Licensing & About', icon: '🛡️', domId: 'settings-tab-legal' },
             { id: 'diagnostics', label: 'Developer Access', icon: '🛠️' },
             { id: 'demo', label: 'Demo Mode', icon: '🎭' }
           ].map(p => {
@@ -46497,16 +46503,7 @@ function PartyDetailModal({
         // Subtab: Backup & Vault
         subtab === 'backup' && React.createElement(BackupRestore, { key: API.firmId }),
 
-        // Subtab: Software Updates
-        subtab === 'updates' && React.createElement(SoftwareUpdate, { key: API.firmId, onStartUpdate: onStartUpdate, onInstallStaged: onInstallStaged }),
-
-        // Subtab: Licensing & About
-        subtab === 'licensing' && React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 24 } },
-          React.createElement(SettingsLicensingEula, null),
-          React.createElement(CreditsHelpdesk, null)
-        ),
-
-        // Subtab: Developer Access (PIN-gated for current session: System Diagnostics & Verbose Developer Logging)
+        // Subtab: Developer Access (PIN-gated for current session: System Status & Verbose Developer Logging)
         subtab === 'diagnostics' && (
           !devUnlocked
             ? React.createElement('div', {
@@ -46535,7 +46532,7 @@ function PartyDetailModal({
                   )
                 ),
                 React.createElement('p', { style: { fontSize: '0.86rem', color: 'var(--text-secondary)', lineHeight: 1.5, margin: '0 0 16px' } },
-                  'Unlocking grants access to System Diagnostics & Health Telemetry, Verbose Developer Logging, and Developer Log Export until RupeeCRM is restarted or locked.'
+                  'Unlocking grants access to System Status & Health Telemetry, Verbose Developer Logging, and Developer Log Export until RupeeCRM is restarted or locked.'
                 ),
                 React.createElement('form', {
                   onSubmit: handleUnlockDeveloperAccess,
@@ -46611,11 +46608,9 @@ function PartyDetailModal({
                   }, '🔒 Lock Developer Access')
                 ),
 
-                // Section 1: System Diagnostics & Health Telemetry
+                // Section 1: System Status & Health Telemetry
                 window.DiagnosticsWorkspace
                   ? React.createElement(window.DiagnosticsWorkspace, {
-                      initialTab: window.__billsoftDiagTab || 'business',
-                      onOpenBackup: () => setSubtab('backup'),
                       onRunApiSuite: handleRunApiSuite,
                       onRunTenantAudit: handleRunTenantAudit,
                       diagLoading,
@@ -46781,6 +46776,49 @@ function PartyDetailModal({
       );
     }
 
+    function SettingsSoftwareAndLicensing({ initialSubtab, onStartUpdate, onInstallStaged }) {
+      const [subtab, setSubtab] = useState(() => {
+        const valid = ['updates', 'licensing', 'about'];
+        return valid.includes(initialSubtab) ? initialSubtab : 'updates';
+      });
+      useEffect(() => {
+        if (initialSubtab && ['updates', 'licensing', 'about'].includes(initialSubtab)) {
+          setSubtab(initialSubtab);
+        }
+      }, [initialSubtab]);
+
+      return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 20 } },
+        React.createElement('div', {
+          style: {
+            display: 'flex',
+            gap: 8,
+            overflowX: 'auto',
+            paddingBottom: 12,
+            borderBottom: '1px solid var(--border)'
+          }
+        },
+          [
+            { id: 'updates', label: 'Software Updates', icon: '🔄', domId: 'settings-tab-updates' },
+            { id: 'licensing', label: 'Licensing', icon: '🛡️', domId: 'settings-tab-licensing' },
+            { id: 'about', label: 'About', icon: 'ℹ️', domId: 'settings-tab-about' }
+          ].map(p => {
+            const isActive = subtab === p.id;
+            return React.createElement('button', {
+              key: p.id,
+              id: p.domId,
+              type: 'button',
+              className: `btn btn-sm ${isActive ? 'btn-primary' : 'btn-ghost'}`,
+              onClick: () => setSubtab(p.id),
+              style: { display: 'flex', alignItems: 'center', gap: 6, fontWeight: isActive ? 700 : 500, whiteSpace: 'nowrap' }
+            }, React.createElement('span', null, p.icon), p.label);
+          })
+        ),
+        subtab === 'updates' && React.createElement(SoftwareUpdate, { key: API.firmId, onStartUpdate: onStartUpdate, onInstallStaged: onInstallStaged }),
+        subtab === 'licensing' && React.createElement(SettingsLicensingEula, null),
+        subtab === 'about' && React.createElement(CreditsHelpdesk, null)
+      );
+    }
+
     function SettingsHub({ onFirmChanged, onStartUpdate, onInstallStaged }) {
       const normalizeSettingsTab = (t) => {
         if (!t) return { category: 'firm', subtab: null };
@@ -46806,32 +46844,20 @@ function PartyDetailModal({
         if (low === 'system' || low === 'data' || low === 'backup' || low === 'restore' || low === 'vault') {
           return { category: 'system', subtab: 'backup' };
         }
-        if (low === 'updates' || low === 'update' || low === 'software' || low === 'network') {
-          return { category: 'system', subtab: 'updates' };
+        if (low === 'software-licensing' || low === 'updates' || low === 'update' || low === 'software' || low === 'network') {
+          return { category: 'software-licensing', subtab: 'updates' };
         }
-        if (low === 'license' || low === 'licensing' || low === 'legal' || low === 'eula' || low === 'activation' || low === 'credits' || low === 'help' || low === 'about' || low === 'support') {
-          return { category: 'system', subtab: 'licensing' };
+        if (low === 'license' || low === 'licensing' || low === 'legal' || low === 'eula' || low === 'activation') {
+          return { category: 'software-licensing', subtab: 'licensing' };
         }
-        if (low === 'business-statistics' || low === 'uow' || low === 'statistics') {
-          window.__billsoftDiagTab = 'business';
-          return { category: 'system', subtab: 'diagnostics' };
+        if (low === 'credits' || low === 'help' || low === 'about' || low === 'support') {
+          return { category: 'software-licensing', subtab: 'about' };
         }
-        if (low === 'system-health') {
-          window.__billsoftDiagTab = 'health';
-          return { category: 'system', subtab: 'diagnostics' };
-        }
-        if (low === 'data-storage') {
-          window.__billsoftDiagTab = 'storage';
-          return { category: 'system', subtab: 'diagnostics' };
-        }
-        if (low === 'diagnostics' || low === 'health' || low === 'telemetry') {
+        if (low === 'diagnostics' || low === 'health' || low === 'telemetry' || low === 'system-health' || low === 'maintenance' || low === 'developer' || low === 'logs' || low === 'developer-access') {
           return { category: 'system', subtab: 'diagnostics' };
         }
         if (low === 'demo' || low === 'evaluation') {
           return { category: 'system', subtab: 'demo' };
-        }
-        if (low === 'maintenance' || low === 'developer' || low === 'logs' || low === 'developer-access') {
-          return { category: 'system', subtab: 'diagnostics' };
         }
         return { category: 'firm', subtab: null };
       };
@@ -46882,7 +46908,8 @@ function PartyDetailModal({
             { id: 'preferences', label: 'Preferences', icon: Icons.layout, domId: 'settings-tab-appearance' },
             { id: 'security', label: 'Security & Access', icon: Icons.lock, domId: 'settings-tab-security' },
             { id: 'notifications', label: 'Notifications', icon: Icons.bell, domId: 'settings-tab-notifications' },
-            { id: 'system', label: 'Data & System', icon: Icons.database, domId: 'settings-tab-backup' }
+            { id: 'system', label: 'Data & System', icon: Icons.database, domId: 'settings-tab-backup' },
+            { id: 'software-licensing', label: 'Software & Licensing', icon: Icons.shield, domId: 'settings-tab-legal' }
           ],
           activeTab: activeCategory,
           onChange: (newTab) => {
@@ -46902,7 +46929,8 @@ function PartyDetailModal({
         activeCategory === 'preferences' && React.createElement(SettingsAppearance, null),
         activeCategory === 'security' && React.createElement(SettingsSecurity, null),
         activeCategory === 'notifications' && React.createElement(SettingsNotifications, null),
-        activeCategory === 'system' && React.createElement(SettingsDataAndSystem, { key: API.firmId, initialSubtab: subtab, onStartUpdate: onStartUpdate, onInstallStaged: onInstallStaged })
+        activeCategory === 'system' && React.createElement(SettingsDataAndSystem, { key: API.firmId, initialSubtab: subtab }),
+        activeCategory === 'software-licensing' && React.createElement(SettingsSoftwareAndLicensing, { key: API.firmId, initialSubtab: subtab, onStartUpdate: onStartUpdate, onInstallStaged: onInstallStaged })
       );
     }
 
@@ -54837,6 +54865,7 @@ function PartyDetailModal({
         inbox: { title: 'Inbox', comp: React.createElement(InboxPage, { reminders, onMarkDone: handleMarkReminderDone, onUpdateReminder: handleUpdateReminder }) },
         hr: { title: 'HR Management', comp: React.createElement(HRManager, { key: API.firmId }) },
         employees: { title: 'HR Management', comp: React.createElement(HRManager, { key: API.firmId }) },
+        statistics: { title: 'Statistics', comp: React.createElement(window.StatisticsWorkspace || (() => null), { key: API.firmId }) },
         paperwork: { title: 'Firm', comp: React.createElement(FirmPage, { onFirmChanged: handleFirmChanged, onEditInvoice: handleEditInvoice, onEditQuotation: handleEditQuotation, firms: firms }) },
         statements: { title: 'Firm', comp: React.createElement(FirmPage, { onFirmChanged: handleFirmChanged, onEditInvoice: handleEditInvoice, onEditQuotation: handleEditQuotation, firms: firms }) },
         settings: { title: 'Settings', comp: React.createElement(SettingsHub, { onFirmChanged: handleFirmChanged, onStartUpdate: handleStartUpdate, onInstallStaged: handleInstallStaged }) },

@@ -30,7 +30,7 @@ function runTest(name, fn) {
 // ─── SUITE 1: 7 TOP-LEVEL SETTINGS CATEGORIES ───
 console.log('\n--- Suite 1: 7 Top-Level Settings Categories ---');
 
-runTest('1.1: SettingsHub declares the 7 approved top-level categories', () => {
+runTest('1.1: SettingsHub declares the 8 approved top-level categories', () => {
   assert(indexHtml.includes("id: 'firm', label: 'Business & Firm'"), 'Category 1 Business & Firm missing');
   assert(indexHtml.includes("id: 'invoicing', label: 'Invoicing & Documents'"), 'Category 2 Invoicing & Documents missing');
   assert(indexHtml.includes("id: 'integrations', label: 'Integrations'"), 'Category 3 Integrations missing');
@@ -38,6 +38,7 @@ runTest('1.1: SettingsHub declares the 7 approved top-level categories', () => {
   assert(indexHtml.includes("id: 'security', label: 'Security & Access'"), 'Category 5 Security & Access missing');
   assert(indexHtml.includes("id: 'notifications', label: 'Notifications'"), 'Category 6 Notifications missing');
   assert(indexHtml.includes("id: 'system', label: 'Data & System'"), 'Category 7 Data & System missing');
+  assert(indexHtml.includes("id: 'software-licensing', label: 'Software & Licensing'"), 'Category 8 Software & Licensing missing');
 });
 
 runTest('1.2: SettingsHub preserves legacy DOM IDs on category navigation tabs', () => {
@@ -58,8 +59,9 @@ runTest('2.1: normalizeSettingsTab maps legacy and new tabs correctly', () => {
   assert(indexHtml.includes("if (low === 'preferences' || low === 'appearance' || low === 'theme' || low === 'display'"), 'Preferences aliases missing');
   assert(indexHtml.includes("if (low === 'security' || low === 'lock' || low === 'password'"), 'Security aliases missing');
   assert(indexHtml.includes("if (low === 'system' || low === 'data' || low === 'backup' || low === 'restore' || low === 'vault')"), 'System backup aliases missing');
-  assert(indexHtml.includes("if (low === 'updates' || low === 'update' || low === 'software' || low === 'network')"), 'Updates aliases missing');
+  assert(indexHtml.includes("if (low === 'software-licensing' || low === 'updates' || low === 'update' || low === 'software' || low === 'network')"), 'Updates aliases missing');
   assert(indexHtml.includes("if (low === 'license' || low === 'licensing' || low === 'legal' || low === 'eula'"), 'Licensing aliases missing');
+  assert(indexHtml.includes("if (low === 'credits' || low === 'help' || low === 'about' || low === 'support')"), 'About aliases missing');
 });
 
 // ─── SUITE 3: INVOICING & DOCUMENTS WORKSPACE ───
@@ -92,13 +94,40 @@ runTest('4.1: SettingsIntegrations component is defined', () => {
 // ─── SUITE 5: DATA & SYSTEM WORKSPACE WITH SEPARATED DEVELOPER ACCESS & DEMO MODE ───
 console.log('\n--- Suite 5: Data & System Workspace (Developer Access & Demo Mode Separation) ---');
 
-runTest('5.1: SettingsDataAndSystem declares the 5 approved subsections', () => {
+runTest('5.1: SettingsDataAndSystem declares Backup & Vault, Developer Access, and Demo Mode only', () => {
   assert(indexHtml.includes('function SettingsDataAndSystem('), 'SettingsDataAndSystem missing');
-  assert(indexHtml.includes("id: 'backup', label: 'Backup & Vault'"), 'Backup & Vault subtab missing');
-  assert(indexHtml.includes("id: 'updates', label: 'Software Updates'"), 'Software Updates subtab missing');
-  assert(indexHtml.includes("id: 'licensing', label: 'Licensing & About'"), 'Licensing & About subtab missing');
-  assert(indexHtml.includes("id: 'diagnostics', label: 'Developer Access'"), 'Developer Access subtab missing');
-  assert(indexHtml.includes("id: 'demo', label: 'Demo Mode'"), 'Demo Mode subtab missing');
+  const startIdx = indexHtml.indexOf('function SettingsDataAndSystem(');
+  const endIdx = indexHtml.indexOf('function SettingsSoftwareAndLicensing(');
+  const block = indexHtml.slice(startIdx, endIdx);
+  assert(block.includes("id: 'backup', label: 'Backup & Vault'"), 'Backup & Vault subtab missing');
+  assert(block.includes("id: 'diagnostics', label: 'Developer Access'"), 'Developer Access subtab missing');
+  assert(block.includes("id: 'demo', label: 'Demo Mode'"), 'Demo Mode subtab missing');
+  assert(!block.includes("id: 'updates'"), 'Software Updates must not remain in SettingsDataAndSystem');
+  assert(!block.includes("id: 'licensing'"), 'Licensing must not remain in SettingsDataAndSystem');
+});
+
+runTest('5.1b: SettingsSoftwareAndLicensing declares Software Updates, Licensing, and About', () => {
+  assert(indexHtml.includes('function SettingsSoftwareAndLicensing('), 'SettingsSoftwareAndLicensing missing');
+  const startIdx = indexHtml.indexOf('function SettingsSoftwareAndLicensing(');
+  const endIdx = indexHtml.indexOf('function SettingsHub(');
+  const block = indexHtml.slice(startIdx, endIdx);
+  assert(block.includes("id: 'updates', label: 'Software Updates'"), 'Software Updates subtab missing');
+  assert(block.includes("id: 'licensing', label: 'Licensing'"), 'Licensing subtab missing');
+  assert(block.includes("id: 'about', label: 'About'"), 'About subtab missing');
+});
+
+runTest('5.1c: Statistics main navigation and StatisticsWorkspace separate Business Statistics & Data & Storage from Developer Access', () => {
+  assert(indexHtml.includes("id: 'statistics', label: 'Statistics', icon: Icons.barChart"), 'Statistics sidebar nav item missing');
+  assert(indexHtml.includes('statistics: { title: \'Statistics\', comp: React.createElement(window.StatisticsWorkspace'), 'Statistics page route missing');
+  const diagJs = fs.readFileSync(path.join(rootDir, 'billsoft/src/main/webapp/js/components/DiagnosticsWorkspace.js'), 'utf8');
+  assert(diagJs.includes('function StatisticsWorkspace('), 'StatisticsWorkspace missing');
+  assert(diagJs.includes("label: '📊 Business Statistics'"), 'Business Statistics tab missing in StatisticsWorkspace');
+  assert(diagJs.includes("label: '💾 Data & Storage'"), 'Data & Storage tab missing in StatisticsWorkspace');
+  const dwStart = diagJs.indexOf('function DiagnosticsWorkspace(');
+  const dwBlock = diagJs.slice(dwStart);
+  assert(dwBlock.includes("'System Status'"), 'System Status title missing in DiagnosticsWorkspace');
+  assert(!dwBlock.includes('Business Statistics'), 'Business Statistics must not exist in DiagnosticsWorkspace');
+  assert(!dwBlock.includes('Data & Storage'), 'Data & Storage must not exist in DiagnosticsWorkspace');
 });
 
 runTest('5.2: Developer Access gates System Diagnostics and Verbose Developer Logging', () => {

@@ -1,8 +1,7 @@
 /**
- * RupeeCRM - Consolidated 3-Tab Diagnostics Workspace
- * 1. Business Statistics (UoW Run Rate, Module Metrics, Trends, Firm/Employee Breakdown)
- * 2. System Health (Lifetime Statistics, JVM/Runtime Telemetry, API Suite, Tenant Audit)
- * 3. Data & Storage (H2 DB Size, Record Counts, Disk Space, Backup Status)
+ * RupeeCRM - Statistics & System Status Workspaces
+ * - StatisticsWorkspace: Business Statistics (UoW Run Rate, Module Metrics, Trends, Firm Breakdown) & Data & Storage
+ * - DiagnosticsWorkspace: System Status (Health, Lifetime Runtime Telemetry, API Suite, Tenant Audit, Recovery Link)
  */
 (function () {
   'use strict';
@@ -55,11 +54,25 @@
     );
   }
 
-  function DiagnosticsWorkspace({ initialTab, onOpenBackup, onRunApiSuite, onRunTenantAudit, diagLoading, auditLoading, diagResult, auditResult }) {
-    const [activeTab, setActiveTab] = useState(() => {
-      if (initialTab === 'health' || initialTab === 'storage' || initialTab === 'business') return initialTab;
-      return window.__billsoftDiagTab || 'business';
-    });
+  // ─── MAIN NAVIGATION: STATISTICS (BUSINESS STATISTICS + DATA & STORAGE) ───
+  function StatisticsWorkspace({ initialTab }) {
+    const normalizeStatsTab = (t) => {
+      const low = String(t || '').toLowerCase();
+      if (low === 'storage' || low === 'data-storage' || low === 'data') return 'storage';
+      return 'business';
+    };
+
+    const getInitialTab = () => {
+      if (initialTab) return normalizeStatsTab(initialTab);
+      const p = window.__billsoftPendingNav;
+      if (p && p.page === 'statistics' && (Date.now() - (p.ts || 0) < 15000) && p.tab) {
+        return normalizeStatsTab(p.tab);
+      }
+      if (window.__billsoftStatsTab) return normalizeStatsTab(window.__billsoftStatsTab);
+      return 'business';
+    };
+
+    const [activeTab, setActiveTab] = useState(getInitialTab);
 
     // Period & scope state for Business Statistics
     const [period, setPeriod] = useState('MONTH');
@@ -71,11 +84,6 @@
     const [bizStale, setBizStale] = useState(false);
     const [bizLoading, setBizLoading] = useState(false);
 
-    const [healthMetrics, setHealthMetrics] = useState(null);
-    const [healthDiag, setHealthDiag] = useState(null);
-    const [pingMs, setPingMs] = useState(null);
-    const [healthStale, setHealthStale] = useState(false);
-
     const [storageData, setStorageData] = useState(null);
     const [backupInfo, setBackupInfo] = useState(null);
     const [storageStale, setStorageStale] = useState(false);
@@ -84,10 +92,22 @@
     const inFlightRef = useRef(false);
 
     useEffect(() => {
-      if (initialTab && (initialTab === 'business' || initialTab === 'health' || initialTab === 'storage')) {
-        setActiveTab(initialTab);
-      }
+      if (initialTab) setActiveTab(normalizeStatsTab(initialTab));
     }, [initialTab]);
+
+    useEffect(() => {
+      const handleNav = (e) => {
+        if (!e || !e.detail) return;
+        if (e.detail.page && e.detail.page !== 'statistics') return;
+        if (e.detail.tab) setActiveTab(normalizeStatsTab(e.detail.tab));
+      };
+      window.addEventListener('billsoft:navigate-subtab', handleNav);
+      window.addEventListener('billsoft:navigate', handleNav);
+      return () => {
+        window.removeEventListener('billsoft:navigate-subtab', handleNav);
+        window.removeEventListener('billsoft:navigate', handleNav);
+      };
+    }, []);
 
     const fetchBusinessStats = useCallback(async (force = false) => {
       if (inFlightRef.current && !force) return;
@@ -116,23 +136,6 @@
       }
     }, [period, allFirms, customFrom, customTo]);
 
-    const fetchHealth = useCallback(async () => {
-      const t0 = performance.now();
-      try {
-        const fid = window.API ? window.API.firmId : null;
-        const [hb, diag] = await Promise.all([
-          window.API.system && window.API.system.heartbeat ? window.API.system.heartbeat(fid) : window.API._json('/api/system/heartbeat'),
-          window.API._json('/api/health/diagnostics')
-        ]);
-        setPingMs(Math.max(1, Math.round(performance.now() - t0)));
-        if (hb) setHealthMetrics(hb);
-        if (diag) setHealthDiag(diag);
-        setHealthStale(false);
-      } catch (e) {
-        setHealthStale(true);
-      }
-    }, []);
-
     const fetchStorage = useCallback(async () => {
       try {
         const [st, bk] = await Promise.all([
@@ -151,7 +154,6 @@
       const runActive = () => {
         if (document.visibilityState === 'hidden') return;
         if (activeTab === 'business') fetchBusinessStats();
-        else if (activeTab === 'health') fetchHealth();
         else if (activeTab === 'storage') fetchStorage();
       };
       runActive();
@@ -162,7 +164,7 @@
         clearInterval(timer);
         document.removeEventListener('visibilitychange', onVis);
       };
-    }, [activeTab, fetchBusinessStats, fetchHealth, fetchStorage]);
+    }, [activeTab, fetchBusinessStats, fetchStorage]);
 
     const uow = bizData && bizData.uow ? bizData.uow : {};
     const mods = bizData && bizData.modules ? bizData.modules : {};
@@ -178,8 +180,14 @@
     const opEntries = Object.entries(uow.byOperationType || {}).sort((a, b) => b[1] - a[1]);
     const maxOp = opEntries.reduce((m, [, v]) => Math.max(m, Number(v) || 0), 1);
 
+    const openBackupSettings = () => {
+      if (window.BillsoftSearchEngine && typeof window.BillsoftSearchEngine.dispatchNavigate === 'function') {
+        window.BillsoftSearchEngine.dispatchNavigate({ page: 'settings', tab: 'backup' });
+      }
+    };
+
     return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 18 } },
-      // Primary 3-Tab Diagnostics Bar
+      // Statistics Sub-navigation Bar (Business Statistics | Data & Storage)
       React.createElement('div', {
         style: {
           display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10,
@@ -188,33 +196,35 @@
       },
         React.createElement('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap' } },
           [
-            { id: 'business', label: '📊 Business Statistics' },
-            { id: 'health', label: '🩺 System Health' },
-            { id: 'storage', label: '💾 Data & Storage' }
+            { id: 'business', label: '📊 Business Statistics', domId: 'statistics-tab-business' },
+            { id: 'storage', label: '💾 Data & Storage', domId: 'statistics-tab-storage' }
           ].map(t => React.createElement('button', {
             key: t.id,
+            id: t.domId,
             type: 'button',
             className: `btn btn-sm ${activeTab === t.id ? 'btn-primary' : 'btn-ghost'}`,
-            onClick: () => setActiveTab(t.id),
+            onClick: () => {
+              window.__billsoftStatsTab = t.id;
+              setActiveTab(t.id);
+            },
             style: { fontWeight: 600 }
           }, t.label))
         ),
         React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 10, fontSize: '0.76rem', color: 'var(--text-secondary)' } },
-          (bizStale || healthStale || storageStale) && React.createElement('span', { style: { color: '#d97706', fontWeight: 600 } }, '⚠️ Showing last valid data (refresh failed)'),
+          (bizStale || storageStale) && React.createElement('span', { style: { color: '#d97706', fontWeight: 600 } }, '⚠️ Showing last valid data (refresh failed)'),
           bizData && bizData.generatedAt && activeTab === 'business' && React.createElement('span', null, 'Updated: ' + new Date(bizData.generatedAt).toLocaleTimeString()),
           React.createElement('button', {
             type: 'button',
             className: 'btn btn-xs btn-outline',
             onClick: () => {
               if (activeTab === 'business') fetchBusinessStats(true);
-              else if (activeTab === 'health') fetchHealth();
               else fetchStorage();
             }
           }, bizLoading ? 'Refreshing...' : '🔄 Refresh')
         )
       ),
 
-      // ─── TAB A: BUSINESS STATISTICS ───
+      // ─── SECTION A: BUSINESS STATISTICS ───
       activeTab === 'business' && React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 16 } },
         // Filters Row
         React.createElement('div', {
@@ -398,45 +408,7 @@
         )
       ),
 
-      // ─── TAB B: SYSTEM HEALTH (PRESERVES ALL LIFETIME STATS & RUNTIME TELEMETRY) ───
-      activeTab === 'health' && React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 16 } },
-        React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 } },
-          React.createElement(StatCard, { title: 'System Status', value: pingMs !== null ? `Healthy (${pingMs}ms)` : 'Checking...', color: '#10b981' }),
-          React.createElement(StatCard, { title: 'RAM Usage', value: healthMetrics ? `${healthMetrics.ramUsedMb || 0} / ${healthMetrics.ramMaxMb || 0} MB` : '—', sub: healthMetrics ? `${healthMetrics.ramUsedPercent || 0}% heap used` : undefined }),
-          React.createElement(StatCard, { title: '📈 Lifetime Requests Handled', value: fmtNum(healthMetrics && healthMetrics.lifetimeRequestsCount) }),
-          React.createElement(StatCard, { title: '⏳ Cumulative Lifetime Uptime', value: fmtUptime(healthMetrics && healthMetrics.lifetimeUptimeSeconds) }),
-          React.createElement(StatCard, { title: '🚀 Total Server Launches', value: healthMetrics ? `${healthMetrics.serverStartsCount || 1} starts` : '—' }),
-          React.createElement(StatCard, {
-            title: '🗓️ Initial System Start Date',
-            value: healthMetrics && healthMetrics.firstStartedAt ? new Date(healthMetrics.firstStartedAt).toLocaleDateString() : '—',
-            sub: healthMetrics ? `OS: ${healthMetrics.osName || ''} · Java ${healthMetrics.javaVersion || ''}` : undefined
-          })
-        ),
-        healthMetrics && React.createElement('div', { className: 'card', style: { padding: '14px 18px', borderRadius: 12, fontSize: '0.82rem', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 } },
-          React.createElement('span', null, `Active Threads: ${healthMetrics.activeThreads || 1} / CPU Cores: ${healthMetrics.availableProcessors || 1}`),
-          React.createElement('span', null, `Database: ${healthDiag && healthDiag.database ? healthDiag.database.engine : 'H2 Database Engine'}`),
-          React.createElement('span', null, `Telegram: ${healthDiag && healthDiag.telegram ? healthDiag.telegram.status : 'NOT_CONFIGURED'}`)
-        ),
-        React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 14 } },
-          React.createElement('div', { className: 'card', style: { padding: '18px 22px', borderRadius: 12 } },
-            React.createElement('div', { style: { fontWeight: 700, marginBottom: 6 } }, '⚡ API Test Suite Runner'),
-            React.createElement('p', { style: { fontSize: '0.82rem', color: 'var(--text-secondary)', margin: '0 0 12px 0' } }, 'Executes end-to-end REST endpoint verification across controllers.'),
-            React.createElement('button', { type: 'button', className: 'btn btn-primary btn-sm', onClick: onRunApiSuite, disabled: diagLoading, style: { width: '100%' } }, diagLoading ? 'Running Test Suite...' : '▶ Run API Test Suite')
-          ),
-          React.createElement('div', { className: 'card', style: { padding: '18px 22px', borderRadius: 12 } },
-            React.createElement('div', { style: { fontWeight: 700, marginBottom: 6 } }, '🛡️ Tenant Data Integrity Audit'),
-            React.createElement('p', { style: { fontSize: '0.82rem', color: 'var(--text-secondary)', margin: '0 0 12px 0' } }, 'Verifies firm-level tenant isolation and relational integrity.'),
-            React.createElement('button', { type: 'button', className: 'btn btn-outline btn-sm', onClick: onRunTenantAudit, disabled: auditLoading, style: { width: '100%' } }, auditLoading ? 'Auditing Database...' : '🔍 Run Integrity Audit')
-          )
-        ),
-        diagResult && React.createElement('pre', { style: { background: 'var(--bg-secondary)', padding: 12, borderRadius: 8, fontSize: '0.78rem', overflowX: 'auto', maxHeight: 220, margin: 0 } }, JSON.stringify(diagResult, null, 2)),
-        auditResult && React.createElement('pre', { style: { background: 'var(--bg-secondary)', padding: 12, borderRadius: 8, fontSize: '0.78rem', overflowX: 'auto', maxHeight: 220, margin: 0 } }, JSON.stringify(auditResult, null, 2)),
-        React.createElement('div', { className: 'card', style: { padding: '16px 20px', borderRadius: 12, display: 'flex', gap: 10, flexWrap: 'wrap' } },
-          React.createElement('a', { href: '/recovery.html', target: '_blank', className: 'btn btn-outline btn-sm', style: { textDecoration: 'none' } }, '⚙️ Open System Recovery Environment')
-        )
-      ),
-
-      // ─── TAB C: DATA & STORAGE ───
+      // ─── SECTION B: DATA & STORAGE ───
       activeTab === 'storage' && React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 16 } },
         React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 } },
           React.createElement(StatCard, { title: 'Database File Size', value: storageData ? `${storageData.databaseSizeMb} MB` : '—', sub: 'H2 database.mv.db' }),
@@ -455,11 +427,102 @@
             React.createElement('div', null, React.createElement('strong', null, 'Data Directory: '), storageData.dataDir || '—'),
             React.createElement('div', { style: { marginTop: 4 } }, React.createElement('strong', null, 'Backups Directory: '), storageData.backupsDir || '—')
           ),
-          onOpenBackup && React.createElement('button', { type: 'button', className: 'btn btn-primary btn-sm', onClick: onOpenBackup }, '🔐 Open Backup & Restore')
+          React.createElement('button', { type: 'button', className: 'btn btn-primary btn-sm', onClick: openBackupSettings }, '🔐 Open Backup & Restore')
         )
       )
     );
   }
 
+  // ─── DEVELOPER ACCESS: SYSTEM STATUS ONLY (SECTION 1 OF DEVELOPER ACCESS) ───
+  function DiagnosticsWorkspace({ onRunApiSuite, onRunTenantAudit, diagLoading, auditLoading, diagResult, auditResult }) {
+    const [healthMetrics, setHealthMetrics] = useState(null);
+    const [healthDiag, setHealthDiag] = useState(null);
+    const [pingMs, setPingMs] = useState(null);
+    const [healthStale, setHealthStale] = useState(false);
+
+    const fetchHealth = useCallback(async () => {
+      const t0 = performance.now();
+      try {
+        const fid = window.API ? window.API.firmId : null;
+        const [hb, diag] = await Promise.all([
+          window.API.system && window.API.system.heartbeat ? window.API.system.heartbeat(fid) : window.API._json('/api/system/heartbeat'),
+          window.API._json('/api/health/diagnostics')
+        ]);
+        setPingMs(Math.max(1, Math.round(performance.now() - t0)));
+        if (hb) setHealthMetrics(hb);
+        if (diag) setHealthDiag(diag);
+        setHealthStale(false);
+      } catch (e) {
+        setHealthStale(true);
+      }
+    }, []);
+
+    useEffect(() => {
+      const runHealth = () => {
+        if (document.visibilityState === 'hidden') return;
+        fetchHealth();
+      };
+      runHealth();
+      const timer = setInterval(runHealth, 60000);
+      const onVis = () => { if (document.visibilityState === 'visible') runHealth(); };
+      document.addEventListener('visibilitychange', onVis);
+      return () => {
+        clearInterval(timer);
+        document.removeEventListener('visibilitychange', onVis);
+      };
+    }, [fetchHealth]);
+
+    return React.createElement('div', { className: 'card', style: { padding: '22px 26px', borderRadius: 14, display: 'flex', flexDirection: 'column', gap: 16 } },
+      React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 } },
+        React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 10 } },
+          React.createElement('div', { style: { width: 38, height: 38, borderRadius: 10, background: 'rgba(37,99,235,0.12)', color: '#2563eb', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.25rem' } }, '🩺'),
+          React.createElement('div', null,
+            React.createElement('h3', { style: { margin: 0, fontSize: '1.15rem', fontWeight: 700 } }, 'System Status'),
+            React.createElement('p', { style: { margin: 0, fontSize: '0.82rem', color: 'var(--text-secondary)' } }, 'System health, lifetime runtime metrics, JVM telemetry, API verification, and recovery.')
+          )
+        ),
+        React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 10, fontSize: '0.76rem', color: 'var(--text-secondary)' } },
+          healthStale && React.createElement('span', { style: { color: '#d97706', fontWeight: 600 } }, '⚠️ Showing last valid data (refresh failed)'),
+          React.createElement('button', { type: 'button', className: 'btn btn-xs btn-outline', onClick: fetchHealth }, '🔄 Refresh')
+        )
+      ),
+      React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 } },
+        React.createElement(StatCard, { title: 'System Status', value: pingMs !== null ? `Healthy (${pingMs}ms)` : 'Checking...', color: '#10b981' }),
+        React.createElement(StatCard, { title: 'RAM Usage', value: healthMetrics ? `${healthMetrics.ramUsedMb || 0} / ${healthMetrics.ramMaxMb || 0} MB` : '—', sub: healthMetrics ? `${healthMetrics.ramUsedPercent || 0}% heap used` : undefined }),
+        React.createElement(StatCard, { title: '📈 Lifetime Requests Handled', value: fmtNum(healthMetrics && healthMetrics.lifetimeRequestsCount) }),
+        React.createElement(StatCard, { title: '⏳ Cumulative Lifetime Uptime', value: fmtUptime(healthMetrics && healthMetrics.lifetimeUptimeSeconds) }),
+        React.createElement(StatCard, { title: '🚀 Total Server Launches', value: healthMetrics ? `${healthMetrics.serverStartsCount || 1} starts` : '—' }),
+        React.createElement(StatCard, {
+          title: '🗓️ Initial System Start Date',
+          value: healthMetrics && healthMetrics.firstStartedAt ? new Date(healthMetrics.firstStartedAt).toLocaleDateString() : '—',
+          sub: healthMetrics ? `OS: ${healthMetrics.osName || ''} · Java ${healthMetrics.javaVersion || ''}` : undefined
+        })
+      ),
+      healthMetrics && React.createElement('div', { className: 'card', style: { padding: '14px 18px', borderRadius: 12, fontSize: '0.82rem', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 } },
+        React.createElement('span', null, `Active Threads: ${healthMetrics.activeThreads || 1} / CPU Cores: ${healthMetrics.availableProcessors || 1}`),
+        React.createElement('span', null, `Database: ${healthDiag && healthDiag.database ? healthDiag.database.engine : 'H2 Database Engine'}`),
+        React.createElement('span', null, `Telegram: ${healthDiag && healthDiag.telegram ? healthDiag.telegram.status : 'NOT_CONFIGURED'}`)
+      ),
+      React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 14 } },
+        React.createElement('div', { className: 'card', style: { padding: '18px 22px', borderRadius: 12 } },
+          React.createElement('div', { style: { fontWeight: 700, marginBottom: 6 } }, '⚡ API Test Suite Runner'),
+          React.createElement('p', { style: { fontSize: '0.82rem', color: 'var(--text-secondary)', margin: '0 0 12px 0' } }, 'Executes end-to-end REST endpoint verification across controllers.'),
+          React.createElement('button', { type: 'button', className: 'btn btn-primary btn-sm', onClick: onRunApiSuite, disabled: diagLoading, style: { width: '100%' } }, diagLoading ? 'Running Test Suite...' : '▶ Run API Test Suite')
+        ),
+        React.createElement('div', { className: 'card', style: { padding: '18px 22px', borderRadius: 12 } },
+          React.createElement('div', { style: { fontWeight: 700, marginBottom: 6 } }, '🛡️ Tenant Data Integrity Audit'),
+          React.createElement('p', { style: { fontSize: '0.82rem', color: 'var(--text-secondary)', margin: '0 0 12px 0' } }, 'Verifies firm-level tenant isolation and relational integrity.'),
+          React.createElement('button', { type: 'button', className: 'btn btn-outline btn-sm', onClick: onRunTenantAudit, disabled: auditLoading, style: { width: '100%' } }, auditLoading ? 'Auditing Database...' : '🔍 Run Integrity Audit')
+        )
+      ),
+      diagResult && React.createElement('pre', { style: { background: 'var(--bg-secondary)', padding: 12, borderRadius: 8, fontSize: '0.78rem', overflowX: 'auto', maxHeight: 220, margin: 0 } }, JSON.stringify(diagResult, null, 2)),
+      auditResult && React.createElement('pre', { style: { background: 'var(--bg-secondary)', padding: 12, borderRadius: 8, fontSize: '0.78rem', overflowX: 'auto', maxHeight: 220, margin: 0 } }, JSON.stringify(auditResult, null, 2)),
+      React.createElement('div', { style: { display: 'flex', gap: 10, flexWrap: 'wrap' } },
+        React.createElement('a', { href: '/recovery.html', target: '_blank', className: 'btn btn-outline btn-sm', style: { textDecoration: 'none' } }, '⚙️ Open System Recovery Environment')
+      )
+    );
+  }
+
+  window.StatisticsWorkspace = StatisticsWorkspace;
   window.DiagnosticsWorkspace = DiagnosticsWorkspace;
 })();

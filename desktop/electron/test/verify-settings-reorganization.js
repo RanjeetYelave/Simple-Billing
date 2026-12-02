@@ -30,15 +30,19 @@ function runTest(name, fn) {
 // ─── SUITE 1: 7 TOP-LEVEL SETTINGS CATEGORIES ───
 console.log('\n--- Suite 1: 7 Top-Level Settings Categories ---');
 
-runTest('1.1: SettingsHub declares the 8 approved top-level categories', () => {
-  assert(indexHtml.includes("id: 'firm', label: 'Business & Firm'"), 'Category 1 Business & Firm missing');
-  assert(indexHtml.includes("id: 'invoicing', label: 'Invoicing & Documents'"), 'Category 2 Invoicing & Documents missing');
-  assert(indexHtml.includes("id: 'integrations', label: 'Integrations'"), 'Category 3 Integrations missing');
-  assert(indexHtml.includes("id: 'preferences', label: 'Preferences'"), 'Category 4 Preferences missing');
-  assert(indexHtml.includes("id: 'security', label: 'Security & Access'"), 'Category 5 Security & Access missing');
-  assert(indexHtml.includes("id: 'notifications', label: 'Notifications'"), 'Category 6 Notifications missing');
-  assert(indexHtml.includes("id: 'system', label: 'Data & System'"), 'Category 7 Data & System missing');
-  assert(indexHtml.includes("id: 'software-licensing', label: 'Software & Licensing'"), 'Category 8 Software & Licensing missing');
+runTest('1.1: SettingsHub declares Help & About first and Updates & License last', () => {
+  const idxHelp = indexHtml.indexOf("id: 'help-about', label: 'Help & About'");
+  const idxFirm = indexHtml.indexOf("id: 'firm', label: 'Business & Firm'");
+  const idxUpdates = indexHtml.indexOf("id: 'updates-license', label: 'Updates & License'");
+  assert(idxHelp > 0, 'Category 1 Help & About missing');
+  assert(idxFirm > idxHelp, 'Help & About must come before Business & Firm');
+  assert(indexHtml.includes("id: 'invoicing', label: 'Invoicing & Documents'"), 'Invoicing & Documents missing');
+  assert(indexHtml.includes("id: 'integrations', label: 'Integrations'"), 'Integrations missing');
+  assert(indexHtml.includes("id: 'preferences', label: 'Preferences'"), 'Preferences missing');
+  assert(indexHtml.includes("id: 'security', label: 'Security & Access'"), 'Security & Access missing');
+  assert(indexHtml.includes("id: 'notifications', label: 'Notifications'"), 'Notifications missing');
+  assert(indexHtml.includes("id: 'system', label: 'Data & System'"), 'Data & System missing');
+  assert(idxUpdates > idxFirm, 'Updates & License must be last');
 });
 
 runTest('1.2: SettingsHub preserves legacy DOM IDs on category navigation tabs', () => {
@@ -59,9 +63,9 @@ runTest('2.1: normalizeSettingsTab maps legacy and new tabs correctly', () => {
   assert(indexHtml.includes("if (low === 'preferences' || low === 'appearance' || low === 'theme' || low === 'display'"), 'Preferences aliases missing');
   assert(indexHtml.includes("if (low === 'security' || low === 'lock' || low === 'password'"), 'Security aliases missing');
   assert(indexHtml.includes("if (low === 'system' || low === 'data' || low === 'backup' || low === 'restore' || low === 'vault')"), 'System backup aliases missing');
-  assert(indexHtml.includes("if (low === 'software-licensing' || low === 'updates' || low === 'update' || low === 'software' || low === 'network')"), 'Updates aliases missing');
+  assert(indexHtml.includes("if (low === 'updates-license' || low === 'software-licensing' || low === 'updates' || low === 'update' || low === 'software' || low === 'network')"), 'Updates aliases missing');
   assert(indexHtml.includes("if (low === 'license' || low === 'licensing' || low === 'legal' || low === 'eula'"), 'Licensing aliases missing');
-  assert(indexHtml.includes("if (low === 'credits' || low === 'help' || low === 'about' || low === 'support')"), 'About aliases missing');
+  assert(indexHtml.includes("if (low === 'help-about' || low === 'help' || low === 'about' || low === 'credits' || low === 'support' || low === 'contact-support')"), 'Help & About aliases missing');
 });
 
 // ─── SUITE 3: INVOICING & DOCUMENTS WORKSPACE ───
@@ -106,14 +110,14 @@ runTest('5.1: SettingsDataAndSystem declares Backup & Vault, Developer Access, a
   assert(!block.includes("id: 'licensing'"), 'Licensing must not remain in SettingsDataAndSystem');
 });
 
-runTest('5.1b: SettingsSoftwareAndLicensing declares Software Updates, Licensing, and About', () => {
+runTest('5.1b: SettingsSoftwareAndLicensing (Updates & License) declares Updates and License only', () => {
   assert(indexHtml.includes('function SettingsSoftwareAndLicensing('), 'SettingsSoftwareAndLicensing missing');
   const startIdx = indexHtml.indexOf('function SettingsSoftwareAndLicensing(');
   const endIdx = indexHtml.indexOf('function SettingsHub(');
   const block = indexHtml.slice(startIdx, endIdx);
-  assert(block.includes("id: 'updates', label: 'Software Updates'"), 'Software Updates subtab missing');
-  assert(block.includes("id: 'licensing', label: 'Licensing'"), 'Licensing subtab missing');
-  assert(block.includes("id: 'about', label: 'About'"), 'About subtab missing');
+  assert(block.includes("id: 'updates', label: 'Updates'"), 'Updates subtab missing');
+  assert(block.includes("id: 'licensing', label: 'License'"), 'License subtab missing');
+  assert(!block.includes("id: 'about'"), 'About subtab must not remain in Updates & License');
 });
 
 runTest('5.1c: Statistics main navigation and StatisticsWorkspace separate Business Statistics & Data & Storage from Developer Access', () => {

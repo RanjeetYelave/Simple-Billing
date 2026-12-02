@@ -44604,8 +44604,8 @@ function PartyDetailModal({
               )
             ),
             React.createElement('div', null,
-              React.createElement('div', { style: { fontSize: '0.72rem', color: 'var(--text-secondary)', fontWeight: 600, textTransform: 'uppercase' } }, 'LICENSOR / DEVELOPER'),
-              React.createElement('div', { style: { fontWeight: 700, fontSize: '0.92rem', color: 'var(--text)' } }, 'Team RupeeCRM in collaboration with Spar Software Solutions – 2026')
+              React.createElement('div', { style: { fontSize: '0.72rem', color: 'var(--text-secondary)', fontWeight: 600, textTransform: 'uppercase' } }, 'LICENSOR / COLLABORATION'),
+              React.createElement('div', { style: { fontWeight: 700, fontSize: '0.92rem', color: 'var(--text)' } }, 'Team RupeeCRM in collaboration with Spar Software Solutions & Samrat M/H')
             )
           ),
 
@@ -45296,7 +45296,7 @@ function PartyDetailModal({
         title: 'RupeeCRM End User License Agreement (EULA)',
         version: '1.0.0',
         effectiveDate: 'January 1, 2026',
-        developer: 'Team RupeeCRM in collaboration with Spar Software Solutions – 2026',
+        developer: 'Team RupeeCRM in collaboration with Spar Software Solutions & Samrat M/H',
         sections: []
       };
 
@@ -45511,68 +45511,33 @@ function PartyDetailModal({
         ),
 
         // Helpdesk & Support Centre Card
-        React.createElement('div', { className: 'card', style: { padding: '28px', borderRadius: 16 } },
-          React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 } },
-            React.createElement('div', { style: { fontSize: '1.6rem', padding: 10, borderRadius: 12, background: 'rgba(5,150,105,0.1)', color: '#059669' } }, '🎧'),
-            React.createElement('div', null,
-              React.createElement('h3', { style: { margin: 0, fontSize: '1.2rem', fontWeight: 700 } }, 'RupeeCRM Support Centre'),
-              React.createElement('p', { style: { margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' } }, 'Select an issue category and reach out via Email or WhatsApp')
-            )
-          ),
+        React.createElement('div', { id: 'help-about-support-centre', className: 'card', style: { padding: '24px 28px', borderRadius: 16 } },
           typeof window !== 'undefined' && window.SupportCentrePanel
             ? React.createElement(window.SupportCentrePanel, { defaultCategory: 'Other' })
-            : React.createElement('div', {
-                style: {
-                  background: 'var(--bg-secondary, #f8fafc)', border: '1px solid var(--border)', padding: '18px 20px',
-                  borderRadius: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 14
-                }
-              },
-                React.createElement('div', null,
-                  React.createElement('div', { style: { fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600, textTransform: 'uppercase' } }, 'Official Support'),
-                  React.createElement('div', { style: { fontWeight: 700, color: 'var(--primary)' } }, email + ' · +91 88063 90220')
-                ),
-                React.createElement('div', { style: { display: 'flex', gap: 10 } },
-                  React.createElement('button', { type: 'button', className: 'btn btn-outline btn-sm', onClick: handleCopyEmail }, copied ? '✅ Copied' : '📋 Copy Email'),
-                  React.createElement('a', { href: `mailto:${email}?subject=RupeeCRM%20Support%20Request`, className: 'btn btn-primary btn-sm', style: { textDecoration: 'none' } }, '✉️ Send Email')
+            : React.createElement('div', null,
+                React.createElement('h3', { style: { margin: '0 0 6px', fontSize: '1.15rem', fontWeight: 700 } }, 'RupeeCRM Support'),
+                React.createElement('p', { style: { margin: '0 0 14px', fontSize: '0.88rem', color: 'var(--text-secondary)' } }, "We're here to help you."),
+                React.createElement('div', { style: { display: 'flex', gap: 10, flexWrap: 'wrap' } },
+                  React.createElement('a', { href: `mailto:${email}?subject=RupeeCRM%20Support%20Request`, className: 'btn btn-primary btn-sm', style: { textDecoration: 'none' } }, '✉️ Email Support'),
+                  React.createElement('a', { href: 'https://wa.me/918806390220', target: '_blank', rel: 'noopener noreferrer', className: 'btn btn-primary btn-sm', style: { textDecoration: 'none', background: '#15803d', borderColor: '#15803d' } }, '💬 WhatsApp Support')
                 )
               )
         ),
 
         // Feature Lock PIN Recovery Card
-        React.createElement('div', { className: 'card', style: { padding: '24px 28px', borderRadius: 16 } },
-          React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 } },
-            React.createElement('div', { style: { fontSize: '1.5rem', padding: 10, borderRadius: 12, background: 'rgba(99,102,241,0.1)', color: 'var(--primary)' } }, '🔑'),
+        React.createElement('div', { className: 'card', style: { padding: '22px 28px', borderRadius: 16 } },
+          React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 14, flexWrap: 'wrap' } },
             React.createElement('div', null,
-              React.createElement('h3', { style: { margin: 0, fontSize: '1.15rem', fontWeight: 700 } }, 'Feature Lock PIN Recovery'),
-              React.createElement('p', { style: { margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' } }, 'Assisted recovery for protected module security credentials')
-            )
-          ),
-          React.createElement('p', { style: { fontSize: '0.88rem', color: 'var(--text)', lineHeight: 1.5, margin: '0 0 16px 0' } },
-            "If you have forgotten your Feature Lock PIN, please contact our support team. Recovery requires verification using the application's master credentials, which are not provided to end customers."
-          ),
-          React.createElement('div', {
-            style: {
-              background: 'var(--bg-secondary, #f8fafc)', border: '1px solid var(--border)', padding: '14px 18px',
-              borderRadius: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12
-            }
-          },
-            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 10 } },
-              React.createElement('span', { style: { fontSize: '1.2rem' } }, '✉️'),
-              React.createElement('span', { style: { fontSize: '0.90rem', fontWeight: 600, color: 'var(--text)' } }, email)
+              React.createElement('h3', { style: { margin: 0, fontSize: '1.05rem', fontWeight: 700 } }, '🔑 Feature Lock PIN Recovery'),
+              React.createElement('p', { style: { margin: '4px 0 0', fontSize: '0.84rem', color: 'var(--text-secondary)', lineHeight: 1.45 } },
+                'Forgotten your Feature Lock PIN? Reach out through Support Centre for identity-verified recovery.'
+              )
             ),
-            React.createElement('div', { style: { display: 'flex', gap: 8 } },
-              React.createElement('button', {
-                type: 'button',
-                className: 'btn btn-outline btn-sm',
-                onClick: handleCopyEmail,
-                style: { display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }
-              }, copied ? '✅ Copied' : '📋 Copy Email'),
-              React.createElement('a', {
-                href: `mailto:${email}?subject=Feature%20Lock%20PIN%20Recovery%20Request`,
-                className: 'btn btn-primary btn-sm',
-                style: { textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 6, fontWeight: 600 }
-              }, '✉️ Contact Support')
-            )
+            React.createElement('button', {
+              type: 'button',
+              className: 'btn btn-outline btn-sm',
+              onClick: () => window.openRupeeSupportCentre && window.openRupeeSupportCentre({ defaultCategory: 'Forgot password/PIN' })
+            }, 'Open Support Centre')
           )
         ),
 
@@ -45686,32 +45651,130 @@ function PartyDetailModal({
           )
         ),
 
-        // Credits Card
-        React.createElement('div', { className: 'card', style: { padding: '28px', borderRadius: 16 } },
-          React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20 } },
-            React.createElement('div', { style: { fontSize: '1.6rem', padding: 10, borderRadius: 12, background: 'rgba(16,185,129,0.1)', color: '#10b981' } }, '🏆'),
-            React.createElement('div', null,
-              React.createElement('h3', { style: { margin: 0, fontSize: '1.2rem', fontWeight: 700 } }, 'Engineering & Development Credits'),
-              React.createElement('p', { style: { margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' } }, 'Crafted with precision for modern high-performance businesses')
+        // Three-Party Partnership & Attribution Card
+        React.createElement('div', { className: 'card', 'data-testid': 'partnership-credits-card', style: { padding: '28px', borderRadius: 16 } },
+          React.createElement('div', { style: { textAlign: 'center', marginBottom: 22 } },
+            React.createElement('div', { style: { fontSize: '0.72rem', fontWeight: 700, letterSpacing: '0.12em', textTransform: 'uppercase', color: '#059669', marginBottom: 6 } }, 'Engineering • Partnership • Innovation'),
+            React.createElement('h3', { style: { margin: 0, fontSize: '1.35rem', fontWeight: 800, color: 'var(--text)' } }, 'Built through collaboration.'),
+            React.createElement('p', { style: { margin: '6px auto 0', maxWidth: 520, fontSize: '0.88rem', color: 'var(--text-secondary)', lineHeight: 1.5 } },
+              'A strategic partnership to deliver reliable and innovative business management solutions.'
             )
           ),
-          React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 16 } },
-            React.createElement('div', { style: { padding: '16px', borderRadius: 12, border: '1px solid var(--border)', background: 'var(--bg-secondary, #f8fafc)' } },
-              React.createElement('div', { style: { fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600, textTransform: 'uppercase' } }, 'Development Credits'),
-              React.createElement('div', { style: { fontSize: '1.02rem', fontWeight: 800, marginTop: 4, color: 'var(--text)' } }, 'Team RupeeCRM in collaboration with Spar Software Solutions – 2026')
-            ),
-            React.createElement('div', { style: { padding: '16px', borderRadius: 12, border: '1px solid var(--border)', background: 'var(--bg-secondary, #f8fafc)' } },
-              React.createElement('div', { style: { fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 600, textTransform: 'uppercase' } }, 'Release Year'),
-              React.createElement('div', { style: { fontSize: '1.15rem', fontWeight: 800, marginTop: 4, color: 'var(--text)' } }, 'Created 2026')
-            )
-          ),
+
           React.createElement('div', {
             style: {
-              marginTop: 20, paddingTop: 18, borderTop: '1px solid var(--border)',
-              display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.85rem', color: 'var(--text-secondary)'
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))',
+              gap: 16,
+              alignItems: 'stretch'
             }
           },
-            React.createElement('div', { style: { fontWeight: 600, color: 'var(--text)' } }, 'Team RupeeCRM in collaboration with Spar Software Solutions – 2026'),
+            // Partner 1: RupeeCRM (Original Logo Unchanged)
+            React.createElement('div', {
+              style: {
+                padding: '18px 16px', borderRadius: 12, border: '1px solid var(--border)',
+                background: 'var(--bg-secondary, #f8fafc)', display: 'flex', flexDirection: 'column',
+                alignItems: 'center', justifyContent: 'space-between', textAlign: 'center', gap: 12
+              }
+            },
+              React.createElement('img', {
+                src: 'assets/branding/rupeecrm-logo-forest-green-transparent.png',
+                alt: 'RupeeCRM',
+                style: { height: 42, width: 'auto', maxWidth: '100%', objectFit: 'contain' }
+              }),
+              React.createElement('div', null,
+                React.createElement('div', { style: { fontWeight: 700, fontSize: '0.96rem', color: 'var(--text)' } }, 'RupeeCRM'),
+                React.createElement('span', {
+                  style: {
+                    display: 'inline-block', marginTop: 6, padding: '3px 10px', borderRadius: 999,
+                    fontSize: '0.74rem', fontWeight: 700, background: 'rgba(16, 185, 129, 0.14)', color: '#047857'
+                  }
+                }, 'Product & Platform')
+              )
+            ),
+
+            // Partner 2: Spar Software Solutions (Option 8 Blue/Cyan Pixel Mosaic)
+            React.createElement('div', {
+              style: {
+                padding: '18px 16px', borderRadius: 12, border: '1px solid var(--border)',
+                background: 'var(--bg-secondary, #f8fafc)', display: 'flex', flexDirection: 'column',
+                alignItems: 'center', justifyContent: 'space-between', textAlign: 'center', gap: 12
+              }
+            },
+              React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 10, height: 42 } },
+                React.createElement('img', {
+                  src: 'assets/branding/spar-icon.svg',
+                  alt: 'Spar Software Solutions',
+                  style: { height: 38, width: 38, objectFit: 'contain' }
+                }),
+                React.createElement('div', { style: { textAlign: 'left', lineHeight: 1.1 } },
+                  React.createElement('div', { style: { fontWeight: 800, fontSize: '1.05rem', color: 'var(--text)' } }, 'Spar'),
+                  React.createElement('div', { style: { fontWeight: 600, fontSize: '0.72rem', color: '#0284C7' } }, 'Software Solutions')
+                )
+              ),
+              React.createElement('div', null,
+                React.createElement('div', { style: { fontWeight: 700, fontSize: '0.96rem', color: 'var(--text)' } }, 'Spar Software Solutions'),
+                React.createElement('span', {
+                  style: {
+                    display: 'inline-block', marginTop: 6, padding: '3px 10px', borderRadius: 999,
+                    fontSize: '0.74rem', fontWeight: 700, background: 'rgba(14, 165, 233, 0.14)', color: '#0369A1'
+                  }
+                }, 'Development Partner')
+              )
+            ),
+
+            // Partner 3: Samrat M/H (Option 8 Orange/Purple Lotus-Flame)
+            React.createElement('div', {
+              style: {
+                padding: '18px 16px', borderRadius: 12, border: '1px solid var(--border)',
+                background: 'var(--bg-secondary, #f8fafc)', display: 'flex', flexDirection: 'column',
+                alignItems: 'center', justifyContent: 'space-between', textAlign: 'center', gap: 12
+              }
+            },
+              React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 10, height: 42 } },
+                React.createElement('img', {
+                  src: 'assets/branding/samrat-icon.svg',
+                  alt: 'Samrat M/H',
+                  style: { height: 38, width: 38, objectFit: 'contain' }
+                }),
+                React.createElement('div', { style: { fontWeight: 800, fontSize: '0.98rem', color: 'var(--text)' } }, 'Samrat M/H')
+              ),
+              React.createElement('div', null,
+                React.createElement('div', { style: { fontWeight: 700, fontSize: '0.96rem', color: 'var(--text)' } }, 'Samrat M/H'),
+                React.createElement('span', {
+                  style: {
+                    display: 'inline-block', marginTop: 6, padding: '3px 10px', borderRadius: 999,
+                    fontSize: '0.74rem', fontWeight: 700, background: 'rgba(147, 51, 234, 0.14)', color: '#7E22CE'
+                  }
+                }, 'Distribution Partner')
+              )
+            )
+          ),
+
+          // Collaborative Effort & Creation Year Banner
+          React.createElement('div', {
+            style: {
+              marginTop: 18, padding: '14px 18px', borderRadius: 12,
+              background: 'rgba(5, 150, 105, 0.06)', border: '1px solid rgba(5, 150, 105, 0.22)',
+              textAlign: 'center'
+            }
+          },
+            React.createElement('div', { style: { fontWeight: 700, fontSize: '0.92rem', color: 'var(--text)' } },
+              'Team RupeeCRM in collaboration with Spar Software Solutions & Samrat M/H'
+            ),
+            React.createElement('div', { style: { fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: 4, fontWeight: 600 } },
+              'Created 2026'
+            )
+          ),
+
+          // Verified Copyright & Proprietary Software Notice
+          React.createElement('div', {
+            style: {
+              marginTop: 18, paddingTop: 16, borderTop: '1px solid var(--border)',
+              display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.84rem', color: 'var(--text-secondary)'
+            }
+          },
+            React.createElement('div', { style: { fontWeight: 700, color: 'var(--text)' } }, '© 2026 RupeeCRM. All Rights Reserved.'),
             React.createElement('div', { style: { fontSize: '0.8rem', lineHeight: 1.5 } },
               'RupeeCRM is proprietary business billing, quotation, customer relationship, inventory & HR management software. Unauthorized distribution, copying, or reverse engineering is strictly prohibited.'
             )
@@ -46816,9 +46879,8 @@ function PartyDetailModal({
           }
         },
           [
-            { id: 'updates', label: 'Software Updates', icon: '🔄', domId: 'settings-tab-updates' },
-            { id: 'licensing', label: 'Licensing', icon: '🛡️', domId: 'settings-tab-licensing' },
-            { id: 'about', label: 'About', icon: 'ℹ️', domId: 'settings-tab-about' }
+            { id: 'updates', label: 'Updates', icon: '🔄', domId: 'settings-tab-updates' },
+            { id: 'licensing', label: 'License', icon: '🛡️', domId: 'settings-tab-licensing' }
           ].map(p => {
             const isActive = subtab === p.id;
             return React.createElement('button', {
@@ -46832,8 +46894,7 @@ function PartyDetailModal({
           })
         ),
         subtab === 'updates' && React.createElement(SoftwareUpdate, { key: API.firmId, onStartUpdate: onStartUpdate, onInstallStaged: onInstallStaged }),
-        subtab === 'licensing' && React.createElement(SettingsLicensingEula, null),
-        subtab === 'about' && React.createElement(CreditsHelpdesk, null)
+        subtab === 'licensing' && React.createElement(SettingsLicensingEula, null)
       );
     }
 
@@ -46841,6 +46902,9 @@ function PartyDetailModal({
       const normalizeSettingsTab = (t) => {
         if (!t) return { category: 'firm', subtab: null };
         const low = String(t).toLowerCase();
+        if (low === 'help-about' || low === 'help' || low === 'about' || low === 'credits' || low === 'support' || low === 'contact-support') {
+          return { category: 'help-about', subtab: low === 'support' || low === 'contact-support' ? 'support' : null };
+        }
         if (low === 'firm' || low === 'profile' || low === 'branding' || low === 'business') {
           return { category: 'firm', subtab: null };
         }
@@ -46862,14 +46926,11 @@ function PartyDetailModal({
         if (low === 'system' || low === 'data' || low === 'backup' || low === 'restore' || low === 'vault') {
           return { category: 'system', subtab: 'backup' };
         }
-        if (low === 'software-licensing' || low === 'updates' || low === 'update' || low === 'software' || low === 'network') {
-          return { category: 'software-licensing', subtab: 'updates' };
+        if (low === 'updates-license' || low === 'software-licensing' || low === 'updates' || low === 'update' || low === 'software' || low === 'network') {
+          return { category: 'updates-license', subtab: 'updates' };
         }
         if (low === 'license' || low === 'licensing' || low === 'legal' || low === 'eula' || low === 'activation') {
-          return { category: 'software-licensing', subtab: 'licensing' };
-        }
-        if (low === 'credits' || low === 'help' || low === 'about' || low === 'support') {
-          return { category: 'software-licensing', subtab: 'about' };
+          return { category: 'updates-license', subtab: 'licensing' };
         }
         if (low === 'diagnostics' || low === 'health' || low === 'telemetry' || low === 'system-health' || low === 'maintenance' || low === 'developer' || low === 'logs' || low === 'developer-access') {
           return { category: 'system', subtab: 'diagnostics' };
@@ -46900,6 +46961,12 @@ function PartyDetailModal({
             const parsed = normalizeSettingsTab(e.detail.tab);
             setCategory(parsed.category);
             if (parsed.subtab) setSubtab(parsed.subtab);
+            if (parsed.subtab === 'support') {
+              setTimeout(() => {
+                const el = document.getElementById('help-about-support-centre');
+                if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }, 80);
+            }
           }
         };
         if (initialNav && initialNav.tab) {
@@ -46920,6 +46987,7 @@ function PartyDetailModal({
       return React.createElement('div', null,
         React.createElement(RupeeCRMModuleNav, {
           tabs: [
+            { id: 'help-about', label: 'Help & About', icon: Icons.info || Icons.shield, domId: 'settings-tab-help-about' },
             { id: 'firm', label: 'Business & Firm', icon: Icons.building, domId: 'settings-tab-firm' },
             { id: 'invoicing', label: 'Invoicing & Documents', icon: Icons.fileText, domId: 'settings-tab-invoicing' },
             { id: 'integrations', label: 'Integrations', icon: Icons.send, domId: 'settings-tab-telegram' },
@@ -46927,7 +46995,7 @@ function PartyDetailModal({
             { id: 'security', label: 'Security & Access', icon: Icons.lock, domId: 'settings-tab-security' },
             { id: 'notifications', label: 'Notifications', icon: Icons.bell, domId: 'settings-tab-notifications' },
             { id: 'system', label: 'Data & System', icon: Icons.database, domId: 'settings-tab-backup' },
-            { id: 'software-licensing', label: 'Software & Licensing', icon: Icons.shield, domId: 'settings-tab-legal' }
+            { id: 'updates-license', label: 'Updates & License', icon: Icons.shield, domId: 'settings-tab-legal' }
           ],
           activeTab: activeCategory,
           onChange: (newTab) => {
@@ -46941,6 +47009,7 @@ function PartyDetailModal({
           ariaLabel: 'Settings navigation tabs',
           style: { marginBottom: 20 }
         }),
+        activeCategory === 'help-about' && React.createElement(CreditsHelpdesk, null),
         activeCategory === 'firm' && React.createElement(FirmProfile, { key: API.firmId, onFirmChanged: onFirmChanged }),
         activeCategory === 'invoicing' && React.createElement(SettingsInvoicingDocuments, { key: API.firmId }),
         activeCategory === 'integrations' && React.createElement(SettingsIntegrations, { key: API.firmId, initialSubtab: subtab }),
@@ -46948,7 +47017,7 @@ function PartyDetailModal({
         activeCategory === 'security' && React.createElement(SettingsSecurity, null),
         activeCategory === 'notifications' && React.createElement(SettingsNotifications, null),
         activeCategory === 'system' && React.createElement(SettingsDataAndSystem, { key: API.firmId, initialSubtab: subtab }),
-        activeCategory === 'software-licensing' && React.createElement(SettingsSoftwareAndLicensing, { key: API.firmId, initialSubtab: subtab, onStartUpdate: onStartUpdate, onInstallStaged: onInstallStaged })
+        activeCategory === 'updates-license' && React.createElement(SettingsSoftwareAndLicensing, { key: API.firmId, initialSubtab: subtab, onStartUpdate: onStartUpdate, onInstallStaged: onInstallStaged })
       );
     }
 

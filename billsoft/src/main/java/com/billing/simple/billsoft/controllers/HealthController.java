@@ -425,6 +425,9 @@ public class HealthController {
         if (!osSummary.isBlank()) {
             resp.put("os", osSummary);
         }
+        if (!osArch.isBlank()) {
+            resp.put("osArch", osArch.trim());
+        }
 
         String customerName = null;
         String registeredEmail = null;
@@ -432,6 +435,9 @@ public class HealthController {
         String licenseId = null;
         String machineId = null;
         String licenseStatus = null;
+        String licensePlan = null;
+        String licenseEdition = null;
+        String licenseExpiresAt = null;
 
         if (licenseCoordinator != null) {
             try {
@@ -447,6 +453,15 @@ public class HealthController {
                     if (license.getStatus() != null) {
                         licenseStatus = license.getStatus().name();
                     }
+                    if (license.getPlan() != null) {
+                        licensePlan = license.getPlan().name();
+                    }
+                    if (license.getEdition() != null && !license.getEdition().isBlank()) {
+                        licenseEdition = license.getEdition().trim();
+                    }
+                    if (license.getExpiresAt() != null) {
+                        licenseExpiresAt = license.getExpiresAt().toString();
+                    }
                 }
                 com.billing.simple.billsoft.licensing.model.ValidationResult validation = licenseCoordinator.getCurrentValidationResult();
                 if (validation != null && !validation.isValid()) {
@@ -455,20 +470,30 @@ public class HealthController {
             } catch (Exception ignored) {}
         }
 
+        java.util.List<Map<String, Object>> firmList = new java.util.ArrayList<>();
         if (firmDetailsRepo != null) {
             try {
                 List<com.billing.simple.billsoft.entities.FirmDetails> firms = firmDetailsRepo.findAll();
                 if (firms != null && !firms.isEmpty()) {
-                    com.billing.simple.billsoft.entities.FirmDetails firm = firms.get(0);
-                    if (firm != null) {
+                    for (com.billing.simple.billsoft.entities.FirmDetails firm : firms) {
+                        if (firm == null) continue;
                         if ((customerName == null || customerName.isBlank()) && firm.getFirmName() != null && !firm.getFirmName().isBlank()) {
                             customerName = firm.getFirmName().trim();
                         }
-                        if (firm.getEmail() != null && !firm.getEmail().isBlank()) {
+                        if ((registeredEmail == null || registeredEmail.isBlank()) && firm.getEmail() != null && !firm.getEmail().isBlank()) {
                             registeredEmail = firm.getEmail().trim();
                         }
-                        if (firm.getPhone() != null && !firm.getPhone().isBlank()) {
+                        if ((customerNumber == null || customerNumber.isBlank()) && firm.getPhone() != null && !firm.getPhone().isBlank()) {
                             customerNumber = firm.getPhone().trim();
+                        }
+                        Map<String, Object> firmEntry = new LinkedHashMap<>();
+                        if (firm.getId() != null) firmEntry.put("id", firm.getId());
+                        putIfPresent(firmEntry, "firmName", firm.getFirmName());
+                        putIfPresent(firmEntry, "phone", firm.getPhone());
+                        putIfPresent(firmEntry, "email", firm.getEmail());
+                        putIfPresent(firmEntry, "gstin", firm.getGstin());
+                        if (!firmEntry.isEmpty()) {
+                            firmList.add(firmEntry);
                         }
                     }
                 }
@@ -481,8 +506,12 @@ public class HealthController {
         putIfPresent(resp, "licenseId", licenseId);
         putIfPresent(resp, "machineId", machineId);
         putIfPresent(resp, "licenseStatus", licenseStatus);
-        resp.put("supportEmail", "rupeecrm@gmail.com");
-        resp.put("supportWhatsApp", "+91 88063 90220");
+        putIfPresent(resp, "licensePlan", licensePlan);
+        putIfPresent(resp, "licenseEdition", licenseEdition);
+        putIfPresent(resp, "licenseExpiresAt", licenseExpiresAt);
+        if (!firmList.isEmpty()) {
+            resp.put("firms", firmList);
+        }
         return ResponseEntity.ok(resp);
     }
 

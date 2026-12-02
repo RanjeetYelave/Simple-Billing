@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <!-- Option 8: Samrat M/H Orange/Purple Lotus-Flame -->
+  <defs>
+    <linearGradient id="samratCenter" x1="60" y1="14" x2="60" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FBBF24"/>
+      <stop offset="55%" stop-color="#F97316"/>
+      <stop offset="100%" stop-color="#EA580C"/>
+    </linearGradient>
+    <linearGradient id="samratInner" x1="60" y1="26" x2="60" y2="98" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FB923C"/>
+      <stop offset="100%" stop-color="#C2410C"/>
+    </linearGradient>
+    <linearGradient id="samratOuter" x1="60" y1="38" x2="60" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#A855F7"/>
+      <stop offset="100%" stop-color="#6B21A8"/>
+    </linearGradient>
+  </defs>
+  <!-- Left & Right outer purple petals -->
+  <path d="M56 100 C24 94, 12 68, 16 42 C34 48, 48 68, 56 100 Z" fill="url(#samratOuter)"/>
+  <path d="M64 100 C96 94, 108 68, 104 42 C86 48, 72 68, 64 100 Z" fill="url(#samratOuter)"/>
+  <!-- Left & Right inner orange petals -->
+  <path d="M58 98 C34 86, 28 56, 36 28 C50 40, 56 66, 58 98 Z" fill="url(#samratInner)"/>
+  <path d="M62 98 C86 86, 92 56, 84 28 C70 40, 64 66, 62 98 Z" fill="url(#samratInner)"/>
+  <!-- Center golden-amber flame petal -->
+  <path d="M60 14 C75 36, 76 72, 60 98 C44 72, 45 36, 60 14 Z" fill="url(#samratCenter)"/>
+</svg>

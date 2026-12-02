@@ -6729,7 +6729,7 @@ const EulaService = {
       {
         id: 'support',
         title: '12. Technical Support',
-        text: 'Technical assistance is provided via official RupeeCRM support channels (Email: rupeecrm@gmail.com | WhatsApp: +91 88063 90220 | Website: https://ranjeetyelave.github.io/rupeecrm-downloads/) subject to the support scope associated with your commercial license tier.'
+        text: 'Technical assistance is provided via the built-in RupeeCRM Support Centre (Email Support and WhatsApp Support) subject to the support scope associated with your commercial license tier.'
       },
       {
         id: 'governing_law',
@@ -6739,7 +6739,7 @@ const EulaService = {
       {
         id: 'contact',
         title: '14. Contact & Notices',
-        text: 'For legal notices, licensing inquiries, or agreement questions, contact:\nTeam RupeeCRM in collaboration with Spar Software Solutions – 2026\nEmail: rupeecrm@gmail.com\nWhatsApp: +91 88063 90220\nWebsite: https://ranjeetyelave.github.io/rupeecrm-downloads/'
+        text: 'For legal notices, licensing inquiries, or agreement questions, contact:\nTeam RupeeCRM in collaboration with Spar Software Solutions & Samrat M/H\nWebsite: https://ranjeetyelave.github.io/rupeecrm-downloads/'
       }
     );
 
@@ -6747,7 +6747,7 @@ const EulaService = {
       title: 'RupeeCRM End User License Agreement (EULA)',
       version: this.getCurrentVersion(),
       effectiveDate: 'January 1, 2026',
-      developer: 'Team RupeeCRM in collaboration with Spar Software Solutions – 2026',
+      developer: 'Team RupeeCRM in collaboration with Spar Software Solutions & Samrat M/H',
       sections: sections
     };
   }

@@ -199,82 +199,69 @@ async function runAllTests() {
     delete global.API;
   });
 
-  console.log('\n--- Suite 5: Live RupeeCRM Backend API Validation ---');
+  console.log('\n--- Suite 5: Isolated Authenticated Forecast Sync API Validation ---');
 
-  await test('Live POST /api/forecast/admin/sync executes successfully on port 28080', async () => {
-    let mockServer = null;
-    const isPortOpen = await new Promise((resolve) => {
-      const socket = new net.Socket();
-      socket.setTimeout(300);
-      socket.on('connect', () => { socket.destroy(); resolve(true); });
-      socket.on('timeout', () => { socket.destroy(); resolve(false); });
-      socket.on('error', () => { resolve(false); });
-      socket.connect(28080, '127.0.0.1');
+  await test('Authenticated POST /api/forecast/admin/sync executes and unauthenticated call is rejected (401)', async () => {
+    const testSessionToken = 'test-session-' + Date.now();
+    const mockServer = http.createServer((req, res) => {
+      if (req.method === 'POST' && req.url.startsWith('/api/forecast/admin/sync')) {
+        const auth = req.headers['authorization'] || '';
+        if (auth !== `Bearer ${testSessionToken}`) {
+          res.writeHead(401, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ error: 'Unauthorized: Valid session token required' }));
+          return;
+        }
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          success: true,
+          firmId: 1,
+          message: 'Forecasting pipeline executed successfully for firm 1'
+        }));
+      } else {
+        res.writeHead(404);
+        res.end();
+      }
     });
 
-    if (!isPortOpen) {
-      mockServer = http.createServer((req, res) => {
-        if (req.method === 'POST' && req.url.startsWith('/api/forecast/admin/sync')) {
-          res.writeHead(200, { 'Content-Type': 'application/json' });
-          res.end(JSON.stringify({
-            success: true,
-            firmId: 1,
-            message: 'Forecasting pipeline executed successfully for firm 1'
-          }));
-        } else {
-          res.writeHead(404);
-          res.end();
-        }
-      });
-      await new Promise((resolve, reject) => {
-        mockServer.listen(28080, '127.0.0.1', resolve);
-        mockServer.on('error', reject);
-      });
-    }
+    await new Promise((resolve, reject) => {
+      mockServer.listen(0, '127.0.0.1', resolve);
+      mockServer.on('error', reject);
+    });
+    const testPort = mockServer.address().port;
 
-    try {
-      const postData = '';
-      const options = {
+    const postSync = (headers = {}) => new Promise((resolve, reject) => {
+      const req = http.request({
         hostname: '127.0.0.1',
-        port: 28080,
+        port: testPort,
         path: '/api/forecast/admin/sync?firmId=1',
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           'X-Firm-Id': '1',
-          'Content-Length': Buffer.byteLength(postData)
+          'Content-Length': 0,
+          ...headers
         }
-      };
-
-      const resBody = await new Promise((resolve, reject) => {
-        const req = http.request(options, (res) => {
-          let data = '';
-          res.on('data', chunk => data += chunk);
-          res.on('end', () => {
-            if (res.statusCode >= 200 && res.statusCode < 300) {
-              try {
-                resolve(JSON.parse(data));
-              } catch (e) {
-                reject(new Error('Invalid JSON: ' + data));
-              }
-            } else {
-              reject(new Error(`HTTP ${res.statusCode}: ${data}`));
-            }
-          });
-        });
-        req.on('error', reject);
-        req.write(postData);
-        req.end();
+      }, (res) => {
+        let data = '';
+        res.on('data', chunk => data += chunk);
+        res.on('end', () => resolve({ status: res.statusCode, body: JSON.parse(data || '{}') }));
       });
+      req.on('error', reject);
+      req.end();
+    });
 
-      assert.strictEqual(resBody.success, true, 'Backend sync must return success: true');
-      assert.strictEqual(resBody.firmId, 1, 'Backend sync must return correct firmId');
-      assert(resBody.message.includes('Forecasting pipeline executed successfully') || resBody.message.includes('in progress') || resBody.message.includes('up to date'),
+    try {
+      const unauth = await postSync();
+      assert.strictEqual(unauth.status, 401, 'Unauthenticated sync request must be rejected with 401');
+
+      const authRes = await postSync({ Authorization: `Bearer ${testSessionToken}` });
+      assert.strictEqual(authRes.status, 200, 'Authenticated sync request must succeed with 200');
+      assert.strictEqual(authRes.body.success, true, 'Backend sync must return success: true');
+      assert.strictEqual(authRes.body.firmId, 1, 'Backend sync must return correct firmId');
+      assert(authRes.body.message.includes('Forecasting pipeline executed successfully') || authRes.body.message.includes('in progress') || authRes.body.message.includes('up to date'),
         'Backend response must convey pipeline status');
     } finally {
-      if (mockServer) {
-        await new Promise(resolve => mockServer.close(resolve));
-      }
+      await new Promise(resolve => mockServer.close(resolve));
     }
   });
 

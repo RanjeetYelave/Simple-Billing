@@ -189,4 +189,190 @@ public class SalesReturnConcurrencyTest {
         assertEquals(1, returnedAggs.size());
         assertEquals(5, ((Number) returnedAggs.get(0)[1]).intValue(), "Total returned quantity must strictly equal 5");
     }
+
+    @Test
+    void testIdempotencySameKeySamePayloadSequentialRetryEvenWithDifferentReturnNumber() {
+        Long invoiceId = testInvoice.getId();
+        Long invoiceItemId = testInvoice.getItems().get(0).getId();
+        BigDecimal stockAfterSale = productRepo.findById(testProduct.getId()).orElseThrow().getStockQuantity();
+        String key = "idem-seq-" + UUID.randomUUID();
+
+        SalesReturnRequest first = SalesReturnRequest.builder()
+                .returnNumber("CN-SEQ-A-" + System.currentTimeMillis())
+                .idempotencyKey(key)
+                .returnDate(LocalDate.now())
+                .reason("Network timeout test")
+                .refundMode("CASH")
+                .includeOriginalDiscounts(true)
+                .items(Collections.singletonList(
+                        SalesReturnRequest.SalesReturnItemRequest.builder()
+                                .invoiceItemId(invoiceItemId)
+                                .productId(testProduct.getId())
+                                .returnQty(2)
+                                .unitPrice(BigDecimal.valueOf(100.00))
+                                .gstPercent(BigDecimal.valueOf(18.00))
+                                .build()))
+                .build();
+
+        SalesReturn created1 = invoiceService.createSalesReturn(invoiceId, first);
+
+        // Retry with same idempotencyKey even if client regenerated returnNumber
+        SalesReturnRequest retry = SalesReturnRequest.builder()
+                .returnNumber("CN-SEQ-B-" + System.currentTimeMillis())
+                .idempotencyKey(key)
+                .returnDate(LocalDate.now())
+                .reason("Network timeout test")
+                .refundMode("CASH")
+                .includeOriginalDiscounts(true)
+                .items(Collections.singletonList(
+                        SalesReturnRequest.SalesReturnItemRequest.builder()
+                                .invoiceItemId(invoiceItemId)
+                                .productId(testProduct.getId())
+                                .returnQty(2)
+                                .unitPrice(BigDecimal.valueOf(100.00))
+                                .gstPercent(BigDecimal.valueOf(18.00))
+                                .build()))
+                .build();
+
+        SalesReturn created2 = invoiceService.createSalesReturn(invoiceId, retry);
+
+        assertEquals(created1.getId(), created2.getId(), "Retry must return the original committed SalesReturn");
+        assertEquals(1, salesReturnRepo.findByInvoiceIdOrderByCreatedAtDesc(invoiceId).size(), "Only one credit note must exist");
+        BigDecimal stockAfterReturn = productRepo.findById(testProduct.getId()).orElseThrow().getStockQuantity();
+        assertEquals(0, stockAfterSale.add(BigDecimal.valueOf(2)).compareTo(stockAfterReturn), "Stock must be restored exactly once (+2)");
+    }
+
+    @Test
+    void testIdempotencySameKeySamePayloadConcurrentRequests() throws Exception {
+        Long invoiceId = testInvoice.getId();
+        Long invoiceItemId = testInvoice.getItems().get(0).getId();
+        BigDecimal stockAfterSale = productRepo.findById(testProduct.getId()).orElseThrow().getStockQuantity();
+        String key = "idem-conc-" + UUID.randomUUID();
+
+        int threadCount = 3;
+        ExecutorService executor = Executors.newFixedThreadPool(threadCount);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        CountDownLatch finishLatch = new CountDownLatch(threadCount);
+        List<Long> returnedIds = Collections.synchronizedList(new ArrayList<>());
+        List<Throwable> errors = Collections.synchronizedList(new ArrayList<>());
+
+        for (int i = 0; i < threadCount; i++) {
+            final int idx = i;
+            executor.submit(() -> {
+                try {
+                    TenantContext.setCurrentFirmId(testFirmId);
+                    startLatch.await();
+                    SalesReturnRequest req = SalesReturnRequest.builder()
+                            .returnNumber("CN-IDEM-CONC-" + idx + "-" + System.nanoTime())
+                            .idempotencyKey(key)
+                            .returnDate(LocalDate.now())
+                            .reason("Concurrent idempotent retry")
+                            .refundMode("CASH")
+                            .includeOriginalDiscounts(true)
+                            .items(Collections.singletonList(
+                                    SalesReturnRequest.SalesReturnItemRequest.builder()
+                                            .invoiceItemId(invoiceItemId)
+                                            .productId(testProduct.getId())
+                                            .returnQty(2)
+                                            .unitPrice(BigDecimal.valueOf(100.00))
+                                            .gstPercent(BigDecimal.valueOf(18.00))
+                                            .build()))
+                            .build();
+                    SalesReturn sr = invoiceService.createSalesReturn(invoiceId, req);
+                    returnedIds.add(sr.getId());
+                } catch (Throwable t) {
+                    errors.add(t);
+                } finally {
+                    TenantContext.clear();
+                    finishLatch.countDown();
+                }
+            });
+        }
+
+        startLatch.countDown();
+        assertTrue(finishLatch.await(15, TimeUnit.SECONDS));
+        executor.shutdown();
+
+        assertTrue(errors.isEmpty(), "Concurrent identical idempotent requests must not error: " + errors);
+        assertEquals(threadCount, returnedIds.size());
+        assertEquals(1, new HashSet<>(returnedIds).size(), "All concurrent retries must resolve to the same SalesReturn ID");
+        assertEquals(1, salesReturnRepo.findByInvoiceIdOrderByCreatedAtDesc(invoiceId).size());
+        BigDecimal stockAfterReturn = productRepo.findById(testProduct.getId()).orElseThrow().getStockQuantity();
+        assertEquals(0, stockAfterSale.add(BigDecimal.valueOf(2)).compareTo(stockAfterReturn));
+    }
+
+    @Test
+    void testIdempotencySameKeyDifferentPayloadRejected() {
+        Long invoiceId = testInvoice.getId();
+        Long invoiceItemId = testInvoice.getItems().get(0).getId();
+        String key = "idem-diff-" + UUID.randomUUID();
+
+        SalesReturnRequest first = SalesReturnRequest.builder()
+                .idempotencyKey(key)
+                .returnDate(LocalDate.now())
+                .reason("Initial return")
+                .refundMode("CASH")
+                .includeOriginalDiscounts(true)
+                .items(Collections.singletonList(
+                        SalesReturnRequest.SalesReturnItemRequest.builder()
+                                .invoiceItemId(invoiceItemId)
+                                .productId(testProduct.getId())
+                                .returnQty(1)
+                                .unitPrice(BigDecimal.valueOf(100.00))
+                                .gstPercent(BigDecimal.valueOf(18.00))
+                                .build()))
+                .build();
+        invoiceService.createSalesReturn(invoiceId, first);
+
+        SalesReturnRequest modified = SalesReturnRequest.builder()
+                .idempotencyKey(key)
+                .returnDate(LocalDate.now())
+                .reason("Initial return")
+                .refundMode("CASH")
+                .includeOriginalDiscounts(true)
+                .items(Collections.singletonList(
+                        SalesReturnRequest.SalesReturnItemRequest.builder()
+                                .invoiceItemId(invoiceItemId)
+                                .productId(testProduct.getId())
+                                .returnQty(2) // Different quantity!
+                                .unitPrice(BigDecimal.valueOf(100.00))
+                                .gstPercent(BigDecimal.valueOf(18.00))
+                                .build()))
+                .build();
+
+        assertThrows(IllegalArgumentException.class, () -> invoiceService.createSalesReturn(invoiceId, modified));
+        assertEquals(1, salesReturnRepo.findByInvoiceIdOrderByCreatedAtDesc(invoiceId).size());
+    }
+
+    @Test
+    void testDifferentKeysAllowSeparatePartialReturns() {
+        Long invoiceId = testInvoice.getId();
+        Long invoiceItemId = testInvoice.getItems().get(0).getId();
+        BigDecimal stockAfterSale = productRepo.findById(testProduct.getId()).orElseThrow().getStockQuantity();
+
+        SalesReturn sr1 = invoiceService.createSalesReturn(invoiceId, SalesReturnRequest.builder()
+                .idempotencyKey("idem-p1-" + UUID.randomUUID())
+                .returnDate(LocalDate.now())
+                .refundMode("CASH")
+                .includeOriginalDiscounts(true)
+                .items(Collections.singletonList(SalesReturnRequest.SalesReturnItemRequest.builder()
+                        .invoiceItemId(invoiceItemId).productId(testProduct.getId()).returnQty(2)
+                        .unitPrice(BigDecimal.valueOf(100.00)).gstPercent(BigDecimal.valueOf(18.00)).build()))
+                .build());
+
+        SalesReturn sr2 = invoiceService.createSalesReturn(invoiceId, SalesReturnRequest.builder()
+                .idempotencyKey("idem-p2-" + UUID.randomUUID())
+                .returnDate(LocalDate.now())
+                .refundMode("CASH")
+                .includeOriginalDiscounts(true)
+                .items(Collections.singletonList(SalesReturnRequest.SalesReturnItemRequest.builder()
+                        .invoiceItemId(invoiceItemId).productId(testProduct.getId()).returnQty(1)
+                        .unitPrice(BigDecimal.valueOf(100.00)).gstPercent(BigDecimal.valueOf(18.00)).build()))
+                .build());
+
+        assertNotEquals(sr1.getId(), sr2.getId());
+        assertEquals(2, salesReturnRepo.findByInvoiceIdOrderByCreatedAtDesc(invoiceId).size());
+        BigDecimal stockAfterReturn = productRepo.findById(testProduct.getId()).orElseThrow().getStockQuantity();
+        assertEquals(0, stockAfterSale.add(BigDecimal.valueOf(3)).compareTo(stockAfterReturn));
+    }
 }

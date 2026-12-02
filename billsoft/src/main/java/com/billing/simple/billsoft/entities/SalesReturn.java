@@ -25,7 +25,8 @@ import java.util.List;
     @Index(name = "idx_sales_return_firm_cust", columnList = "firmId, customer_id"),
     @Index(name = "idx_sales_return_invoice_id", columnList = "invoice_id")
 }, uniqueConstraints = {
-    @UniqueConstraint(name = "uk_sales_return_firm_number", columnNames = {"firmId", "returnNumber"})
+    @UniqueConstraint(name = "uk_sales_return_firm_number", columnNames = {"firmId", "returnNumber"}),
+    @UniqueConstraint(name = "uk_sales_return_firm_idempotency_key", columnNames = {"firmId", "idempotency_key"})
 })
 @JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
 public class SalesReturn {
@@ -39,6 +40,12 @@ public class SalesReturn {
 
     @Column(nullable = false, length = 50)
     private String returnNumber; // e.g. "CN-0001" or "RET-0001"
+
+    @Column(name = "idempotency_key", length = 128)
+    private String idempotencyKey;
+
+    @Column(name = "request_fingerprint", length = 128)
+    private String requestFingerprint;
 
     private LocalDate returnDate;
 
@@ -151,6 +158,12 @@ public class SalesReturn {
     public String getReturnNumber() { return returnNumber; }
     public void setReturnNumber(String returnNumber) { this.returnNumber = returnNumber; }
 
+    public String getIdempotencyKey() { return idempotencyKey; }
+    public void setIdempotencyKey(String idempotencyKey) { this.idempotencyKey = idempotencyKey; }
+
+    public String getRequestFingerprint() { return requestFingerprint; }
+    public void setRequestFingerprint(String requestFingerprint) { this.requestFingerprint = requestFingerprint; }
+
     public LocalDate getReturnDate() { return returnDate; }
     public void setReturnDate(LocalDate returnDate) { this.returnDate = returnDate; }
 
@@ -225,6 +238,8 @@ public class SalesReturn {
         private Long id;
         private Long firmId;
         private String returnNumber;
+        private String idempotencyKey;
+        private String requestFingerprint;
         private LocalDate returnDate;
         private Invoice invoice;
         private Customer customer;
@@ -251,6 +266,8 @@ public class SalesReturn {
         public SalesReturnBuilder id(Long id) { this.id = id; return this; }
         public SalesReturnBuilder firmId(Long firmId) { this.firmId = firmId; return this; }
         public SalesReturnBuilder returnNumber(String returnNumber) { this.returnNumber = returnNumber; return this; }
+        public SalesReturnBuilder idempotencyKey(String idempotencyKey) { this.idempotencyKey = idempotencyKey; return this; }
+        public SalesReturnBuilder requestFingerprint(String requestFingerprint) { this.requestFingerprint = requestFingerprint; return this; }
         public SalesReturnBuilder returnDate(LocalDate returnDate) { this.returnDate = returnDate; return this; }
         public SalesReturnBuilder invoice(Invoice invoice) { this.invoice = invoice; return this; }
         public SalesReturnBuilder customer(Customer customer) { this.customer = customer; return this; }
@@ -279,6 +296,8 @@ public class SalesReturn {
             sr.id = this.id;
             sr.firmId = this.firmId;
             sr.returnNumber = this.returnNumber;
+            sr.idempotencyKey = this.idempotencyKey;
+            sr.requestFingerprint = this.requestFingerprint;
             sr.returnDate = this.returnDate;
             sr.invoice = this.invoice;
             sr.customer = this.customer;

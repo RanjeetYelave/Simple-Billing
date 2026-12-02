@@ -18,6 +18,7 @@ public class SalesReturnRequest {
     private Long firmId;
     private Long invoiceId;
     private String returnNumber;
+    private String idempotencyKey;
     private LocalDate returnDate;
     private String reason;
     private String refundMode; // "CASH", "BANK_TRANSFER", "UPI", "CUSTOMER_CREDIT"
@@ -36,6 +37,9 @@ public class SalesReturnRequest {
 
     public String getReturnNumber() { return returnNumber; }
     public void setReturnNumber(String returnNumber) { this.returnNumber = returnNumber; }
+
+    public String getIdempotencyKey() { return idempotencyKey; }
+    public void setIdempotencyKey(String idempotencyKey) { this.idempotencyKey = idempotencyKey; }
 
     public LocalDate getReturnDate() { return returnDate; }
     public void setReturnDate(LocalDate returnDate) { this.returnDate = returnDate; }

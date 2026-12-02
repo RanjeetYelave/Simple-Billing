@@ -233,6 +233,12 @@ public class InvoiceCalculationEngine {
         }
 
         BigDecimal invoiceDiscountAmt = calculateInvoiceLevelDiscount(taxableBeforeInvDisc, request.getInvoiceDiscount());
+        if (invoiceDiscountAmt.compareTo(taxableBeforeInvDisc) > 0) {
+            invoiceDiscountAmt = taxableBeforeInvDisc;
+        }
+        if (invoiceDiscountAmt.compareTo(ZERO) < 0) {
+            invoiceDiscountAmt = ZERO;
+        }
 
         // Distribute invoice-level discount across items (pro-rata)
         if (invoiceDiscountAmt.compareTo(ZERO) > 0 && taxableBeforeInvDisc.compareTo(ZERO) > 0) {

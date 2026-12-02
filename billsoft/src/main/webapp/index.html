@@ -18201,31 +18201,102 @@ if (typeof window !== 'undefined') {
       };
 
       const calcTotals = useMemo(() => {
-        let subtotal = 0, itemDisc = 0, gstTotal = 0;
-        form.items.forEach(item => {
-          const price = parseFloat(item.pricePerUnit) || 0;
-          const qty = parseInt(item.qty, 10) || 0;
-          const amt = price * qty;
-          subtotal += amt;
-          const disc = parseFloat(item.discountValue) || 0;
-          const clampedDisc = Math.min(disc, amt);
-          itemDisc += clampedDisc;
-          const taxable = Math.max(0, amt - clampedDisc);
-          const gstPct = parseFloat(item.gstPercent) || 0;
-          gstTotal += taxable * gstPct / 100;
+        // Authoritative BigDecimal-equivalent HALF_UP scale-2 rounding helper
+        const round2 = (v) => {
+          const n = Number(v) || 0;
+          const sign = n < 0 ? -1 : 1;
+          const abs = Math.abs(n);
+          const scaled = Math.round(Number((abs * 100).toFixed(6)));
+          return (sign * scaled) / 100;
+        };
+
+        const lineItems = form.items.map(item => {
+          const price = round2(parseFloat(item.pricePerUnit) || 0);
+          const qty = Math.max(0, parseInt(item.qty, 10) || 0);
+          const amt = round2(price * qty);
+          const disc = round2(parseFloat(item.discountValue) || 0);
+          const clampedDisc = Math.min(Math.max(0, disc), amt);
+          const taxableAfterItem = Math.max(0, round2(amt - clampedDisc));
+          const gstPct = Math.max(0, round2(parseFloat(item.gstPercent) || 0));
+          return { amt, clampedDisc, taxableAfterItem, gstPct };
         });
-        let taxableTotal = Math.max(0, subtotal - itemDisc);
-        let invDiscAmt = 0;
-        if (form.invoiceDiscount.value) {
+
+        let subtotal = 0;
+        let itemDisc = 0;
+        let taxableBeforeInvDisc = 0;
+        lineItems.forEach(it => {
+          subtotal = round2(subtotal + it.amt);
+          itemDisc = round2(itemDisc + it.clampedDisc);
+          taxableBeforeInvDisc = round2(taxableBeforeInvDisc + it.taxableAfterItem);
+        });
+
+        let requestedInvDisc = 0;
+        if (form.invoiceDiscount && form.invoiceDiscount.value) {
           const val = parseFloat(form.invoiceDiscount.value) || 0;
-          invDiscAmt = form.invoiceDiscount.type === 'PERCENT' ? taxableTotal * val / 100 : val;
+          requestedInvDisc = form.invoiceDiscount.type === 'PERCENT'
+            ? round2(taxableBeforeInvDisc * val / 100)
+            : round2(val);
         }
-        const finalTaxable = Math.max(0, taxableTotal - invDiscAmt);
-        const gstOnFinal = taxableTotal > 0 ? (gstTotal / taxableTotal) * finalTaxable : 0;
-        let grand = finalTaxable + gstOnFinal;
+        const invDiscAmt = Math.min(taxableBeforeInvDisc, Math.max(0, requestedInvDisc));
+        const invoiceDiscountClamped = requestedInvDisc > taxableBeforeInvDisc && taxableBeforeInvDisc >= 0;
+
+        // Pro-rata invoice discount allocation matching InvoiceCalculationEngine (last eligible item absorbs residual)
+        const eligibleItems = lineItems.filter(it => it.taxableAfterItem > 0);
+        if (invDiscAmt > 0 && taxableBeforeInvDisc > 0 && eligibleItems.length > 0) {
+          let remaining = invDiscAmt;
+          for (let idx = 0; idx < eligibleItems.length; idx++) {
+            const it = eligibleItems[idx];
+            if (idx === eligibleItems.length - 1) {
+              it.finalTaxable = Math.max(0, round2(it.taxableAfterItem - remaining));
+              remaining = 0;
+            } else {
+              let share = round2((it.taxableAfterItem * invDiscAmt) / taxableBeforeInvDisc);
+              if (share > remaining) share = remaining;
+              it.finalTaxable = Math.max(0, round2(it.taxableAfterItem - share));
+              remaining = round2(remaining - share);
+            }
+          }
+          lineItems.forEach(it => { if (it.finalTaxable === undefined) it.finalTaxable = 0; });
+        } else {
+          lineItems.forEach(it => { it.finalTaxable = it.taxableAfterItem; });
+        }
+
+        // Per-line GST and CGST/SGST split matching InvoiceCalculationEngine
+        let finalTaxable = 0;
+        let gstTotal = 0;
+        let cgstAmount = 0;
+        let sgstAmount = 0;
+        lineItems.forEach(it => {
+          const gstAmt = round2((it.finalTaxable * it.gstPct) / 100);
+          const half = round2(gstAmt / 2);
+          const cgst = half;
+          const sgst = round2(gstAmt - half);
+          finalTaxable = round2(finalTaxable + it.finalTaxable);
+          gstTotal = round2(gstTotal + gstAmt);
+          cgstAmount = round2(cgstAmount + cgst);
+          sgstAmount = round2(sgstAmount + sgst);
+        });
+
+        let grand = round2(finalTaxable + gstTotal);
         let roundOffVal = 0;
-        if (form.roundOff) { const rounded = Math.round(grand); roundOffVal = rounded - grand; grand = rounded; }
-        return { subtotal, itemDiscount: itemDisc, invoiceDiscount: invDiscAmt, totalDiscount: itemDisc + invDiscAmt, taxableAmount: finalTaxable, gstAmount: gstOnFinal, roundOff: roundOffVal, totalAmount: grand };
+        if (form.roundOff) {
+          const rounded = Math.round(grand);
+          roundOffVal = round2(rounded - grand);
+          grand = rounded;
+        }
+        return {
+          subtotal,
+          itemDiscount: itemDisc,
+          invoiceDiscount: invDiscAmt,
+          invoiceDiscountClamped,
+          totalDiscount: round2(itemDisc + invDiscAmt),
+          taxableAmount: finalTaxable,
+          cgstAmount,
+          sgstAmount,
+          gstAmount: gstTotal,
+          roundOff: roundOffVal,
+          totalAmount: grand
+        };
       }, [form.items, form.invoiceDiscount, form.roundOff]);
 
       const isSavingRef = useRef(false);
@@ -19328,28 +19399,32 @@ if (typeof window !== 'undefined') {
           // Right: Prototype B Totals Box
           React.createElement('div', { className: 'totals-box' },
             React.createElement('div', { className: 'totals-row' },
-              React.createElement('span', null, 'Gross Taxable Amount:'),
+              React.createElement('span', null, 'Subtotal (Before Discount):'),
               React.createElement('strong', { style: { color: 'var(--text)' } }, BillsoftUtils.formatCurrency(calcTotals.subtotal))
-            ),
-            React.createElement('div', { className: 'totals-row' },
-              React.createElement('span', null, 'CGST (9% / 6%):'),
-              React.createElement('span', null, BillsoftUtils.formatCurrency(calcTotals.gstAmount / 2))
-            ),
-            React.createElement('div', { className: 'totals-row' },
-              React.createElement('span', null, 'SGST (9% / 6%):'),
-              React.createElement('span', null, BillsoftUtils.formatCurrency(calcTotals.gstAmount / 2))
             ),
             calcTotals.itemDiscount > 0 && React.createElement('div', { className: 'totals-row', style: { color: 'var(--danger)' } },
               React.createElement('span', null, 'Item Discount:'),
               React.createElement('span', null, `-${BillsoftUtils.formatCurrency(calcTotals.itemDiscount)}`)
             ),
             calcTotals.invoiceDiscount > 0 && React.createElement('div', { className: 'totals-row', style: { color: 'var(--danger)' } },
-              React.createElement('span', null, 'Invoice Discount:'),
+              React.createElement('span', null, calcTotals.invoiceDiscountClamped ? 'Invoice Discount (Clamped):' : 'Invoice Discount:'),
               React.createElement('span', null, `-${BillsoftUtils.formatCurrency(calcTotals.invoiceDiscount)}`)
             ),
+            React.createElement('div', { className: 'totals-row' },
+              React.createElement('span', null, 'Taxable Amount After Discount:'),
+              React.createElement('strong', { style: { color: 'var(--text)' } }, BillsoftUtils.formatCurrency(calcTotals.taxableAmount))
+            ),
+            React.createElement('div', { className: 'totals-row' },
+              React.createElement('span', null, 'CGST:'),
+              React.createElement('span', null, BillsoftUtils.formatCurrency(calcTotals.cgstAmount))
+            ),
+            React.createElement('div', { className: 'totals-row' },
+              React.createElement('span', null, 'SGST:'),
+              React.createElement('span', null, BillsoftUtils.formatCurrency(calcTotals.sgstAmount))
+            ),
             calcTotals.roundOff !== 0 && React.createElement('div', { className: 'totals-row' },
-              React.createElement('span', null, 'Round Off Delta:'),
-              React.createElement('span', null, BillsoftUtils.formatCurrency(calcTotals.roundOff))
+              React.createElement('span', null, 'Round Off:'),
+              React.createElement('span', null, `${calcTotals.roundOff > 0 ? '+' : ''}${BillsoftUtils.formatCurrency(calcTotals.roundOff)}`)
             ),
             React.createElement('div', { className: 'totals-row grand-total' },
               React.createElement('span', null, 'Total Payable:'),
@@ -19844,16 +19919,28 @@ if (typeof window !== 'undefined') {
         };
       }, [items, includeOriginalDiscounts, excludeTax, penaltyType, penaltyMode, penaltyValue, penaltyCustomReason]);
 
+      const submitIdempotencyKeyRef = useRef(null);
+      useEffect(() => {
+        submitIdempotencyKeyRef.current = null;
+      }, [invoiceId, items, includeOriginalDiscounts, excludeTax, penaltyType, penaltyMode, penaltyValue, penaltyCustomReason, refundMode, reason, notes, returnDate]);
+
       const handleSubmit = async (andPrint = false) => {
+        if (submitting) return;
         const activeItems = items.filter(it => (parseInt(it.returnQty, 10) || 0) > 0);
         if (activeItems.length === 0) {
           showToast('Please select at least 1 item and quantity to return', 'error');
           return;
         }
+        if (!submitIdempotencyKeyRef.current) {
+          submitIdempotencyKeyRef.current = (typeof crypto !== 'undefined' && crypto.randomUUID)
+            ? crypto.randomUUID()
+            : ('sr-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10));
+        }
         setSubmitting(true);
         try {
           const payload = {
             returnNumber,
+            idempotencyKey: submitIdempotencyKeyRef.current,
             returnDate,
             reason,
             refundMode,
@@ -19871,6 +19958,7 @@ if (typeof window !== 'undefined') {
             }))
           };
           const created = await API.returns.create(invoiceId, payload);
+          submitIdempotencyKeyRef.current = null;
           showToast('Sales Return filed! Items restored to inventory.', 'success');
           if (andPrint && created && created.id) {
             setJustCreatedReturn(true);

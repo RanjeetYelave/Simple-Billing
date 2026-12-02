@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import com.billing.simple.billsoft.dtos.InvoicePrintOptions;
@@ -17,8 +18,10 @@ import com.billing.simple.billsoft.entities.Customer;
 import com.billing.simple.billsoft.entities.FirmDetails;
 import com.billing.simple.billsoft.entities.Invoice;
 import com.billing.simple.billsoft.entities.InvoiceItem;
+import com.billing.simple.billsoft.entities.InvoicePayment;
 import com.billing.simple.billsoft.enums.InvoiceTheme;
 import com.billing.simple.billsoft.enums.PrintFormat;
+import com.billing.simple.billsoft.repo.InvoicePaymentRepository;
 import com.billing.simple.billsoft.service.pdf.theme.MinimalThemeRenderer;
 import com.billing.simple.billsoft.service.pdf.theme.ModernThemeRenderer;
 import com.billing.simple.billsoft.service.pdf.theme.ProfessionalThemeRenderer;
@@ -47,6 +50,7 @@ import com.lowagie.text.pdf.PdfWriter;
 public class InvoicePdfService {
 
     private final FirmDetailsService firmService;
+    private final InvoicePaymentRepository invoicePaymentRepo;
     private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd-MM-yyyy");
 
     private static final int SCALE = 2;
@@ -60,7 +64,13 @@ public class InvoicePdfService {
     private static final Color UPI_GREEN = new Color(16, 185, 129);   // #10b981
 
     public InvoicePdfService(FirmDetailsService firmService) {
+        this(firmService, null);
+    }
+
+    @Autowired
+    public InvoicePdfService(FirmDetailsService firmService, @Autowired(required = false) InvoicePaymentRepository invoicePaymentRepo) {
         this.firmService = firmService;
+        this.invoicePaymentRepo = invoicePaymentRepo;
     }
 
     public byte[] generatePdf(Invoice invoice, String size) throws Exception {
@@ -568,7 +578,24 @@ public class InvoicePdfService {
         if (subtotal.compareTo(BigDecimal.ZERO) == 0) subtotal = grandTotal;
         BigDecimal totalTax = nz(invoice != null ? invoice.getTotalTax() : null);
         BigDecimal discount = nz(invoice != null ? invoice.getTotalDiscount() : null);
-        BigDecimal received = (invoice != null && Boolean.TRUE.equals(invoice.getPaid())) ? grandTotal : BigDecimal.ZERO.setScale(SCALE);
+        BigDecimal roundOff = nz(invoice != null ? invoice.getRoundOff() : null);
+
+        BigDecimal received = BigDecimal.ZERO.setScale(SCALE, RoundingMode.HALF_UP);
+        if (invoicePaymentRepo != null && invoice != null && invoice.getId() != null) {
+            List<InvoicePayment> payments = invoice.getFirmId() != null
+                    ? invoicePaymentRepo.findByInvoiceIdAndFirmIdOrderByPaymentDateAscIdAsc(invoice.getId(), invoice.getFirmId())
+                    : invoicePaymentRepo.findByInvoiceIdOrderByPaymentDateAscIdAsc(invoice.getId());
+            if (payments != null && !payments.isEmpty()) {
+                for (InvoicePayment p : payments) {
+                    if (p != null && p.getAmount() != null) {
+                        received = received.add(p.getAmount().setScale(SCALE, RoundingMode.HALF_UP));
+                    }
+                }
+            }
+        }
+        if (received.compareTo(BigDecimal.ZERO) == 0 && invoice != null && Boolean.TRUE.equals(invoice.getPaid())) {
+            received = grandTotal;
+        }
         BigDecimal balance = grandTotal.subtract(received);
         if (balance.compareTo(BigDecimal.ZERO) < 0) balance = BigDecimal.ZERO.setScale(SCALE);
 
@@ -578,6 +605,10 @@ public class InvoicePdfService {
         }
         if (totalTax.compareTo(BigDecimal.ZERO) > 0) {
             addBreakdownRow(amountsBreakdown, "Tax / GST", "₹ " + formatAmount(totalTax), normalText, normalText);
+        }
+        if (roundOff.compareTo(BigDecimal.ZERO) != 0) {
+            String roPrefix = roundOff.compareTo(BigDecimal.ZERO) > 0 ? "+ ₹ " : "- ₹ ";
+            addBreakdownRow(amountsBreakdown, "Round Off", roPrefix + formatAmount(roundOff.abs()), normalText, normalText);
         }
         addBreakdownRow(amountsBreakdown, "Total", "₹ " + formatAmount(grandTotal), totalBoldFont, totalBoldFont);
         if (!isEstimate) {

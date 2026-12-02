@@ -2597,6 +2597,42 @@ public class InvoiceService {
         Long firmId = invoice.getFirmId() != null
                 ? invoice.getFirmId()
                 : (request.getFirmId() != null ? request.getFirmId() : currentFirmId);
+
+        String idempotencyKey = (request.getIdempotencyKey() != null && !request.getIdempotencyKey().trim().isEmpty())
+                ? request.getIdempotencyKey().trim()
+                : null;
+        if (idempotencyKey != null && idempotencyKey.length() > 128) {
+            throw new IllegalArgumentException("Idempotency key exceeds maximum length of 128 characters");
+        }
+        String requestFingerprint = computeSalesReturnFingerprint(invoiceId, request);
+
+        // FIN-06: Transactional idempotency-key guard (prevents duplicate credit note, stock restoration, and balance updates even if returnNumber differs)
+        if (idempotencyKey != null && firmId != null) {
+            Optional<SalesReturn> byKey = salesReturnRepo.findFirstByFirmIdAndIdempotencyKey(firmId, idempotencyKey);
+            if (byKey.isPresent()) {
+                SalesReturn existing = byKey.get();
+                if (existing.getRequestFingerprint() != null && !existing.getRequestFingerprint().equals(requestFingerprint)) {
+                    throw new IllegalArgumentException("Idempotency key has already been used with different sales return data");
+                }
+                if (existing.getInvoice() != null && !invoiceId.equals(existing.getInvoice().getId())) {
+                    throw new IllegalArgumentException("Idempotency key has already been used for another invoice");
+                }
+                return existing;
+            }
+        }
+
+        // FIN-06: Backward-compatible duplicate-submission guard when explicit returnNumber matches an existing return for this invoice
+        if (request.getReturnNumber() != null && !request.getReturnNumber().trim().isEmpty() && firmId != null) {
+            String requestedNo = request.getReturnNumber().trim();
+            Optional<SalesReturn> existingReturn = salesReturnRepo.findFirstByFirmIdAndReturnNumber(firmId, requestedNo);
+            if (existingReturn.isPresent()) {
+                SalesReturn existing = existingReturn.get();
+                if (existing.getInvoice() != null && invoiceId.equals(existing.getInvoice().getId())) {
+                    return existing;
+                }
+            }
+        }
+
         String returnNumber = (request.getReturnNumber() != null && !request.getReturnNumber().trim().isEmpty())
                 ? request.getReturnNumber().trim()
                 : generateReturnNumber(firmId);
@@ -2622,6 +2658,8 @@ public class InvoiceService {
                 .customer(invoice.getCustomer())
                 .customerNameSnapshot(custSnapshot)
                 .returnNumber(returnNumber)
+                .idempotencyKey(idempotencyKey)
+                .requestFingerprint(requestFingerprint)
                 .returnDate(request.getReturnDate() != null ? request.getReturnDate() : LocalDate.now())
                 .reason(request.getReason() != null ? request.getReason().trim() : "Customer Return")
                 .refundMode(request.getRefundMode() != null ? request.getRefundMode().trim() : "CASH")
@@ -2987,6 +3025,27 @@ public class InvoiceService {
             throw new IllegalArgumentException("At least one item must have return quantity > 0");
         }
 
+        // FIN-02: Reconcile original invoice round-off exactly once on the final (or single full) return
+        boolean allItemsFullyReturned = invoice.getItems() != null && !invoice.getItems().isEmpty();
+        if (allItemsFullyReturned) {
+            for (InvoiceItem origIt : invoice.getItems()) {
+                int soldQty = origIt.getQty() != null ? origIt.getQty() : 0;
+                if (soldQty <= 0) continue;
+                int totalReturnedForLine = origIt.getId() != null
+                        ? (previouslyReturnedByItemId.getOrDefault(origIt.getId(), 0)
+                                + batchReturnedByItemId.getOrDefault(origIt.getId(), 0))
+                        : 0;
+                if (totalReturnedForLine < soldQty) {
+                    allItemsFullyReturned = false;
+                    break;
+                }
+            }
+        }
+        if (allItemsFullyReturned && invoice.getRoundOff() != null
+                && invoice.getRoundOff().compareTo(BigDecimal.ZERO) != 0) {
+            grandTotal = grandTotal.add(invoice.getRoundOff());
+        }
+
         BigDecimal netRefund = grandTotal.subtract(penaltyAmount);
         if (netRefund.compareTo(BigDecimal.ZERO) < 0) {
             netRefund = BigDecimal.ZERO;
@@ -3119,5 +3178,56 @@ public class InvoiceService {
             return salesReturnRepo.findByIdAndFirmId(id, currentFirmId).orElse(null);
         }
         return salesReturnRepo.findById(id).orElse(null);
+    }
+
+    private String computeSalesReturnFingerprint(Long invoiceId, SalesReturnRequest request) {
+        try {
+            StringBuilder sb = new StringBuilder();
+            sb.append("inv=").append(invoiceId)
+              .append("|date=").append(request.getReturnDate() != null ? request.getReturnDate().toString() : "null")
+              .append("|mode=").append(request.getRefundMode() != null ? request.getRefundMode().trim().toUpperCase(java.util.Locale.ROOT) : "CASH")
+              .append("|exTax=").append(Boolean.TRUE.equals(request.getExcludeTax()))
+              .append("|incDisc=").append(Boolean.TRUE.equals(request.getIncludeOriginalDiscounts()))
+              .append("|pen=").append(request.getPenaltyAmount() != null ? request.getPenaltyAmount().setScale(2, RoundingMode.HALF_UP).toPlainString() : "0.00")
+              .append("|reason=").append(request.getReason() != null ? request.getReason().trim() : "")
+              .append("|notes=").append(request.getNotes() != null ? request.getNotes().trim() : "");
+
+            List<SalesReturnRequest.SalesReturnItemRequest> sortedItems = new ArrayList<>();
+            if (request.getItems() != null) {
+                for (SalesReturnRequest.SalesReturnItemRequest it : request.getItems()) {
+                    if (it != null && it.getReturnQty() != null && it.getReturnQty() > 0) {
+                        sortedItems.add(it);
+                    }
+                }
+            }
+            sortedItems.sort(java.util.Comparator
+                    .comparing((SalesReturnRequest.SalesReturnItemRequest it) -> it.getInvoiceItemId() != null ? it.getInvoiceItemId() : -1L)
+                    .thenComparing(it -> it.getProductId() != null ? it.getProductId() : -1L)
+                    .thenComparing(it -> it.getReturnQty() != null ? it.getReturnQty() : 0));
+
+            for (SalesReturnRequest.SalesReturnItemRequest it : sortedItems) {
+                sb.append("|item:")
+                  .append(it.getInvoiceItemId() != null ? it.getInvoiceItemId() : "")
+                  .append(",")
+                  .append(it.getProductId() != null ? it.getProductId() : "")
+                  .append(",")
+                  .append(it.getReturnQty() != null ? it.getReturnQty() : 0)
+                  .append(",")
+                  .append(it.getUnitPrice() != null ? it.getUnitPrice().setScale(2, RoundingMode.HALF_UP).toPlainString() : "")
+                  .append(",")
+                  .append(it.getGstPercent() != null ? it.getGstPercent().setScale(2, RoundingMode.HALF_UP).toPlainString() : "");
+            }
+
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                hex.append(String.format("%02x", b));
+            }
+            return hex.toString();
+        } catch (Exception e) {
+            return String.valueOf(Objects.hash(invoiceId, request.getReturnDate(), request.getRefundMode(),
+                    request.getExcludeTax(), request.getIncludeOriginalDiscounts(), request.getPenaltyAmount()));
+        }
     }
 }

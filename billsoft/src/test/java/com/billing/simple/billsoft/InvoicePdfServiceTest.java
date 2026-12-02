@@ -469,4 +469,29 @@ public class InvoicePdfServiceTest {
             assertValidPdf(pdf);
         }
     }
+
+    @Test
+    void classicPdfIncludesRoundOffAndPartialPayments() throws Exception {
+        com.billing.simple.billsoft.repo.InvoicePaymentRepository payRepo = mock(com.billing.simple.billsoft.repo.InvoicePaymentRepository.class);
+        com.billing.simple.billsoft.entities.InvoicePayment p1 = new com.billing.simple.billsoft.entities.InvoicePayment();
+        p1.setAmount(new BigDecimal("1500.00"));
+        when(payRepo.findByInvoiceIdAndFirmIdOrderByPaymentDateAscIdAsc(50L, 1L)).thenReturn(java.util.List.of(p1));
+
+        InvoicePdfService svcWithPayments = new InvoicePdfService(firmService, payRepo);
+        Invoice inv = sampleInvoice();
+        inv.setId(50L);
+        inv.setPaid(false);
+        inv.setSubtotalWithoutTax(new BigDecimal("3971.00"));
+        inv.setTotalDiscount(new BigDecimal("0.05"));
+        inv.setTotalTax(new BigDecimal("714.77"));
+        inv.setRoundOff(new BigDecimal("0.28"));
+        inv.setTotalAmount(new BigDecimal("4686.00"));
+
+        byte[] pdf = svcWithPayments.generatePdf(inv, "A4");
+        String text = extractPdfText(pdf);
+        assertThat(text).contains("Round Off");
+        assertThat(text).contains("0.28");
+        assertThat(text).contains("1500.00");
+        assertThat(text).contains("3186.00");
+    }
 }

@@ -652,4 +652,47 @@ class DiscountAwareSalesReturnTest {
         assertTrue(sr.getProductDiscountAmount().compareTo(BigDecimal.ZERO) >= 0);
         assertTrue(sr.getInvoiceDiscountAmount().compareTo(BigDecimal.ZERO) >= 0);
     }
+
+    @Test
+    void testRoundOffReconciledOnFullAndFinalSequentialReturns_AndIdempotentRetry() {
+        Long invoiceId = 130L;
+        InvoiceItem item1 = createMockItem(1L, "Item 1", 2, new BigDecimal("500.00"),
+                BigDecimal.ZERO, new BigDecimal("1000.00"), new BigDecimal("18"), new BigDecimal("180.00"));
+        Invoice inv = createMockInvoice(invoiceId, Collections.singletonList(item1), false);
+        inv.setRoundOff(new BigDecimal("0.28"));
+        inv.setTotalAmount(new BigDecimal("1180.28"));
+
+        // Partial return 1 (1 of 2 units) -> round-off NOT reversed yet
+        when(salesReturnItemRepo.sumReturnedQtyByInvoiceItemIdForInvoice(invoiceId)).thenReturn(Collections.emptyList());
+        SalesReturnRequest part1 = SalesReturnRequest.builder()
+                .returnNumber("CN-PART-1")
+                .includeOriginalDiscounts(true)
+                .items(Collections.singletonList(
+                        SalesReturnRequest.SalesReturnItemRequest.builder().invoiceItemId(1L).returnQty(1).build()))
+                .build();
+        SalesReturn sr1 = invoiceService.createSalesReturn(invoiceId, part1);
+        assertEquals(0, new BigDecimal("590.00").compareTo(sr1.getTotalRefundAmount()));
+
+        // Partial return 2 (remaining 1 of 2 units) -> absorbs +0.28 round-off
+        when(salesReturnItemRepo.sumReturnedQtyByInvoiceItemIdForInvoice(invoiceId))
+                .thenReturn(Collections.singletonList(new Object[] { 1L, 1 }));
+        when(salesReturnItemRepo.sumAllocatedAmountsByInvoiceItemIdForInvoice(invoiceId))
+                .thenReturn(Collections.singletonList(new Object[] {
+                        1L, new BigDecimal("500.00"), BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("90.00")
+                }));
+        SalesReturnRequest part2 = SalesReturnRequest.builder()
+                .returnNumber("CN-PART-2")
+                .includeOriginalDiscounts(true)
+                .items(Collections.singletonList(
+                        SalesReturnRequest.SalesReturnItemRequest.builder().invoiceItemId(1L).returnQty(1).build()))
+                .build();
+        SalesReturn sr2 = invoiceService.createSalesReturn(invoiceId, part2);
+        assertEquals(0, new BigDecimal("590.28").compareTo(sr2.getTotalRefundAmount()));
+        assertEquals(0, inv.getTotalAmount().compareTo(sr1.getTotalRefundAmount().add(sr2.getTotalRefundAmount())));
+
+        // Duplicate retry with same returnNumber -> returns existing SalesReturn idempotently
+        when(salesReturnRepo.findFirstByFirmIdAndReturnNumber(1L, "CN-PART-2")).thenReturn(Optional.of(sr2));
+        SalesReturn retry = invoiceService.createSalesReturn(invoiceId, part2);
+        assertSame(sr2, retry);
+    }
 }

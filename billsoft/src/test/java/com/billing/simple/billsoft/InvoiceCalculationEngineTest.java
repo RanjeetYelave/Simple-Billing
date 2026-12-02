@@ -277,4 +277,91 @@ class InvoiceCalculationEngineTest {
         assertThat(result.getPaymentMethod()).isEqualTo("CASH");
         assertThat(result.getTags()).isEqualTo("t1,t2");
     }
+
+    @Test
+    void screenshotFixtures_005And686Discounts_shouldMatchExactTotals() {
+        Customer cust = new Customer();
+        cust.setId(1L);
+
+        java.util.List<Product> products = new java.util.ArrayList<>();
+        java.util.List<InvoiceRequestItem> items = new java.util.ArrayList<>();
+        BigDecimal[] prices = { new BigDecimal("2394.00"), new BigDecimal("969.00"), new BigDecimal("608.00") };
+        for (int i = 0; i < 3; i++) {
+            Product p = new Product();
+            p.setId((long) (i + 1));
+            p.setPrice(prices[i]);
+            p.setGstPercentage(new BigDecimal("18.00"));
+            products.add(p);
+
+            InvoiceRequestItem ri = new InvoiceRequestItem();
+            ri.setProductId(p.getId());
+            ri.setQty(1);
+            ri.setPricePerUnit(prices[i]);
+            ri.setGstPercent(new BigDecimal("18.00"));
+            items.add(ri);
+        }
+
+        // Case 1: ₹0.05 invoice discount
+        InvoiceRequest req005 = new InvoiceRequest();
+        req005.setItems(items);
+        req005.setRoundOff(true);
+        InvoiceRequest.Discount d005 = new InvoiceRequest.Discount();
+        d005.setType("AMOUNT");
+        d005.setValue(new BigDecimal("0.05"));
+        req005.setInvoiceDiscount(d005);
+
+        Invoice res005 = engine.calculate(new Invoice(), cust, products, req005, false);
+        assertThat(res005.getSubtotalWithoutTax()).isEqualByComparingTo("3971.00");
+        assertThat(res005.getTotalDiscount()).isEqualByComparingTo("0.05");
+        assertThat(res005.getCgstAmount()).isEqualByComparingTo("357.39");
+        assertThat(res005.getSgstAmount()).isEqualByComparingTo("357.38");
+        assertThat(res005.getTotalTax()).isEqualByComparingTo("714.77");
+        assertThat(res005.getRoundOff()).isEqualByComparingTo("0.28");
+        assertThat(res005.getTotalAmount()).isEqualByComparingTo("4686.00");
+
+        // Case 2: ₹686.00 invoice discount
+        InvoiceRequest req686 = new InvoiceRequest();
+        req686.setItems(items);
+        req686.setRoundOff(true);
+        InvoiceRequest.Discount d686 = new InvoiceRequest.Discount();
+        d686.setType("AMOUNT");
+        d686.setValue(new BigDecimal("686.00"));
+        req686.setInvoiceDiscount(d686);
+
+        Invoice res686 = engine.calculate(new Invoice(), cust, products, req686, false);
+        assertThat(res686.getTotalDiscount()).isEqualByComparingTo("686.00");
+        assertThat(res686.getCgstAmount()).isEqualByComparingTo("295.66");
+        assertThat(res686.getSgstAmount()).isEqualByComparingTo("295.64");
+        assertThat(res686.getTotalTax()).isEqualByComparingTo("591.30");
+        assertThat(res686.getRoundOff()).isEqualByComparingTo("-0.30");
+        assertThat(res686.getTotalAmount()).isEqualByComparingTo("3876.00");
+    }
+
+    @Test
+    void excessiveInvoiceDiscount_shouldClampToEligibleSubtotal() {
+        Customer cust = new Customer();
+        cust.setId(1L);
+        Product p = new Product();
+        p.setId(1L);
+        p.setPrice(new BigDecimal("1000.00"));
+        p.setGstPercentage(new BigDecimal("18.00"));
+
+        InvoiceRequestItem ri = new InvoiceRequestItem();
+        ri.setProductId(1L);
+        ri.setQty(1);
+        ri.setPricePerUnit(new BigDecimal("1000.00"));
+        ri.setGstPercent(new BigDecimal("18.00"));
+
+        InvoiceRequest req = new InvoiceRequest();
+        req.setItems(List.of(ri));
+        InvoiceRequest.Discount d = new InvoiceRequest.Discount();
+        d.setType("AMOUNT");
+        d.setValue(new BigDecimal("1500.00"));
+        req.setInvoiceDiscount(d);
+
+        Invoice res = engine.calculate(new Invoice(), cust, List.of(p), req, false);
+        assertThat(res.getTotalDiscount()).isEqualByComparingTo("1000.00");
+        assertThat(res.getTotalTax()).isEqualByComparingTo("0.00");
+        assertThat(res.getTotalAmount()).isEqualByComparingTo("0.00");
+    }
 }

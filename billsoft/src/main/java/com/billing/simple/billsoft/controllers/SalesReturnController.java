@@ -33,9 +33,19 @@ public class SalesReturnController {
     @PostMapping("/invoices/{id}/returns")
     public ResponseEntity<?> createSalesReturn(
             @PathVariable Long id,
+            @RequestHeader(value = "X-Idempotency-Key", required = false) String xIdempotencyKey,
+            @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKeyHeader,
             @RequestBody SalesReturnRequest request
     ) {
         try {
+            if (request != null && (request.getIdempotencyKey() == null || request.getIdempotencyKey().trim().isEmpty())) {
+                String hdrKey = (xIdempotencyKey != null && !xIdempotencyKey.trim().isEmpty())
+                        ? xIdempotencyKey.trim()
+                        : (idempotencyKeyHeader != null ? idempotencyKeyHeader.trim() : null);
+                if (hdrKey != null && !hdrKey.isEmpty()) {
+                    request.setIdempotencyKey(hdrKey);
+                }
+            }
             SalesReturn created = invoiceService.createSalesReturn(id, request);
             return ResponseEntity.ok(created);
         } catch (com.billing.simple.billsoft.security.TenantSecurityException e) {

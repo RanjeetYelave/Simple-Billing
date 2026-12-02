@@ -31,6 +31,8 @@ public interface SalesReturnRepository extends JpaRepository<SalesReturn, Long> 
 
     Optional<SalesReturn> findFirstByFirmIdAndReturnNumber(Long firmId, String returnNumber);
 
+    Optional<SalesReturn> findFirstByFirmIdAndIdempotencyKey(Long firmId, String idempotencyKey);
+
     boolean existsByReturnNumberAndFirmId(String returnNumber, Long firmId);
 
     boolean existsByFirmIdAndReturnNumber(Long firmId, String returnNumber);

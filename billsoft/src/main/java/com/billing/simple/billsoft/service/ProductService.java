@@ -50,6 +50,12 @@ public class ProductService {
 	@org.springframework.beans.factory.annotation.Autowired(required = false)
 	private UowTrackingService uowTrackingService;
 
+	@org.springframework.beans.factory.annotation.Autowired(required = false)
+	private com.billing.simple.billsoft.repositories.PurchaseOrderItemRepository purchaseOrderItemRepo;
+
+	@org.springframework.beans.factory.annotation.Autowired(required = false)
+	private com.billing.simple.billsoft.repositories.PurchaseOrderReceiptItemRepository purchaseOrderReceiptItemRepo;
+
 	@jakarta.persistence.PersistenceContext
 	private jakarta.persistence.EntityManager entityManager;
 
@@ -961,8 +967,194 @@ public class ProductService {
 
 		return ProductBulkUpdateResponseDto.builder()
 				.updatedCount(saved.size())
+				.deletedCount(0)
+				.archivedCount(0)
+				.deletedIds(Collections.emptyList())
+				.archivedIds(Collections.emptyList())
 				.products(saved)
 				.message("Successfully updated " + saved.size() + " products")
+				.build();
+	}
+
+	/**
+	 * Authoritative check for dependent business records that prohibit physical deletion.
+	 */
+	public List<String> getBlockingDependencies(Long productId) {
+		if (productId == null) return Collections.emptyList();
+		List<String> reasons = new ArrayList<>();
+		if (invoiceItemRepo != null && invoiceItemRepo.existsByProduct_Id(productId)) {
+			reasons.add("invoices");
+		}
+		if (salesReturnItemRepo != null && salesReturnItemRepo.existsByProduct_Id(productId)) {
+			reasons.add("sales returns");
+		}
+		if (purchaseOrderItemRepo != null && purchaseOrderItemRepo.existsByProductId(productId)) {
+			reasons.add("purchase orders");
+		}
+		if (purchaseOrderReceiptItemRepo != null && purchaseOrderReceiptItemRepo.existsByProductId(productId)) {
+			reasons.add("purchase receipts");
+		}
+		if (stockMovementRepo != null && stockMovementRepo.existsByProductId(productId)) {
+			reasons.add("stock movements");
+		}
+		return reasons;
+	}
+
+	public Map<String, Object> previewBulkDeletion(List<Long> productIds, Long clientFirmId) {
+		Long authoritativeFirmId = com.billing.simple.billsoft.security.TenantContext.getCurrentFirmId();
+		if (authoritativeFirmId != null && clientFirmId != null && !authoritativeFirmId.equals(clientFirmId)) {
+			throw new com.billing.simple.billsoft.security.TenantSecurityException(
+					"Cross-firm bulk deletion preview prohibited");
+		}
+		Long targetFirmId = authoritativeFirmId != null ? authoritativeFirmId : clientFirmId;
+		if (targetFirmId == null) {
+			throw new com.billing.simple.billsoft.security.TenantSecurityException(
+					"Active firm context is required for bulk deletion preview");
+		}
+
+		Set<Long> uniqueIds = new LinkedHashSet<>();
+		if (productIds != null) {
+			for (Long id : productIds) {
+				if (id != null) uniqueIds.add(id);
+			}
+		}
+
+		List<Map<String, Object>> deletable = new ArrayList<>();
+		List<Map<String, Object>> blocked = new ArrayList<>();
+		List<Long> notFoundIds = new ArrayList<>();
+
+		for (Long id : uniqueIds) {
+			Optional<Product> opt = repo.findByIdAndFirmId(id, targetFirmId);
+			if (opt.isEmpty()) {
+				notFoundIds.add(id);
+				continue;
+			}
+			Product p = opt.get();
+			List<String> reasons = getBlockingDependencies(p.getId());
+			Map<String, Object> item = new LinkedHashMap<>();
+			item.put("productId", p.getId());
+			item.put("name", p.getName());
+			item.put("sku", p.getSku());
+			item.put("category", p.getCategory());
+			item.put("stockQuantity", p.getStockQuantity());
+			item.put("isArchived", Boolean.TRUE.equals(p.getIsArchived()));
+
+			if (reasons.isEmpty()) {
+				deletable.add(item);
+			} else {
+				item.put("reasons", reasons);
+				item.put("reasonSummary", "Cannot permanently delete because dependent " + String.join(", ", reasons) + " exist.");
+				blocked.add(item);
+			}
+		}
+
+		Map<String, Object> result = new LinkedHashMap<>();
+		result.put("deletable", deletable);
+		result.put("blocked", blocked);
+		result.put("notFoundIds", notFoundIds);
+		return result;
+	}
+
+	@Transactional(rollbackFor = Exception.class)
+	public ProductBulkUpdateResponseDto applyBulkOperations(
+			List<ProductBulkUpdateItemDto> updates,
+			List<Long> deleteIds,
+			List<Long> archiveFallbackIds,
+			Long clientFirmId) {
+		Long authoritativeFirmId = com.billing.simple.billsoft.security.TenantContext.getCurrentFirmId();
+		if (authoritativeFirmId != null && clientFirmId != null && !authoritativeFirmId.equals(clientFirmId)) {
+			throw new com.billing.simple.billsoft.security.TenantSecurityException(
+					"Cross-firm bulk product operation prohibited");
+		}
+		Long targetFirmId = authoritativeFirmId != null ? authoritativeFirmId : clientFirmId;
+		if (targetFirmId == null) {
+			throw new com.billing.simple.billsoft.security.TenantSecurityException(
+					"Active firm context is required for bulk product operation");
+		}
+
+		Set<Long> uniqueArchiveIds = new LinkedHashSet<>();
+		if (archiveFallbackIds != null) {
+			for (Long id : archiveFallbackIds) {
+				if (id != null) uniqueArchiveIds.add(id);
+			}
+		}
+
+		Set<Long> uniqueDeleteIds = new LinkedHashSet<>();
+		if (deleteIds != null) {
+			for (Long id : deleteIds) {
+				if (id != null && !uniqueArchiveIds.contains(id)) {
+					uniqueDeleteIds.add(id);
+				}
+			}
+		}
+
+		List<ProductBulkUpdateItemDto> filteredUpdates = new ArrayList<>();
+		if (updates != null) {
+			for (ProductBulkUpdateItemDto row : updates) {
+				if (row != null && row.getProductId() != null
+						&& !uniqueDeleteIds.contains(row.getProductId())
+						&& !uniqueArchiveIds.contains(row.getProductId())) {
+					filteredUpdates.add(row);
+				}
+			}
+		}
+
+		if (filteredUpdates.isEmpty() && uniqueDeleteIds.isEmpty() && uniqueArchiveIds.isEmpty()) {
+			throw new IllegalArgumentException("Bulk operation batch cannot be empty");
+		}
+
+		List<Product> updatedProducts = Collections.emptyList();
+		if (!filteredUpdates.isEmpty()) {
+			ProductBulkUpdateResponseDto updRes = updateBulk(filteredUpdates, targetFirmId);
+			updatedProducts = updRes.getProducts() != null ? updRes.getProducts() : Collections.emptyList();
+		}
+
+		List<Long> deletedIds = new ArrayList<>();
+		for (Long id : uniqueDeleteIds) {
+			Optional<Product> opt = repo.findByIdAndFirmIdForUpdate(id, targetFirmId);
+			if (opt.isEmpty()) {
+				// Idempotent handling if already deleted in a repeated submission
+				continue;
+			}
+			Product p = opt.get();
+			List<String> blocking = getBlockingDependencies(p.getId());
+			if (!blocking.isEmpty()) {
+				throw new IllegalStateException("Cannot permanently delete '" + p.getName()
+						+ "' because dependent business records exist (" + String.join(", ", blocking)
+						+ "). Choose Archive instead.");
+			}
+			repo.delete(p);
+			deletedIds.add(p.getId());
+		}
+
+		List<Long> archivedIds = new ArrayList<>();
+		for (Long id : uniqueArchiveIds) {
+			Optional<Product> opt = repo.findByIdAndFirmIdForUpdate(id, targetFirmId);
+			if (opt.isEmpty() || Boolean.TRUE.equals(opt.get().getIsArchived())) {
+				continue;
+			}
+			Product p = opt.get();
+			p.setIsArchived(true);
+			p.setArchivedAt(LocalDateTime.now());
+			p.setArchiveReason("Archived via bulk edit (dependent transaction history)");
+			repo.save(p);
+			archivedIds.add(p.getId());
+		}
+
+		List<String> parts = new ArrayList<>();
+		if (!updatedProducts.isEmpty()) parts.add("updated " + updatedProducts.size());
+		if (!deletedIds.isEmpty()) parts.add("deleted " + deletedIds.size());
+		if (!archivedIds.isEmpty()) parts.add("archived " + archivedIds.size());
+		String summary = parts.isEmpty() ? "No changes applied" : "Successfully " + String.join(", ", parts) + " product(s)";
+
+		return ProductBulkUpdateResponseDto.builder()
+				.updatedCount(updatedProducts.size())
+				.deletedCount(deletedIds.size())
+				.archivedCount(archivedIds.size())
+				.deletedIds(deletedIds)
+				.archivedIds(archivedIds)
+				.products(updatedProducts)
+				.message(summary)
 				.build();
 	}
 

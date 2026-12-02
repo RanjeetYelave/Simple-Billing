@@ -147,6 +147,8 @@
     var rows = props.rows || [];
     var onChangeRow = props.onChangeRow;
     var onDeleteRow = props.onDeleteRow;
+    var onToggleRowDeletion = props.onToggleRowDeletion;
+    var isRowMarkedForDeletion = props.isRowMarkedForDeletion;
     var onAddRow = props.onAddRow;
     var canAddRows = Boolean(props.canAddRows);
     var canDeleteRows = Boolean(props.canDeleteRows);
@@ -475,6 +477,9 @@
             style: { position: 'sticky', top: 0, zIndex: 10, background: 'var(--bg-card-header, #1e293b)' }
           },
             React.createElement('tr', null,
+              onToggleRowDeletion && React.createElement('th', {
+                style: { width: 92, minWidth: 92, textAlign: 'center', padding: '4px 6px', border: '1px solid var(--border)', background: 'inherit', color: 'var(--text-secondary)', fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase' }
+              }, 'Action'),
               canDeleteRows && React.createElement('th', {
                 style: { width: 36, textAlign: 'center', padding: '4px 2px', border: '1px solid var(--border)', background: 'inherit' }
               }, '#'),
@@ -499,6 +504,9 @@
                   col.label + (col.required ? ' *' : '')
                 );
               }),
+              onToggleRowDeletion && React.createElement('th', {
+                style: { width: 92, minWidth: 92, textAlign: 'center', padding: '4px 6px', border: '1px solid var(--border)', background: 'inherit', color: 'var(--text-secondary)', fontSize: '0.72rem', fontWeight: 700, textTransform: 'uppercase' }
+              }, 'Action'),
               canDeleteRows && React.createElement('th', {
                 style: { width: 36, textAlign: 'center', padding: '4px 2px', border: '1px solid var(--border)', background: 'inherit' }
               }, '')
@@ -509,17 +517,45 @@
           React.createElement('tbody', null,
             rows.length === 0 ? React.createElement('tr', null,
               React.createElement('td', {
-                colSpan: visibleColumns.length + (canDeleteRows ? 2 : 0),
+                colSpan: visibleColumns.length + (canDeleteRows ? 2 : 0) + (onToggleRowDeletion ? 1 : 0),
                 style: { textAlign: 'center', padding: '24px 12px', color: 'var(--text-secondary)' }
               }, emptyMessage)
             ) : rows.map(function (row, rowIdx) {
               var rowId = row._id || row.id || rowIdx;
               var rowErrors = externalErrors[rowId] || externalErrors[rowIdx] || {};
+              var markedDelete = isRowMarkedForDeletion ? Boolean(isRowMarkedForDeletion(row)) : false;
 
               return React.createElement('tr', {
                 key: rowId,
-                style: { height: 38, minHeight: 38 }
+                'data-marked-delete': markedDelete ? 'true' : 'false',
+                style: { height: 38, minHeight: 38, background: markedDelete ? 'rgba(239, 68, 68, 0.08)' : undefined, opacity: markedDelete ? 0.78 : 1 }
               },
+                onToggleRowDeletion && React.createElement('td', {
+                  style: {
+                    textAlign: 'center',
+                    border: '1px solid var(--border)',
+                    padding: '2px 4px',
+                    background: markedDelete ? 'rgba(239, 68, 68, 0.12)' : 'var(--bg-secondary, rgba(0,0,0,0.02))',
+                    whiteSpace: 'nowrap'
+                  }
+                },
+                  React.createElement('button', {
+                    type: 'button',
+                    'data-testid': 'bulk-row-delete-toggle-' + (row.id || rowIdx),
+                    onClick: function () { onToggleRowDeletion(rowIdx, row); },
+                    title: markedDelete ? 'Undo pending deletion' : 'Mark product for deletion',
+                    style: {
+                      border: markedDelete ? '1px solid rgba(185, 28, 28, 0.4)' : '1px solid rgba(220, 38, 38, 0.28)',
+                      background: markedDelete ? 'rgba(239, 68, 68, 0.15)' : 'transparent',
+                      color: markedDelete ? '#991b1b' : '#dc2626',
+                      borderRadius: 6,
+                      padding: '3px 8px',
+                      fontSize: '0.72rem',
+                      fontWeight: 700,
+                      cursor: 'pointer'
+                    }
+                  }, markedDelete ? '↩ Undo' : '🗑 Delete')
+                ),
                 // Row index
                 canDeleteRows && React.createElement('td', {
                   style: {

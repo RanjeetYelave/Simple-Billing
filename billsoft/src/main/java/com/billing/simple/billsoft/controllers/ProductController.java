@@ -121,21 +121,51 @@ public class ProductController {
 		return ResponseEntity.ok(service.createBulk(rows, firmId));
 	}
 
+	@PostMapping("/bulk-deletion-preview")
+	public ResponseEntity<Map<String, Object>> previewBulkDeletion(
+			@RequestBody Map<String, Object> body,
+			@RequestParam(required = false) Long firmId) {
+		List<Long> productIds = new java.util.ArrayList<>();
+		Object rawIds = body != null ? body.get("productIds") : null;
+		if (rawIds instanceof List<?>) {
+			for (Object item : (List<?>) rawIds) {
+				if (item != null) {
+					productIds.add(Long.valueOf(item.toString()));
+				}
+			}
+		}
+		return ResponseEntity.ok(service.previewBulkDeletion(productIds, firmId));
+	}
+
 	@PutMapping("/bulk")
 	public ResponseEntity<com.billing.simple.billsoft.dtos.ProductBulkUpdateResponseDto> updateBulk(
 			@RequestBody com.fasterxml.jackson.databind.JsonNode body,
 			@RequestParam(required = false) Long firmId) {
 		com.fasterxml.jackson.databind.ObjectMapper mapper = new com.fasterxml.jackson.databind.ObjectMapper();
 		mapper.findAndRegisterModules();
-		java.util.List<com.billing.simple.billsoft.dtos.ProductBulkUpdateItemDto> rows;
 		if (body.isArray()) {
-			rows = mapper.convertValue(body, new com.fasterxml.jackson.core.type.TypeReference<java.util.List<com.billing.simple.billsoft.dtos.ProductBulkUpdateItemDto>>() {});
-		} else if (body.has("updates") && body.get("updates").isArray()) {
-			rows = mapper.convertValue(body.get("updates"), new com.fasterxml.jackson.core.type.TypeReference<java.util.List<com.billing.simple.billsoft.dtos.ProductBulkUpdateItemDto>>() {});
-		} else {
-			throw new IllegalArgumentException("Invalid bulk update payload: expected array or object with 'updates' array");
+			java.util.List<com.billing.simple.billsoft.dtos.ProductBulkUpdateItemDto> rows = mapper.convertValue(
+					body, new com.fasterxml.jackson.core.type.TypeReference<java.util.List<com.billing.simple.billsoft.dtos.ProductBulkUpdateItemDto>>() {});
+			return ResponseEntity.ok(service.updateBulk(rows, firmId));
 		}
-		return ResponseEntity.ok(service.updateBulk(rows, firmId));
+		if (body.isObject()) {
+			java.util.List<com.billing.simple.billsoft.dtos.ProductBulkUpdateItemDto> rows = body.has("updates") && body.get("updates").isArray()
+					? mapper.convertValue(body.get("updates"), new com.fasterxml.jackson.core.type.TypeReference<java.util.List<com.billing.simple.billsoft.dtos.ProductBulkUpdateItemDto>>() {})
+					: java.util.Collections.emptyList();
+			java.util.List<Long> deleteIds = body.has("deleteIds") && body.get("deleteIds").isArray()
+					? mapper.convertValue(body.get("deleteIds"), new com.fasterxml.jackson.core.type.TypeReference<java.util.List<Long>>() {})
+					: java.util.Collections.emptyList();
+			java.util.List<Long> archiveFallbackIds = body.has("archiveFallbackIds") && body.get("archiveFallbackIds").isArray()
+					? mapper.convertValue(body.get("archiveFallbackIds"), new com.fasterxml.jackson.core.type.TypeReference<java.util.List<Long>>() {})
+					: java.util.Collections.emptyList();
+			if (!deleteIds.isEmpty() || !archiveFallbackIds.isEmpty()) {
+				return ResponseEntity.ok(service.applyBulkOperations(rows, deleteIds, archiveFallbackIds, firmId));
+			}
+			if (body.has("updates") && body.get("updates").isArray()) {
+				return ResponseEntity.ok(service.updateBulk(rows, firmId));
+			}
+		}
+		throw new IllegalArgumentException("Invalid bulk update payload: expected array or object with 'updates'/'deleteIds'");
 	}
 
 	@GetMapping

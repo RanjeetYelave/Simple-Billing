@@ -4035,11 +4035,96 @@
   // ═══════════════════════════════════════════════════════════════════
   // 5B. INVENTORY BULK EDIT MODAL (Reconciliation & Attribute Update)
   // ═══════════════════════════════════════════════════════════════════
+  // Shared Deletion & Archive Fallback Summary Renderer for Bulk Edit Review Modals
+  function renderBulkDeletionSummarySection({ deletionPreview, archiveConfirmedIds = [], onToggleArchiveId }) {
+    if (!deletionPreview) return null;
+    const deletable = deletionPreview.deletable || [];
+    const blocked = deletionPreview.blocked || [];
+    if (deletable.length === 0 && blocked.length === 0) return null;
+
+    return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 12 } },
+      deletable.length > 0 && React.createElement('div', {
+        style: {
+          padding: '12px 14px',
+          borderRadius: 10,
+          background: 'rgba(239, 68, 68, 0.08)',
+          border: '1px solid rgba(239, 68, 68, 0.28)'
+        }
+      },
+        React.createElement('h5', { style: { margin: '0 0 6px', fontSize: '0.88rem', fontWeight: 700, color: '#b91c1c' } },
+          `🗑️ Products Marked for Permanent Deletion (${deletable.length})`
+        ),
+        React.createElement('p', { style: { margin: '0 0 8px', fontSize: '0.78rem', color: 'var(--text-secondary)' } },
+          'These products have no dependent invoices, purchases, sales returns, or stock movements and will be permanently deleted.'
+        ),
+        React.createElement('ul', { style: { margin: 0, paddingLeft: 18, fontSize: '0.8rem', color: 'var(--text-primary)' } },
+          deletable.map(item => React.createElement('li', { key: item.productId, style: { marginBottom: 3 } },
+            React.createElement('strong', null, item.name),
+            item.sku ? ` (SKU: ${item.sku})` : '',
+            item.category ? ` • ${item.category}` : ''
+          ))
+        )
+      ),
+
+      blocked.length > 0 && React.createElement('div', {
+        style: {
+          padding: '12px 14px',
+          borderRadius: 10,
+          background: 'rgba(245, 158, 11, 0.09)',
+          border: '1px solid rgba(245, 158, 11, 0.35)'
+        }
+      },
+        React.createElement('h5', { style: { margin: '0 0 6px', fontSize: '0.88rem', fontWeight: 700, color: '#b45309' } },
+          `⚠️ Products That Cannot Be Physically Deleted (${blocked.length})`
+        ),
+        React.createElement('p', { style: { margin: '0 0 10px', fontSize: '0.78rem', color: 'var(--text-secondary)', lineHeight: 1.45 } },
+          'Existing invoices, purchase orders, sales returns, or stock movements prevent permanent deletion so historical reports remain accurate. You may optionally archive them instead.'
+        ),
+        React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
+          blocked.map(item => {
+            const isArchivedOptIn = archiveConfirmedIds.includes(item.productId);
+            return React.createElement('div', {
+              key: item.productId,
+              style: {
+                display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10,
+                padding: '8px 10px', borderRadius: 8, background: 'var(--bg-card)', border: '1px solid var(--border)'
+              }
+            },
+              React.createElement('div', null,
+                React.createElement('div', { style: { fontWeight: 700, fontSize: '0.82rem' } },
+                  item.name,
+                  item.sku ? React.createElement('span', { style: { fontWeight: 400, color: 'var(--text-secondary)' } }, ` (${item.sku})`) : null
+                ),
+                React.createElement('div', { style: { fontSize: '0.75rem', color: '#b45309' } },
+                  item.reasonSummary || 'Dependent business records exist.'
+                )
+              ),
+              React.createElement('label', {
+                style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer', margin: 0 }
+              },
+                React.createElement('input', {
+                  type: 'checkbox',
+                  'data-testid': `archive-fallback-checkbox-${item.productId}`,
+                  checked: isArchivedOptIn,
+                  onChange: () => onToggleArchiveId && onToggleArchiveId(item.productId)
+                }),
+                'Archive instead'
+              )
+            );
+          })
+        )
+      )
+    );
+  }
+
   function InventoryBulkEditModal({ products = [], categories = [], onClose, onSuccess }) {
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedCategory, setSelectedCategory] = useState('ALL');
     const [showAdvanced, setShowAdvanced] = useState(false);
     const [draftChanges, setDraftChanges] = useState({}); // { [productId]: { field: val } }
+    const [markedDeleteIds, setMarkedDeleteIds] = useState([]);
+    const [deletionPreview, setDeletionPreview] = useState(null);
+    const [archiveConfirmedIds, setArchiveConfirmedIds] = useState([]);
     const [saving, setSaving] = useState(false);
     const [errorMsg, setErrorMsg] = useState(null);
     const [showReviewModal, setShowReviewModal] = useState(false);
@@ -4146,7 +4231,8 @@
       const stockAdjustments = [];
       const attributeChanges = [];
 
-      changedProductIds.forEach(id => {
+      const effectiveIds = changedProductIds.filter(id => !markedDeleteIds.includes(id));
+      effectiveIds.forEach(id => {
         const prod = products.find(p => p.id === id);
         if (!prod) return;
         const changes = draftChanges[id] || {};
@@ -4182,21 +4268,34 @@
       });
 
       return {
-        totalProducts: changedProductIds.length,
+        totalProducts: effectiveIds.length,
         stockAdjustments,
         attributeChanges
       };
-    }, [draftChanges, changedProductIds, products]);
+    }, [draftChanges, changedProductIds, markedDeleteIds, products]);
 
-    const handlePreSaveCheck = () => {
+    const toggleMarkDelete = (rowIdx, row) => {
+      const pid = row && row.id;
+      if (!pid) return;
+      setMarkedDeleteIds(prev => prev.includes(pid) ? prev.filter(id => id !== pid) : [...prev, pid]);
+    };
+
+    const isRowMarkedForDeletion = (row) => Boolean(row && markedDeleteIds.includes(row.id));
+
+    const toggleArchiveFallbackId = (pid) => {
+      setArchiveConfirmedIds(prev => prev.includes(pid) ? prev.filter(id => id !== pid) : [...prev, pid]);
+    };
+
+    const handlePreSaveCheck = async () => {
       setErrorMsg(null);
-      if (changedProductIds.length === 0) {
-        setErrorMsg('No modifications detected. Enter physical stock counts or update attributes to save.');
+      const effectiveUpdateIds = changedProductIds.filter(id => !markedDeleteIds.includes(id));
+      if (effectiveUpdateIds.length === 0 && markedDeleteIds.length === 0) {
+        setErrorMsg('No modifications or deletions selected.');
         return;
       }
 
-      // Pre-validation: check negative numbers
-      for (const id of changedProductIds) {
+      // Pre-validation: check negative numbers only for rows not marked for deletion
+      for (const id of effectiveUpdateIds) {
         const prod = products.find(p => p.id === id);
         const c = draftChanges[id];
         if (c.price !== undefined && c.price !== '' && Number(c.price) < 0) {
@@ -4220,6 +4319,24 @@
         }
       }
 
+      if (markedDeleteIds.length > 0) {
+        setSaving(true);
+        try {
+          const preview = await API.products.previewBulkDeletion(markedDeleteIds);
+          setDeletionPreview(preview || { deletable: [], blocked: [] });
+          setArchiveConfirmedIds([]);
+        } catch (err) {
+          setErrorMsg(err.message || 'Failed to validate product deletions.');
+          setSaving(false);
+          return;
+        } finally {
+          setSaving(false);
+        }
+      } else {
+        setDeletionPreview(null);
+        setArchiveConfirmedIds([]);
+      }
+
       setShowReviewModal(true);
     };
 
@@ -4227,7 +4344,8 @@
       setSaving(true);
       setErrorMsg(null);
       try {
-        const updates = changedProductIds.map(id => {
+        const effectiveUpdateIds = changedProductIds.filter(id => !markedDeleteIds.includes(id));
+        const updates = effectiveUpdateIds.map(id => {
           const changes = draftChanges[id] || {};
           const original = products.find(p => p.id === id);
           const row = { productId: id };
@@ -4259,9 +4377,16 @@
           return row;
         });
 
-        const resp = await API.products.updateBulk(updates);
+        const deleteIds = deletionPreview && Array.isArray(deletionPreview.deletable)
+          ? deletionPreview.deletable.map(d => d.productId)
+          : [];
+        const payload = (deleteIds.length > 0 || archiveConfirmedIds.length > 0)
+          ? { updates, deleteIds, archiveFallbackIds: archiveConfirmedIds }
+          : updates;
+
+        const resp = await API.products.updateBulk(payload);
         if (typeof showToast === 'function') {
-          showToast(`Successfully updated ${resp.updatedCount || updates.length} inventory products & recorded stock reconciliation movements!`, 'success');
+          showToast(resp.message || `Successfully updated ${resp.updatedCount || updates.length} inventory products!`, 'success');
         }
         setShowReviewModal(false);
         if (onSuccess) onSuccess();
@@ -4373,6 +4498,8 @@
             columns: invColumns,
             rows: displayedRows,
             onChangeRow: updateRow,
+            onToggleRowDeletion: toggleMarkDelete,
+            isRowMarkedForDeletion: isRowMarkedForDeletion,
             modifiedTracker: modifiedTracker,
             showAdvanced: showAdvanced,
             canAddRows: false,
@@ -4393,9 +4520,9 @@
           }
         },
           React.createElement('div', { style: { fontSize: '0.82rem', color: 'var(--text-secondary)' } },
-            changedProductIds.length > 0
-              ? `✏️ ${changedProductIds.length} product(s) modified (${reconciliationSummary.stockAdjustments.length} physical stock adjustments)`
-              : 'No modifications made yet. Click any cell to edit or paste from spreadsheet.'
+            (changedProductIds.length > 0 || markedDeleteIds.length > 0)
+              ? `✏️ ${changedProductIds.filter(id => !markedDeleteIds.includes(id)).length} modified • 🗑️ ${markedDeleteIds.length} marked for deletion`
+              : 'No modifications made yet. Click any cell to edit or mark rows for deletion.'
           ),
           React.createElement('div', { style: { display: 'flex', gap: 10, alignItems: 'center' } },
             React.createElement('button', {
@@ -4405,10 +4532,10 @@
             }, 'Cancel'),
             React.createElement('button', {
               className: 'btn btn-primary',
-              disabled: saving || changedProductIds.length === 0,
+              disabled: saving || (changedProductIds.length === 0 && markedDeleteIds.length === 0),
               onClick: handlePreSaveCheck,
               style: { fontWeight: 700 }
-            }, saving ? '⏳ Saving...' : '🔍 Review & Save Changes')
+            }, saving ? '⏳ Checking...' : '🔍 Review & Save Changes')
           )
         ),
 
@@ -4479,14 +4606,28 @@
                     item.changes.map(c => `${c.field} (${c.oldVal || 'None'} → ${c.newVal})`).join(', ')
                   ))
                 )
-              )
+              ),
+              renderBulkDeletionSummarySection({
+                deletionPreview,
+                archiveConfirmedIds,
+                onToggleArchiveId: toggleArchiveFallbackId
+              })
             ),
             React.createElement('div', {
               style: { padding: '14px 20px', borderTop: '1px solid var(--border)', background: 'var(--bg-card-header)', display: 'flex', justifyContent: 'flex-end', gap: 10 }
             },
               React.createElement('button', { className: 'btn btn-outline', onClick: () => setShowReviewModal(false), disabled: saving }, 'Back to Editing'),
-              React.createElement('button', { className: 'btn btn-primary', onClick: handleConfirmSave, disabled: saving, style: { fontWeight: 700 } },
-                saving ? '⏳ Applying Changes...' : `✓ Confirm & Apply ${changedProductIds.length} Updates`
+              React.createElement('button', {
+                className: 'btn btn-primary',
+                onClick: handleConfirmSave,
+                disabled: saving || (
+                  changedProductIds.filter(id => !markedDeleteIds.includes(id)).length === 0
+                  && (!deletionPreview || (deletionPreview.deletable || []).length === 0)
+                  && archiveConfirmedIds.length === 0
+                ),
+                style: { fontWeight: 700 }
+              },
+                saving ? '⏳ Applying Changes...' : '✓ Confirm & Apply Changes'
               )
             )
           )
@@ -4507,6 +4648,9 @@
     const [needsSetupOnly, setNeedsSetupOnly] = useState(false);
     const [showAdvanced, setShowAdvanced] = useState(false);
     const [draftChanges, setDraftChanges] = useState({}); // { [productId]: { field: val, ... } }
+    const [markedDeleteIds, setMarkedDeleteIds] = useState([]);
+    const [deletionPreview, setDeletionPreview] = useState(null);
+    const [archiveConfirmedIds, setArchiveConfirmedIds] = useState([]);
     const [saving, setSaving] = useState(false);
     const [errorMsg, setErrorMsg] = useState(null);
     const [showReviewModal, setShowReviewModal] = useState(false);
@@ -4717,7 +4861,8 @@
         trackInInventory: 'Track Stock'
       };
 
-      changedProductIds.forEach(prodId => {
+      const effectiveUpdateIds = changedProductIds.filter(id => !markedDeleteIds.includes(id));
+      effectiveUpdateIds.forEach(prodId => {
         const prod = products.find(x => x.id === prodId);
         if (!prod) return;
         const changes = draftChanges[prodId] || {};
@@ -4759,22 +4904,35 @@
 
       return {
         diffs,
-        totalProducts: changedProductIds.length,
+        totalProducts: effectiveUpdateIds.length,
         catChanges,
         priceChanges,
         inventoryChanges
       };
-    }, [changedProductIds, draftChanges, products, partyMap]);
+    }, [changedProductIds, markedDeleteIds, draftChanges, products, partyMap]);
 
-    const handlePreSaveCheck = () => {
+    const toggleMarkDelete = (rowIdx, row) => {
+      const pid = row && row.id;
+      if (!pid) return;
+      setMarkedDeleteIds(prev => prev.includes(pid) ? prev.filter(id => id !== pid) : [...prev, pid]);
+    };
+
+    const isRowMarkedForDeletion = (row) => Boolean(row && markedDeleteIds.includes(row.id));
+
+    const toggleArchiveFallbackId = (pid) => {
+      setArchiveConfirmedIds(prev => prev.includes(pid) ? prev.filter(id => id !== pid) : [...prev, pid]);
+    };
+
+    const handlePreSaveCheck = async () => {
       setErrorMsg(null);
-      if (changedProductIds.length === 0) {
-        setErrorMsg('No modifications detected. Edit cells in the table to save.');
+      const effectiveUpdateIds = changedProductIds.filter(id => !markedDeleteIds.includes(id));
+      if (effectiveUpdateIds.length === 0 && markedDeleteIds.length === 0) {
+        setErrorMsg('No modifications or deletions selected. Edit cells or mark rows for deletion to save.');
         return;
       }
 
-      // Validations
-      for (const id of changedProductIds) {
+      // Validations (skip rows marked for deletion)
+      for (const id of effectiveUpdateIds) {
         const prod = products.find(p => p.id === id);
         const c = draftChanges[id] || {};
         const pName = prod ? prod.name : `Product #${id}`;
@@ -4796,6 +4954,24 @@
         }
       }
 
+      if (markedDeleteIds.length > 0) {
+        setSaving(true);
+        try {
+          const preview = await API.products.previewBulkDeletion(markedDeleteIds);
+          setDeletionPreview(preview || { deletable: [], blocked: [] });
+          setArchiveConfirmedIds([]);
+        } catch (err) {
+          setErrorMsg(err.message || 'Failed to validate product deletions.');
+          setSaving(false);
+          return;
+        } finally {
+          setSaving(false);
+        }
+      } else {
+        setDeletionPreview(null);
+        setArchiveConfirmedIds([]);
+      }
+
       setShowReviewModal(true);
     };
 
@@ -4803,7 +4979,8 @@
       setSaving(true);
       setErrorMsg(null);
       try {
-        const updates = changedProductIds.map(id => {
+        const effectiveUpdateIds = changedProductIds.filter(id => !markedDeleteIds.includes(id));
+        const updates = effectiveUpdateIds.map(id => {
           const changes = draftChanges[id] || {};
           const original = products.find(p => p.id === id);
           const row = { productId: id };
@@ -4834,9 +5011,16 @@
           return row;
         });
 
-        const resp = await API.products.updateBulk(updates);
+        const deleteIds = deletionPreview && Array.isArray(deletionPreview.deletable)
+          ? deletionPreview.deletable.map(d => d.productId)
+          : [];
+        const payload = (deleteIds.length > 0 || archiveConfirmedIds.length > 0)
+          ? { updates, deleteIds, archiveFallbackIds: archiveConfirmedIds }
+          : updates;
+
+        const resp = await API.products.updateBulk(payload);
         if (typeof showToast === 'function') {
-          showToast(`Successfully updated ${resp.updatedCount || updates.length} product master records!`, 'success');
+          showToast(resp.message || `Successfully updated ${resp.updatedCount || updates.length} product master records!`, 'success');
         }
         setShowReviewModal(false);
         if (onSuccess) onSuccess();
@@ -4851,6 +5035,8 @@
 
     const handleRequestClose = () => {
       if (totalChangesCount > 0) {
+        setShowUnsavedPrompt(true);
+      } else if (markedDeleteIds.length > 0) {
         setShowUnsavedPrompt(true);
       } else {
         onClose();
@@ -4978,6 +5164,8 @@
             columns: masterBulkEditColumns,
             rows: filteredRows,
             onChangeRow: updateRow,
+            onToggleRowDeletion: toggleMarkDelete,
+            isRowMarkedForDeletion: isRowMarkedForDeletion,
             modifiedTracker: modifiedTracker,
             showAdvanced: showAdvanced,
             canAddRows: false,
@@ -4998,9 +5186,9 @@
           }
         },
           React.createElement('div', { style: { fontSize: '0.82rem', color: 'var(--text-secondary)' } },
-            changedProductIds.length > 0
-              ? `✏️ ${changedProductIds.length} product(s) modified (${totalChangesCount} fields)`
-              : 'No modifications made yet. Click any cell to edit or paste from spreadsheet.'
+            (changedProductIds.length > 0 || markedDeleteIds.length > 0)
+              ? `✏️ ${changedProductIds.filter(id => !markedDeleteIds.includes(id)).length} modified • 🗑️ ${markedDeleteIds.length} marked for deletion`
+              : 'No modifications made yet. Click any cell to edit or mark rows for deletion.'
           ),
           React.createElement('div', { style: { display: 'flex', gap: 10, alignItems: 'center' } },
             React.createElement('button', {
@@ -5010,10 +5198,10 @@
             }, 'Cancel'),
             React.createElement('button', {
               className: 'btn btn-primary',
-              disabled: saving || changedProductIds.length === 0,
+              disabled: saving || (changedProductIds.length === 0 && markedDeleteIds.length === 0),
               onClick: handlePreSaveCheck,
               style: { fontWeight: 700 }
-            }, saving ? '⏳ Saving...' : '🔍 Review & Save Changes')
+            }, saving ? '⏳ Checking...' : '🔍 Review & Save Changes')
           )
         ),
 
@@ -5089,13 +5277,27 @@
                     ))
                   )
                 )
-              )
+              ),
+              renderBulkDeletionSummarySection({
+                deletionPreview,
+                archiveConfirmedIds,
+                onToggleArchiveId: toggleArchiveFallbackId
+              })
             ),
             React.createElement('div', {
               style: { padding: '14px 20px', borderTop: '1px solid var(--border)', background: 'var(--bg-card-header)', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }
             },
               React.createElement('button', { className: 'btn btn-ghost', onClick: () => setShowReviewModal(false), disabled: saving }, '⬅️ Back to Editing'),
-              React.createElement('button', { className: 'btn btn-primary', onClick: handleConfirmSave, disabled: saving || reviewDiffs.totalProducts === 0, style: { fontWeight: 700, padding: '10px 24px' } },
+              React.createElement('button', {
+                className: 'btn btn-primary',
+                onClick: handleConfirmSave,
+                disabled: saving || (
+                  changedProductIds.filter(id => !markedDeleteIds.includes(id)).length === 0
+                  && (!deletionPreview || (deletionPreview.deletable || []).length === 0)
+                  && archiveConfirmedIds.length === 0
+                ),
+                style: { fontWeight: 700, padding: '10px 24px' }
+              },
                 saving ? '⏳ Persisting Changes...' : '💾 Confirm & Save Changes'
               )
             )

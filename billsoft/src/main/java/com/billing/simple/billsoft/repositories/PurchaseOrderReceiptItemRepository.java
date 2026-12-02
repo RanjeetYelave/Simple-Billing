@@ -14,4 +14,6 @@ public interface PurchaseOrderReceiptItemRepository extends JpaRepository<Purcha
     List<PurchaseOrderReceiptItem> findByProductId(Long productId);
 
     List<PurchaseOrderReceiptItem> findByPurchaseOrderItemId(Long purchaseOrderItemId);
+
+    boolean existsByProductId(Long productId);
 }

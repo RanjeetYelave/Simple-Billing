@@ -544,6 +544,15 @@ const API = {
         body: rows
       }));
     },
+    previewBulkDeletion: (productIds, firmIdOverride) => {
+      const fid = firmIdOverride || API.firmId;
+      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
+      return API._ensureFirmReady().then(() => API._json(API._qs('/api/products/bulk-deletion-preview', { firmId: fid }), {
+        method: 'POST',
+        headers,
+        body: { productIds: productIds || [] }
+      }));
+    },
     getEffectivePrices: (profileId, firmIdOverride) => {
       const fid = firmIdOverride || API.firmId;
       const headers = fid ? { 'X-Firm-Id': String(fid) } : {};

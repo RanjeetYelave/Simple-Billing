@@ -7,6 +7,7 @@
 const assert = require('assert');
 const fs = require('fs');
 const path = require('path');
+const vm = require('vm');
 
 const rootDir = path.resolve(__dirname, '../../..');
 const indexHtmlPath = path.join(rootDir, 'billsoft/src/main/webapp/index.html');
@@ -139,6 +140,66 @@ runTest('6.2: SettingsSecurity provides Employee & Payroll Module PIN card and m
   assert(indexHtml.includes('Change Employee PIN'), 'Change Employee PIN button missing');
   assert(indexHtml.includes('showEmployeePinModal'), 'showEmployeePinModal state missing');
   assert(indexHtml.includes('API.employees.changePin'), 'API.employees.changePin call missing');
+});
+
+// ─── SUITE 7: INLINE JAVASCRIPT SYNTAX VALIDATION ───
+console.log('\n--- Suite 7: Inline JavaScript Syntax Validation ---');
+
+function validateInlineScripts(htmlContent, sourceLabel) {
+  const scriptRegex = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+  let match;
+  let totalBlocks = 0;
+  let validatedCount = 0;
+  const jsTypes = new Set(['', 'text/javascript', 'application/javascript', 'application/ecmascript', 'text/ecmascript', 'module']);
+
+  while ((match = scriptRegex.exec(htmlContent)) !== null) {
+    totalBlocks++;
+    const attrs = match[1] || '';
+    const code = match[2] || '';
+    if (/\bsrc\s*=/i.test(attrs)) continue;
+
+    const typeMatch = attrs.match(/\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+    const scriptType = typeMatch ? (typeMatch[1] || typeMatch[2] || typeMatch[3] || '').trim().toLowerCase() : '';
+    if (!jsTypes.has(scriptType)) continue;
+    if (!code.trim()) continue;
+
+    const lineOffset = htmlContent.slice(0, match.index).split('\n').length - 1;
+    try {
+      new vm.Script(code, { filename: `${sourceLabel}#script-${totalBlocks}`, lineOffset });
+      validatedCount++;
+    } catch (err) {
+      throw new Error(`Syntax error in ${sourceLabel} inline script #${totalBlocks} (type="${scriptType || 'classic'}"): ${err.message}`);
+    }
+  }
+  return validatedCount;
+}
+
+runTest('7.1: Validator detects intentionally malformed <script type="text/javascript"> fixture', () => {
+  const brokenFixture = `
+    <html><body>
+      <script type="application/json">{"not": "js", invalid}</script>
+      <script src="external.js"></script>
+      <script type="text/javascript">
+        const ok = 1;
+        function broken() {
+          return React.createElement('div', null
+        }
+      </script>
+    </body></html>
+  `;
+  let caught = null;
+  try {
+    validateInlineScripts(brokenFixture, 'broken-fixture.html');
+  } catch (e) {
+    caught = e;
+  }
+  assert(caught !== null, 'Validator must fail on malformed <script type="text/javascript">');
+  assert(caught.message.includes('broken-fixture.html#script-3') || caught.message.includes('script #3'), 'Error must report exact script index');
+});
+
+runTest('7.2: Production index.html all executable inline scripts (including type="text/javascript") parse cleanly', () => {
+  const count = validateInlineScripts(indexHtml, 'index.html');
+  assert(count >= 3, `Expected at least 3 executable inline scripts in index.html, validated ${count}`);
 });
 
 console.log('\n═══════════════════════════════════════════════════════════════════');

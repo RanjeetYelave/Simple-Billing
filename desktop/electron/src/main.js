@@ -53,6 +53,7 @@ const fs = require('fs');
 const crypto = require('crypto');
 const { pathToFileURL } = require('url');
 const child_process = require('child_process');
+const { createRendererWatchdog, buildRecoveryHtml } = require('./rendererWatchdog');
 
 // Ephemeral 256-bit loopback bridge authentication secret (per-launch)
 const INTERNAL_BRIDGE_SECRET = process.env.RUPEECRM_INTERNAL_BRIDGE_SECRET || crypto.randomBytes(32).toString('hex');
@@ -1003,6 +1004,50 @@ function createMainWindow() {
   // Load backend UI with cache-busting version parameter
   const appVer = app.getVersion();
   const targetUrl = `${APP_URL}?v=${encodeURIComponent(appVer)}`;
+
+  const rendererWatchdog = createRendererWatchdog({
+    timeoutMs: 12000,
+    onFailure: (failure) => {
+      logMessage(`Renderer failure detected (${failure.kind}): ${failure.summary}`);
+      if (splashWindow && !splashWindow.isDestroyed()) {
+        splashWindow.close();
+        splashWindow = null;
+      }
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        if (!startHidden) {
+          mainWindow.show();
+          mainWindow.focus();
+        }
+        const html = buildRecoveryHtml({ appUrl: APP_URL, appVersion: appVer, failure });
+        mainWindow.webContents.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+      }
+    }
+  });
+
+  mainWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
+    if (level >= 2) {
+      rendererWatchdog.recordConsoleError(level, message, sourceId, line);
+    }
+  });
+
+  mainWindow.webContents.on('did-finish-load', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const loadedUrl = mainWindow.webContents.getURL();
+    rendererWatchdog.onDidFinishLoad(loadedUrl, () =>
+      mainWindow.webContents.executeJavaScript(
+        "Boolean(window.__rupeecrmMounted || (document.getElementById('root') && document.getElementById('root').children.length > 0))"
+      )
+    );
+  });
+
+  mainWindow.webContents.on('render-process-gone', (event, details) => {
+    rendererWatchdog.onRenderProcessGone(details && details.reason, details && details.exitCode);
+  });
+
+  mainWindow.on('closed', () => {
+    rendererWatchdog.reset();
+  });
+
   mainWindow.loadURL(targetUrl);
 
   mainWindow.once('ready-to-show', () => {
@@ -1020,6 +1065,7 @@ function createMainWindow() {
   mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL) => {
     logMessage(`Navigation failed to ${validatedURL} (code: ${errorCode}, error: ${errorDescription})`);
     if (errorCode === -102 || errorCode === -105 || errorCode === -106) {
+      rendererWatchdog.reset();
       // Backend temporarily offline during restart or update handoff
       mainWindow.webContents.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(`
         <!DOCTYPE html>
@@ -1079,6 +1125,8 @@ function createMainWindow() {
         </body>
         </html>
       `)}`);
+    } else {
+      rendererWatchdog.onNonNetworkLoadFail(errorCode, errorDescription, validatedURL);
     }
   });
 

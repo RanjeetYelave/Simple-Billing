@@ -12329,7 +12329,7 @@
 
     // ─── CENTRALIZED APPLICATION-WIDE SOUNDS & HAPTICS SERVICE (WEB AUDIO API & CAPABILITY-AWARE HAPTICS) ───
     const RupeeFeedbackService = (() => {
-      const MAX_SYSTEM_CEILING = 0.50; // Hard 50% application-level gain ceiling
+      const MAX_SYSTEM_CEILING = 0.50; // Hard 0.50 application-level Web Audio GainNode ceiling (does not alter OS master volume)
       let ctx = null;
       let masterGainNode = null;
       let compressorNode = null;
@@ -46722,6 +46722,7 @@ function PartyDetailModal({
               }, '📥 Download Diagnostic Log Buffer')
             )
           )
+        ),
                 // Section 2: Verbose Developer Logging & Export
                 React.createElement('div', { className: 'card', style: { padding: '24px 28px', borderRadius: 14 } },
                   React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 12 } },
@@ -56016,10 +56017,13 @@ function PartyDetailModal({
         window.addEventListener('mouseup', onMouseUp);
       };
 
-      // Check diagnostic mode status on interval
+      // Check diagnostic mode status once on mount; poll only while diagnostic mode is active
       React.useEffect(() => {
         let mounted = true;
+        let inFlight = false;
         const checkStatus = async () => {
+          if (inFlight) return;
+          inFlight = true;
           try {
             const resp = await fetch('/api/recovery/diagnostic-mode/status');
             if (resp.ok) {
@@ -56053,16 +56057,20 @@ function PartyDetailModal({
               lastSeqRef.current = 0;
               setExpiresAt(0);
             }
+          } finally {
+            inFlight = false;
           }
         };
 
         checkStatus();
-        const intervalId = setInterval(checkStatus, 7000);
+        window.addEventListener('rupee:diagnostics-changed', checkStatus);
+        const intervalId = diagnosticActive ? setInterval(checkStatus, 7000) : null;
         return () => {
           mounted = false;
-          clearInterval(intervalId);
+          window.removeEventListener('rupee:diagnostics-changed', checkStatus);
+          if (intervalId) clearInterval(intervalId);
         };
-      }, []);
+      }, [diagnosticActive]);
 
       // 1-second countdown timer for authoritative 8-hour expiry display
       React.useEffect(() => {
@@ -56579,6 +56587,10 @@ function PartyDetailModal({
         React.createElement(PersistentLiveConsole)
       )
     );
+    if (typeof window !== 'undefined') {
+      window.__rupeecrmMounted = true;
+      window.dispatchEvent(new CustomEvent('rupeecrm:mounted'));
+    }
   </script>
 </body>
 

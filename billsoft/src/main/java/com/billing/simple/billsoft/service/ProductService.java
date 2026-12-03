@@ -466,7 +466,7 @@ public class ProductService {
 			return repo.findByFirmIdAndInInventoryFalseAndIsArchivedFalseOrderByNameAsc(targetFirmId);
 		}
 		if (inInventoryOnly == null) {
-			return repo.findByFirmId(targetFirmId);
+			return repo.findByFirmIdAndIsArchivedFalseOrderByNameAsc(targetFirmId);
 		}
 		return repo.findByFirmIdAndInInventoryTrueAndIsArchivedFalseOrderByNameAsc(targetFirmId);
 	}
@@ -1000,16 +1000,30 @@ public class ProductService {
 		return reasons;
 	}
 
+	/**
+	 * Checks for unresolved pending transactions that prevent safe archiving.
+	 * Historical completed records (paid/unpaid invoices, received/cancelled POs, sales returns, stock movements)
+	 * do not block archiving because archived products preserve all historical references.
+	 */
+	public List<String> getPendingArchiveBlockers(Long productId) {
+		if (productId == null) return Collections.emptyList();
+		List<String> reasons = new ArrayList<>();
+		if (purchaseOrderItemRepo != null && purchaseOrderItemRepo.existsOpenPurchaseOrderForProduct(productId)) {
+			reasons.add("open purchase orders");
+		}
+		return reasons;
+	}
+
 	public Map<String, Object> previewBulkDeletion(List<Long> productIds, Long clientFirmId) {
 		Long authoritativeFirmId = com.billing.simple.billsoft.security.TenantContext.getCurrentFirmId();
 		if (authoritativeFirmId != null && clientFirmId != null && !authoritativeFirmId.equals(clientFirmId)) {
 			throw new com.billing.simple.billsoft.security.TenantSecurityException(
-					"Cross-firm bulk deletion preview prohibited");
+					"Cross-firm bulk archive preview prohibited");
 		}
 		Long targetFirmId = authoritativeFirmId != null ? authoritativeFirmId : clientFirmId;
 		if (targetFirmId == null) {
 			throw new com.billing.simple.billsoft.security.TenantSecurityException(
-					"Active firm context is required for bulk deletion preview");
+					"Active firm context is required for bulk archive preview");
 		}
 
 		Set<Long> uniqueIds = new LinkedHashSet<>();
@@ -1019,7 +1033,7 @@ public class ProductService {
 			}
 		}
 
-		List<Map<String, Object>> deletable = new ArrayList<>();
+		List<Map<String, Object>> archivable = new ArrayList<>();
 		List<Map<String, Object>> blocked = new ArrayList<>();
 		List<Long> notFoundIds = new ArrayList<>();
 
@@ -1030,7 +1044,7 @@ public class ProductService {
 				continue;
 			}
 			Product p = opt.get();
-			List<String> reasons = getBlockingDependencies(p.getId());
+			List<String> reasons = getPendingArchiveBlockers(p.getId());
 			Map<String, Object> item = new LinkedHashMap<>();
 			item.put("productId", p.getId());
 			item.put("name", p.getName());
@@ -1040,16 +1054,17 @@ public class ProductService {
 			item.put("isArchived", Boolean.TRUE.equals(p.getIsArchived()));
 
 			if (reasons.isEmpty()) {
-				deletable.add(item);
+				archivable.add(item);
 			} else {
 				item.put("reasons", reasons);
-				item.put("reasonSummary", "Cannot permanently delete because dependent " + String.join(", ", reasons) + " exist.");
+				item.put("reasonSummary", "Cannot archive because unresolved pending transactions exist (" + String.join(", ", reasons) + ").");
 				blocked.add(item);
 			}
 		}
 
 		Map<String, Object> result = new LinkedHashMap<>();
-		result.put("deletable", deletable);
+		result.put("archivable", archivable);
+		result.put("deletable", archivable);
 		result.put("blocked", blocked);
 		result.put("notFoundIds", notFoundIds);
 		return result;
@@ -1078,13 +1093,10 @@ public class ProductService {
 				if (id != null) uniqueArchiveIds.add(id);
 			}
 		}
-
-		Set<Long> uniqueDeleteIds = new LinkedHashSet<>();
+		// Physical deletion is disabled application-wide; treat any deleteIds as archive requests.
 		if (deleteIds != null) {
 			for (Long id : deleteIds) {
-				if (id != null && !uniqueArchiveIds.contains(id)) {
-					uniqueDeleteIds.add(id);
-				}
+				if (id != null) uniqueArchiveIds.add(id);
 			}
 		}
 
@@ -1092,14 +1104,13 @@ public class ProductService {
 		if (updates != null) {
 			for (ProductBulkUpdateItemDto row : updates) {
 				if (row != null && row.getProductId() != null
-						&& !uniqueDeleteIds.contains(row.getProductId())
 						&& !uniqueArchiveIds.contains(row.getProductId())) {
 					filteredUpdates.add(row);
 				}
 			}
 		}
 
-		if (filteredUpdates.isEmpty() && uniqueDeleteIds.isEmpty() && uniqueArchiveIds.isEmpty()) {
+		if (filteredUpdates.isEmpty() && uniqueArchiveIds.isEmpty()) {
 			throw new IllegalArgumentException("Bulk operation batch cannot be empty");
 		}
 
@@ -1109,24 +1120,6 @@ public class ProductService {
 			updatedProducts = updRes.getProducts() != null ? updRes.getProducts() : Collections.emptyList();
 		}
 
-		List<Long> deletedIds = new ArrayList<>();
-		for (Long id : uniqueDeleteIds) {
-			Optional<Product> opt = repo.findByIdAndFirmIdForUpdate(id, targetFirmId);
-			if (opt.isEmpty()) {
-				// Idempotent handling if already deleted in a repeated submission
-				continue;
-			}
-			Product p = opt.get();
-			List<String> blocking = getBlockingDependencies(p.getId());
-			if (!blocking.isEmpty()) {
-				throw new IllegalStateException("Cannot permanently delete '" + p.getName()
-						+ "' because dependent business records exist (" + String.join(", ", blocking)
-						+ "). Choose Archive instead.");
-			}
-			repo.delete(p);
-			deletedIds.add(p.getId());
-		}
-
 		List<Long> archivedIds = new ArrayList<>();
 		for (Long id : uniqueArchiveIds) {
 			Optional<Product> opt = repo.findByIdAndFirmIdForUpdate(id, targetFirmId);
@@ -1134,24 +1127,29 @@ public class ProductService {
 				continue;
 			}
 			Product p = opt.get();
+			List<String> blockers = getPendingArchiveBlockers(p.getId());
+			if (!blockers.isEmpty()) {
+				throw new IllegalStateException("Cannot archive '" + p.getName()
+						+ "' because unresolved pending transactions exist (" + String.join(", ", blockers)
+						+ "). Complete or cancel them first.");
+			}
 			p.setIsArchived(true);
 			p.setArchivedAt(LocalDateTime.now());
-			p.setArchiveReason("Archived via bulk edit (dependent transaction history)");
+			p.setArchiveReason("Archived via bulk edit");
 			repo.save(p);
 			archivedIds.add(p.getId());
 		}
 
 		List<String> parts = new ArrayList<>();
 		if (!updatedProducts.isEmpty()) parts.add("updated " + updatedProducts.size());
-		if (!deletedIds.isEmpty()) parts.add("deleted " + deletedIds.size());
 		if (!archivedIds.isEmpty()) parts.add("archived " + archivedIds.size());
 		String summary = parts.isEmpty() ? "No changes applied" : "Successfully " + String.join(", ", parts) + " product(s)";
 
 		return ProductBulkUpdateResponseDto.builder()
 				.updatedCount(updatedProducts.size())
-				.deletedCount(deletedIds.size())
+				.deletedCount(0)
 				.archivedCount(archivedIds.size())
-				.deletedIds(deletedIds)
+				.deletedIds(Collections.emptyList())
 				.archivedIds(archivedIds)
 				.products(updatedProducts)
 				.message(summary)
@@ -1167,6 +1165,12 @@ public class ProductService {
 					"Product not found or unauthorized: " + id);
 		}
 		Product p = opt.get();
+		List<String> blockers = getPendingArchiveBlockers(p.getId());
+		if (!blockers.isEmpty()) {
+			throw new IllegalStateException("Cannot archive '" + p.getName()
+					+ "' because unresolved pending transactions exist (" + String.join(", ", blockers)
+					+ "). Complete or cancel them first.");
+		}
 		p.setIsArchived(true);
 		p.setArchivedAt(LocalDateTime.now());
 		p.setArchiveReason(reason != null && !reason.trim().isEmpty() ? reason.trim() : "Archived by user");
@@ -1225,6 +1229,12 @@ public class ProductService {
 			return false;
 		}
 		Product p = opt.get();
+		List<String> blockers = getPendingArchiveBlockers(p.getId());
+		if (!blockers.isEmpty()) {
+			throw new IllegalStateException("Cannot archive '" + p.getName()
+					+ "' because unresolved pending transactions exist (" + String.join(", ", blockers)
+					+ "). Complete or cancel them first.");
+		}
 		p.setIsArchived(true);
 		p.setArchivedAt(LocalDateTime.now());
 		if (p.getArchiveReason() == null || p.getArchiveReason().trim().isEmpty()) {
@@ -1249,6 +1259,10 @@ public class ProductService {
 		}
 
 		Product product = opt.get();
+		if (Boolean.TRUE.equals(product.getIsArchived())) {
+			throw new IllegalStateException(
+					"Cannot adjust stock for archived product '" + product.getName() + "'. Restore it first.");
+		}
 		BigDecimal prevStock = product.getStockQuantity() != null ? product.getStockQuantity() : BigDecimal.ZERO;
 		BigDecimal change = BigDecimal.ZERO;
 		BigDecimal newStock = prevStock;

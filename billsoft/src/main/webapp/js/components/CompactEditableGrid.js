@@ -543,18 +543,18 @@
                     type: 'button',
                     'data-testid': 'bulk-row-delete-toggle-' + (row.id || rowIdx),
                     onClick: function () { onToggleRowDeletion(rowIdx, row); },
-                    title: markedDelete ? 'Undo pending deletion' : 'Mark product for deletion',
+                    title: markedDelete ? 'Undo pending archive' : 'Mark product for archiving',
                     style: {
-                      border: markedDelete ? '1px solid rgba(185, 28, 28, 0.4)' : '1px solid rgba(220, 38, 38, 0.28)',
-                      background: markedDelete ? 'rgba(239, 68, 68, 0.15)' : 'transparent',
-                      color: markedDelete ? '#991b1b' : '#dc2626',
+                      border: markedDelete ? '1px solid rgba(180, 83, 9, 0.45)' : '1px solid rgba(217, 119, 6, 0.35)',
+                      background: markedDelete ? 'rgba(245, 158, 11, 0.16)' : 'transparent',
+                      color: markedDelete ? '#92400e' : '#d97706',
                       borderRadius: 6,
                       padding: '3px 8px',
                       fontSize: '0.72rem',
                       fontWeight: 700,
                       cursor: 'pointer'
                     }
-                  }, markedDelete ? '↩ Undo' : '🗑 Delete')
+                  }, markedDelete ? '↩ Undo' : '📁 Archive')
                 ),
                 // Row index
                 canDeleteRows && React.createElement('td', {

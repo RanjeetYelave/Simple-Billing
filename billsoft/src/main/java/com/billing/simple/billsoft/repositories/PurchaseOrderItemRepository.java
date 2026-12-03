@@ -12,4 +12,11 @@ public interface PurchaseOrderItemRepository extends JpaRepository<PurchaseOrder
     List<PurchaseOrderItem> findByPurchaseOrderId(Long purchaseOrderId);
 
     boolean existsByProductId(Long productId);
+
+    @org.springframework.data.jpa.repository.Query("SELECT COUNT(poi) > 0 FROM PurchaseOrderItem poi JOIN poi.purchaseOrder po " +
+            "WHERE poi.productId = :productId AND po.status IN (" +
+            "com.billing.simple.billsoft.entities.PurchaseOrderStatus.DRAFT, " +
+            "com.billing.simple.billsoft.entities.PurchaseOrderStatus.ISSUED, " +
+            "com.billing.simple.billsoft.entities.PurchaseOrderStatus.PARTIALLY_RECEIVED)")
+    boolean existsOpenPurchaseOrderForProduct(@org.springframework.data.repository.query.Param("productId") Long productId);
 }

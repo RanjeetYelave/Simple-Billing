@@ -64,7 +64,7 @@ public interface ProductRepository extends JpaRepository<Product, Long> {
 
     long countByFirmId(Long firmId);
 
-    @Query("SELECT DISTINCT p.category FROM Product p WHERE p.firmId = :firmId AND (p.inInventory IS NULL OR p.inInventory = true) AND p.category IS NOT NULL AND TRIM(p.category) != '' ORDER BY p.category ASC")
+    @Query("SELECT DISTINCT p.category FROM Product p WHERE p.firmId = :firmId AND (p.isArchived IS NULL OR p.isArchived = false) AND (p.inInventory IS NULL OR p.inInventory = true) AND p.category IS NOT NULL AND TRIM(p.category) != '' ORDER BY p.category ASC")
     List<String> findDistinctCategoriesByFirmId(@Param("firmId") Long firmId);
 
     List<Product> findTop5ByFirmIdAndNameContainingIgnoreCaseOrderByNameAsc(Long firmId, String name);

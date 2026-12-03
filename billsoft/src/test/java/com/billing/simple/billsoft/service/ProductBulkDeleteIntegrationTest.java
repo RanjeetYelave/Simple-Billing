@@ -39,6 +39,8 @@ class ProductBulkDeleteIntegrationTest {
     @Autowired private PurchaseOrderRepository purchaseOrderRepo;
     @Autowired private PurchaseOrderItemRepository purchaseOrderItemRepo;
     @Autowired private PartyRepository partyRepo;
+    @Autowired private InvoiceService invoiceService;
+    @Autowired private PurchaseOrderService purchaseOrderService;
 
     private FirmDetails firm1;
     private FirmDetails firm2;
@@ -83,10 +85,10 @@ class ProductBulkDeleteIntegrationTest {
         Map<String, Object> preview = productService.previewBulkDeletion(
                 List.of(pDel1.getId(), pDel2.getId()), firm1.getId());
         @SuppressWarnings("unchecked")
-        List<Map<String, Object>> deletable = (List<Map<String, Object>>) preview.get("deletable");
+        List<Map<String, Object>> archivable = (List<Map<String, Object>>) preview.get("archivable");
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> blocked = (List<Map<String, Object>>) preview.get("blocked");
-        assertEquals(2, deletable.size());
+        assertEquals(2, archivable.size());
         assertTrue(blocked.isEmpty());
 
         ProductBulkUpdateItemDto upd = ProductBulkUpdateItemDto.builder()
@@ -96,29 +98,30 @@ class ProductBulkDeleteIntegrationTest {
 
         ProductBulkUpdateResponseDto res = productService.applyBulkOperations(
                 List.of(upd),
-                List.of(pDel1.getId(), pDel2.getId(), pDel2.getId()), // includes duplicate id
+                List.of(pDel1.getId(), pDel2.getId(), pDel2.getId()), // includes duplicate id; must archive, not physically delete
                 List.of(),
                 firm1.getId());
 
         assertEquals(1, res.getUpdatedCount());
-        assertEquals(2, res.getDeletedCount());
-        assertEquals(0, res.getArchivedCount());
+        assertEquals(0, res.getDeletedCount());
+        assertEquals(2, res.getArchivedCount());
         assertEquals(0, new BigDecimal("125.00").compareTo(productRepo.findById(pEdit.getId()).orElseThrow().getPrice()));
-        assertTrue(productRepo.findById(pDel1.getId()).isEmpty());
-        assertTrue(productRepo.findById(pDel2.getId()).isEmpty());
+        assertTrue(Boolean.TRUE.equals(productRepo.findById(pDel1.getId()).orElseThrow().getIsArchived()));
+        assertTrue(Boolean.TRUE.equals(productRepo.findById(pDel2.getId()).orElseThrow().getIsArchived()));
 
-        // Repeated deletion request should remain idempotent and not fail
+        // Repeated archive request should remain idempotent and not fail
         ProductBulkUpdateResponseDto repeat = productService.applyBulkOperations(
                 List.of(), List.of(pDel1.getId()), List.of(), firm1.getId());
         assertEquals(0, repeat.getDeletedCount());
+        assertEquals(0, repeat.getArchivedCount());
     }
 
     @Test
-    void blocksDeletionWhenInvoiceStockMovementOrPurchaseExistsAndSupportsArchiveFallback() {
+    void blocksArchivingWhenOpenPurchaseOrderExistsAndAllowsHistoricalRecords() {
         Product pInvoice = createProduct(firm1.getId(), "Invoiced Item", new BigDecimal("200.00"));
         Product pStock = createProduct(firm1.getId(), "Stocked Item", new BigDecimal("150.00"));
-        Product pPo = createProduct(firm1.getId(), "PO Item", new BigDecimal("300.00"));
-        Product pSafe = createProduct(firm1.getId(), "Safe Item", new BigDecimal("90.00"));
+        Product pOpenPo = createProduct(firm1.getId(), "Open PO Item", new BigDecimal("300.00"));
+        Product pReceivedPo = createProduct(firm1.getId(), "Received PO Item", new BigDecimal("90.00"));
 
         Customer cust = customerRepo.save(Customer.builder().firmId(firm1.getId()).name("Test Customer").build());
         Invoice inv = invoiceRepo.save(Invoice.builder()
@@ -148,48 +151,70 @@ class ProductBulkDeleteIntegrationTest {
                 .build());
 
         Party supplier = partyRepo.save(Party.builder().firmId(firm1.getId()).name("Test Supplier").build());
-        PurchaseOrder po = purchaseOrderRepo.save(PurchaseOrder.builder()
+        PurchaseOrder openPo = purchaseOrderRepo.save(PurchaseOrder.builder()
                 .firmId(firm1.getId())
-                .poNumber("PO-BD-1")
+                .poNumber("PO-BD-OPEN")
+                .status(PurchaseOrderStatus.ISSUED)
                 .party(supplier)
                 .partyName(supplier.getName())
                 .build());
         purchaseOrderItemRepo.save(PurchaseOrderItem.builder()
-                .purchaseOrder(po)
-                .productId(pPo.getId())
-                .productName(pPo.getName())
+                .purchaseOrder(openPo)
+                .productId(pOpenPo.getId())
+                .productName(pOpenPo.getName())
                 .quantity(new BigDecimal("10"))
                 .unitPrice(new BigDecimal("300.00"))
                 .build());
 
+        PurchaseOrder receivedPo = purchaseOrderRepo.save(PurchaseOrder.builder()
+                .firmId(firm1.getId())
+                .poNumber("PO-BD-RCVD")
+                .status(PurchaseOrderStatus.RECEIVED)
+                .party(supplier)
+                .partyName(supplier.getName())
+                .build());
+        purchaseOrderItemRepo.save(PurchaseOrderItem.builder()
+                .purchaseOrder(receivedPo)
+                .productId(pReceivedPo.getId())
+                .productName(pReceivedPo.getName())
+                .quantity(new BigDecimal("5"))
+                .unitPrice(new BigDecimal("90.00"))
+                .build());
+
         Map<String, Object> preview = productService.previewBulkDeletion(
-                List.of(pInvoice.getId(), pStock.getId(), pPo.getId(), pSafe.getId()), firm1.getId());
+                List.of(pInvoice.getId(), pStock.getId(), pOpenPo.getId(), pReceivedPo.getId()), firm1.getId());
         @SuppressWarnings("unchecked")
-        List<Map<String, Object>> deletable = (List<Map<String, Object>>) preview.get("deletable");
+        List<Map<String, Object>> archivable = (List<Map<String, Object>>) preview.get("archivable");
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> blocked = (List<Map<String, Object>>) preview.get("blocked");
 
-        assertEquals(1, deletable.size());
-        assertEquals(pSafe.getId(), deletable.get(0).get("productId"));
-        assertEquals(3, blocked.size());
+        assertEquals(3, archivable.size());
+        assertEquals(1, blocked.size());
+        assertEquals(pOpenPo.getId(), blocked.get(0).get("productId"));
 
-        // Attempting physical delete on blocked product must reject
+        // Attempting to archive product with an open PO must reject
         assertThrows(IllegalStateException.class, () ->
-                productService.applyBulkOperations(List.of(), List.of(pInvoice.getId()), List.of(), firm1.getId()));
+                productService.applyBulkOperations(List.of(), List.of(), List.of(pOpenPo.getId()), firm1.getId()));
+        assertThrows(IllegalStateException.class, () ->
+                productService.archive(pOpenPo.getId(), "Should block"));
 
-        // Mixed: safe delete + explicit archive fallback for pInvoice & pStock
-        ProductBulkUpdateResponseDto mixed = productService.applyBulkOperations(
+        // Archiving products with only historical completed records succeeds
+        ProductBulkUpdateResponseDto archived = productService.applyBulkOperations(
                 List.of(),
-                List.of(pSafe.getId()),
-                List.of(pInvoice.getId(), pStock.getId()),
+                List.of(),
+                List.of(pInvoice.getId(), pStock.getId(), pReceivedPo.getId()),
                 firm1.getId());
 
-        assertEquals(1, mixed.getDeletedCount());
-        assertEquals(2, mixed.getArchivedCount());
-        assertTrue(productRepo.findById(pSafe.getId()).isEmpty());
+        assertEquals(0, archived.getDeletedCount());
+        assertEquals(3, archived.getArchivedCount());
         assertTrue(Boolean.TRUE.equals(productRepo.findById(pInvoice.getId()).orElseThrow().getIsArchived()));
         assertTrue(Boolean.TRUE.equals(productRepo.findById(pStock.getId()).orElseThrow().getIsArchived()));
-        assertFalse(Boolean.TRUE.equals(productRepo.findById(pPo.getId()).orElseThrow().getIsArchived()));
+        assertTrue(Boolean.TRUE.equals(productRepo.findById(pReceivedPo.getId()).orElseThrow().getIsArchived()));
+        assertFalse(Boolean.TRUE.equals(productRepo.findById(pOpenPo.getId()).orElseThrow().getIsArchived()));
+
+        // Stock adjustment on an archived product must be rejected
+        assertThrows(IllegalStateException.class, () ->
+                productService.adjustStock(pStock.getId(), new BigDecimal("2"), "ADD", "Should reject"));
     }
 
     @Test
@@ -197,5 +222,41 @@ class ProductBulkDeleteIntegrationTest {
         Product otherFirmProduct = createProduct(firm2.getId(), "Other Firm Product", new BigDecimal("50.00"));
         assertThrows(TenantSecurityException.class, () ->
                 productService.previewBulkDeletion(List.of(otherFirmProduct.getId()), firm2.getId()));
+    }
+
+    @Test
+    void rejectsArchivedProductInNewInvoiceAndPurchaseOrder() {
+        Product archivedProd = createProduct(firm1.getId(), "Archived Operational Item", new BigDecimal("120.00"));
+        productService.archive(archivedProd.getId(), "Discontinued");
+
+        Customer cust = customerRepo.save(Customer.builder().firmId(firm1.getId()).name("Buyer Co").build());
+        com.billing.simple.billsoft.dtos.InvoiceRequest invReq = new com.billing.simple.billsoft.dtos.InvoiceRequest();
+        invReq.setFirmId(firm1.getId());
+        invReq.setCustomerId(cust.getId());
+        invReq.setStatus(InvoiceStatus.FINAL);
+        com.billing.simple.billsoft.dtos.InvoiceRequestItem invItem = new com.billing.simple.billsoft.dtos.InvoiceRequestItem();
+        invItem.setProductId(archivedProd.getId());
+        invItem.setProductName(archivedProd.getName());
+        invItem.setQty(1);
+        invItem.setPricePerUnit(new BigDecimal("120.00"));
+        invReq.setItems(List.of(invItem));
+
+        assertThrows(IllegalStateException.class, () -> invoiceService.createInvoice(invReq));
+
+        Party supplier = partyRepo.save(Party.builder().firmId(firm1.getId()).name("Supplier Co").build());
+        PurchaseOrder newPo = PurchaseOrder.builder()
+                .firmId(firm1.getId())
+                .party(supplier)
+                .partyName(supplier.getName())
+                .status(PurchaseOrderStatus.DRAFT)
+                .items(List.of(PurchaseOrderItem.builder()
+                        .productId(archivedProd.getId())
+                        .productName(archivedProd.getName())
+                        .quantity(new BigDecimal("5"))
+                        .unitPrice(new BigDecimal("80.00"))
+                        .build()))
+                .build();
+
+        assertThrows(IllegalStateException.class, () -> purchaseOrderService.createPurchaseOrder(newPo));
     }
 }

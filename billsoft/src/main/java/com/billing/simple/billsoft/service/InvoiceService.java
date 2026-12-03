@@ -786,6 +786,14 @@ public class InvoiceService {
                 throw new com.billing.simple.billsoft.security.TenantSecurityException(
                         "One or more products referenced do not exist or belong to a different firm.");
             }
+            if (req != null) {
+                for (Product p : found) {
+                    if (Boolean.TRUE.equals(p.getIsArchived())) {
+                        throw new IllegalStateException(
+                                "Cannot use archived product '" + p.getName() + "' in a new invoice or quotation. Restore it first.");
+                    }
+                }
+            }
             return found;
         }
         if (forUpdate) {

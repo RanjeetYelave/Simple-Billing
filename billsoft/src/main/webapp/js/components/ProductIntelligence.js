@@ -4035,30 +4035,30 @@
   // ═══════════════════════════════════════════════════════════════════
   // 5B. INVENTORY BULK EDIT MODAL (Reconciliation & Attribute Update)
   // ═══════════════════════════════════════════════════════════════════
-  // Shared Deletion & Archive Fallback Summary Renderer for Bulk Edit Review Modals
-  function renderBulkDeletionSummarySection({ deletionPreview, archiveConfirmedIds = [], onToggleArchiveId }) {
+  // Shared Archive Summary Renderer for Bulk Edit Review Modals
+  function renderBulkDeletionSummarySection({ deletionPreview }) {
     if (!deletionPreview) return null;
-    const deletable = deletionPreview.deletable || [];
+    const archivable = deletionPreview.archivable || deletionPreview.deletable || [];
     const blocked = deletionPreview.blocked || [];
-    if (deletable.length === 0 && blocked.length === 0) return null;
+    if (archivable.length === 0 && blocked.length === 0) return null;
 
     return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 12 } },
-      deletable.length > 0 && React.createElement('div', {
+      archivable.length > 0 && React.createElement('div', {
         style: {
           padding: '12px 14px',
           borderRadius: 10,
-          background: 'rgba(239, 68, 68, 0.08)',
-          border: '1px solid rgba(239, 68, 68, 0.28)'
+          background: 'rgba(245, 158, 11, 0.08)',
+          border: '1px solid rgba(245, 158, 11, 0.32)'
         }
       },
-        React.createElement('h5', { style: { margin: '0 0 6px', fontSize: '0.88rem', fontWeight: 700, color: '#b91c1c' } },
-          `🗑️ Products Marked for Permanent Deletion (${deletable.length})`
+        React.createElement('h5', { style: { margin: '0 0 6px', fontSize: '0.88rem', fontWeight: 700, color: '#b45309' } },
+          `📁 Products Marked for Archiving (${archivable.length})`
         ),
         React.createElement('p', { style: { margin: '0 0 8px', fontSize: '0.78rem', color: 'var(--text-secondary)' } },
-          'These products have no dependent invoices, purchases, sales returns, or stock movements and will be permanently deleted.'
+          'These products will be archived and hidden from active billing/inventory selection. Historical invoices, quotations, purchase orders, and stock reports remain intact, and you can restore them anytime.'
         ),
         React.createElement('ul', { style: { margin: 0, paddingLeft: 18, fontSize: '0.8rem', color: 'var(--text-primary)' } },
-          deletable.map(item => React.createElement('li', { key: item.productId, style: { marginBottom: 3 } },
+          archivable.map(item => React.createElement('li', { key: item.productId, style: { marginBottom: 3 } },
             React.createElement('strong', null, item.name),
             item.sku ? ` (SKU: ${item.sku})` : '',
             item.category ? ` • ${item.category}` : ''
@@ -4070,48 +4070,34 @@
         style: {
           padding: '12px 14px',
           borderRadius: 10,
-          background: 'rgba(245, 158, 11, 0.09)',
-          border: '1px solid rgba(245, 158, 11, 0.35)'
+          background: 'rgba(239, 68, 68, 0.08)',
+          border: '1px solid rgba(239, 68, 68, 0.3)'
         }
       },
-        React.createElement('h5', { style: { margin: '0 0 6px', fontSize: '0.88rem', fontWeight: 700, color: '#b45309' } },
-          `⚠️ Products That Cannot Be Physically Deleted (${blocked.length})`
+        React.createElement('h5', { style: { margin: '0 0 6px', fontSize: '0.88rem', fontWeight: 700, color: '#b91c1c' } },
+          `⚠️ Products Blocked from Archiving (${blocked.length})`
         ),
         React.createElement('p', { style: { margin: '0 0 10px', fontSize: '0.78rem', color: 'var(--text-secondary)', lineHeight: 1.45 } },
-          'Existing invoices, purchase orders, sales returns, or stock movements prevent permanent deletion so historical reports remain accurate. You may optionally archive them instead.'
+          'Unresolved pending transactions (such as open purchase orders) prevent archiving these products. Complete or cancel those pending transactions first.'
         ),
         React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
-          blocked.map(item => {
-            const isArchivedOptIn = archiveConfirmedIds.includes(item.productId);
-            return React.createElement('div', {
-              key: item.productId,
-              style: {
-                display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10,
-                padding: '8px 10px', borderRadius: 8, background: 'var(--bg-card)', border: '1px solid var(--border)'
-              }
-            },
-              React.createElement('div', null,
-                React.createElement('div', { style: { fontWeight: 700, fontSize: '0.82rem' } },
-                  item.name,
-                  item.sku ? React.createElement('span', { style: { fontWeight: 400, color: 'var(--text-secondary)' } }, ` (${item.sku})`) : null
-                ),
-                React.createElement('div', { style: { fontSize: '0.75rem', color: '#b45309' } },
-                  item.reasonSummary || 'Dependent business records exist.'
-                )
+          blocked.map(item => React.createElement('div', {
+            key: item.productId,
+            style: {
+              display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10,
+              padding: '8px 10px', borderRadius: 8, background: 'var(--bg-card)', border: '1px solid var(--border)'
+            }
+          },
+            React.createElement('div', null,
+              React.createElement('div', { style: { fontWeight: 700, fontSize: '0.82rem' } },
+                item.name,
+                item.sku ? React.createElement('span', { style: { fontWeight: 400, color: 'var(--text-secondary)' } }, ` (${item.sku})`) : null
               ),
-              React.createElement('label', {
-                style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.78rem', fontWeight: 600, cursor: 'pointer', margin: 0 }
-              },
-                React.createElement('input', {
-                  type: 'checkbox',
-                  'data-testid': `archive-fallback-checkbox-${item.productId}`,
-                  checked: isArchivedOptIn,
-                  onChange: () => onToggleArchiveId && onToggleArchiveId(item.productId)
-                }),
-                'Archive instead'
+              React.createElement('div', { style: { fontSize: '0.75rem', color: '#b91c1c' } },
+                item.reasonSummary || 'Unresolved pending transactions exist.'
               )
-            );
-          })
+            )
+          ))
         )
       )
     );
@@ -4290,7 +4276,7 @@
       setErrorMsg(null);
       const effectiveUpdateIds = changedProductIds.filter(id => !markedDeleteIds.includes(id));
       if (effectiveUpdateIds.length === 0 && markedDeleteIds.length === 0) {
-        setErrorMsg('No modifications or deletions selected.');
+        setErrorMsg('No modifications or archive selections made.');
         return;
       }
 
@@ -4377,11 +4363,11 @@
           return row;
         });
 
-        const deleteIds = deletionPreview && Array.isArray(deletionPreview.deletable)
-          ? deletionPreview.deletable.map(d => d.productId)
+        const archiveIds = deletionPreview
+          ? (deletionPreview.archivable || deletionPreview.deletable || []).map(d => d.productId)
           : [];
-        const payload = (deleteIds.length > 0 || archiveConfirmedIds.length > 0)
-          ? { updates, deleteIds, archiveFallbackIds: archiveConfirmedIds }
+        const payload = archiveIds.length > 0
+          ? { updates, archiveFallbackIds: archiveIds }
           : updates;
 
         const resp = await API.products.updateBulk(payload);
@@ -4521,8 +4507,8 @@
         },
           React.createElement('div', { style: { fontSize: '0.82rem', color: 'var(--text-secondary)' } },
             (changedProductIds.length > 0 || markedDeleteIds.length > 0)
-              ? `✏️ ${changedProductIds.filter(id => !markedDeleteIds.includes(id)).length} modified • 🗑️ ${markedDeleteIds.length} marked for deletion`
-              : 'No modifications made yet. Click any cell to edit or mark rows for deletion.'
+              ? `✏️ ${changedProductIds.filter(id => !markedDeleteIds.includes(id)).length} modified • 📁 ${markedDeleteIds.length} marked for archiving`
+              : 'No modifications made yet. Click any cell to edit or mark rows for archiving.'
           ),
           React.createElement('div', { style: { display: 'flex', gap: 10, alignItems: 'center' } },
             React.createElement('button', {
@@ -4622,8 +4608,7 @@
                 onClick: handleConfirmSave,
                 disabled: saving || (
                   changedProductIds.filter(id => !markedDeleteIds.includes(id)).length === 0
-                  && (!deletionPreview || (deletionPreview.deletable || []).length === 0)
-                  && archiveConfirmedIds.length === 0
+                  && (!deletionPreview || ((deletionPreview.archivable || deletionPreview.deletable || []).length === 0))
                 ),
                 style: { fontWeight: 700 }
               },
@@ -4927,7 +4912,7 @@
       setErrorMsg(null);
       const effectiveUpdateIds = changedProductIds.filter(id => !markedDeleteIds.includes(id));
       if (effectiveUpdateIds.length === 0 && markedDeleteIds.length === 0) {
-        setErrorMsg('No modifications or deletions selected. Edit cells or mark rows for deletion to save.');
+        setErrorMsg('No modifications or archive selections made. Edit cells or mark rows for archiving to save.');
         return;
       }
 
@@ -5011,11 +4996,11 @@
           return row;
         });
 
-        const deleteIds = deletionPreview && Array.isArray(deletionPreview.deletable)
-          ? deletionPreview.deletable.map(d => d.productId)
+        const archiveIds = deletionPreview
+          ? (deletionPreview.archivable || deletionPreview.deletable || []).map(d => d.productId)
           : [];
-        const payload = (deleteIds.length > 0 || archiveConfirmedIds.length > 0)
-          ? { updates, deleteIds, archiveFallbackIds: archiveConfirmedIds }
+        const payload = archiveIds.length > 0
+          ? { updates, archiveFallbackIds: archiveIds }
           : updates;
 
         const resp = await API.products.updateBulk(payload);
@@ -5187,8 +5172,8 @@
         },
           React.createElement('div', { style: { fontSize: '0.82rem', color: 'var(--text-secondary)' } },
             (changedProductIds.length > 0 || markedDeleteIds.length > 0)
-              ? `✏️ ${changedProductIds.filter(id => !markedDeleteIds.includes(id)).length} modified • 🗑️ ${markedDeleteIds.length} marked for deletion`
-              : 'No modifications made yet. Click any cell to edit or mark rows for deletion.'
+              ? `✏️ ${changedProductIds.filter(id => !markedDeleteIds.includes(id)).length} modified • 📁 ${markedDeleteIds.length} marked for archiving`
+              : 'No modifications made yet. Click any cell to edit or mark rows for archiving.'
           ),
           React.createElement('div', { style: { display: 'flex', gap: 10, alignItems: 'center' } },
             React.createElement('button', {
@@ -5293,8 +5278,7 @@
                 onClick: handleConfirmSave,
                 disabled: saving || (
                   changedProductIds.filter(id => !markedDeleteIds.includes(id)).length === 0
-                  && (!deletionPreview || (deletionPreview.deletable || []).length === 0)
-                  && archiveConfirmedIds.length === 0
+                  && (!deletionPreview || ((deletionPreview.archivable || deletionPreview.deletable || []).length === 0))
                 ),
                 style: { fontWeight: 700, padding: '10px 24px' }
               },

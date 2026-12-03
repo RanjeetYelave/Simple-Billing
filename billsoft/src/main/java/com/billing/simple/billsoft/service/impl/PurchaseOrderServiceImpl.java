@@ -124,6 +124,13 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
                         throw new com.billing.simple.billsoft.security.TenantSecurityException(
                                 "Referenced product does not belong to the current firm: " + item.getProductId());
                     }
+                    productRepository.findByIdAndFirmId(item.getProductId(), po.getFirmId())
+                            .ifPresent(p -> {
+                                if (Boolean.TRUE.equals(p.getIsArchived())) {
+                                    throw new IllegalStateException(
+                                            "Cannot add archived product '" + p.getName() + "' to a purchase order. Restore it first.");
+                                }
+                            });
                 }
                 item.setPurchaseOrder(po);
             }
@@ -344,6 +351,16 @@ public class PurchaseOrderServiceImpl implements PurchaseOrderService {
                     if (!productRepository.existsByIdAndFirmId(item.getProductId(), existing.getFirmId())) {
                         throw new com.billing.simple.billsoft.security.TenantSecurityException(
                                 "Referenced product does not belong to the current firm: " + item.getProductId());
+                    }
+                    boolean isExistingLine = item.getId() != null && existingItemsById.containsKey(item.getId());
+                    if (!isExistingLine) {
+                        productRepository.findByIdAndFirmId(item.getProductId(), existing.getFirmId())
+                                .ifPresent(p -> {
+                                    if (Boolean.TRUE.equals(p.getIsArchived())) {
+                                        throw new IllegalStateException(
+                                                "Cannot add archived product '" + p.getName() + "' to a purchase order. Restore it first.");
+                                    }
+                                });
                     }
                 }
                 // Preserve received quantity if this line item was already received

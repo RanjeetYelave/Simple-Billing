@@ -321,7 +321,7 @@ public class ProductArchiveAndHistoricalIntegrityTest {
                 .firmId(firm1Id)
                 .poNumber("PO-2026-ARCHIVE-01")
                 .poDate(LocalDate.now())
-                .status(PurchaseOrderStatus.ISSUED)
+                .status(PurchaseOrderStatus.RECEIVED)
                 .party(vendor)
                 .partyName(vendor.getName())
                 .subtotalWithoutTax(new BigDecimal("42000.00"))

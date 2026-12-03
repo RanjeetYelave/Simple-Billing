@@ -211,6 +211,38 @@
       <div class="card-title">Recent Activity & Diagnostic Log</div>
       <div class="log-box" id="recentLogBox">Loading diagnostic log messages...</div>
     </div>
+
+    <div class="card full-width" id="offlineActivityCard">
+      <div class="card-title" style="display:flex;justify-content:space-between;align-items:center;">
+        <span>Developer Access — Offline Activity</span>
+        <span id="devAccessBadge" style="font-size:11px;color:#94a3b8;">Locked</span>
+      </div>
+      <div id="devPinGate" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+        <input id="devPinInput" type="password" placeholder="Enter Developer PIN" style="flex:1;min-width:180px;background:#0f172a;border:1px solid #334155;color:#f8fafc;padding:7px 10px;border-radius:6px;font-size:12px;" />
+        <button class="btn primary" onclick="unlockOfflineDev()">Unlock Activity</button>
+        <span id="devPinErr" style="color:#f87171;font-size:12px;"></span>
+      </div>
+      <div id="offlineActivityPanel" style="display:none;margin-top:8px;">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;align-items:center;">
+          <input id="actSearch" type="text" placeholder="Search operation, traceId, error..." oninput="loadOfflineActivity()" style="flex:1;min-width:160px;background:#0f172a;border:1px solid #334155;color:#f8fafc;padding:6px 9px;border-radius:6px;font-size:12px;" />
+          <select id="actFilter" onchange="loadOfflineActivity()" style="background:#0f172a;border:1px solid #334155;color:#f8fafc;padding:6px 8px;border-radius:6px;font-size:12px;">
+            <option value="ALL">All</option>
+            <option value="ERRORS">Errors</option>
+            <option value="WARNINGS">Warnings</option>
+            <option value="REQUESTS">Requests</option>
+            <option value="BACKEND">Backend</option>
+            <option value="FRONTEND">Frontend</option>
+            <option value="ELECTRON">Electron</option>
+          </select>
+          <button class="btn" onclick="loadOfflineActivity()">Refresh</button>
+          <button class="btn" onclick="exportOfflineActivity()">Export JSON</button>
+          <button class="btn" onclick="lockOfflineDev()">Lock</button>
+        </div>
+        <div id="actMetrics" style="font-size:11px;color:#94a3b8;margin-bottom:8px;"></div>
+        <div id="actList" class="log-box" style="max-height:180px;overflow-y:auto;"></div>
+        <div id="actTraceBox" class="log-box" style="max-height:150px;overflow-y:auto;margin-top:8px;display:none;"></div>
+      </div>
+    </div>
   </div>
 
   <div class="actions">
@@ -272,8 +304,86 @@
       }
     }
 
+    async function checkOfflineDevStatus() {
+      if (!window.rupeeDesktop || !window.rupeeDesktop.developerAccess) return;
+      const st = await window.rupeeDesktop.developerAccess.status();
+      applyDevState(Boolean(st && st.unlocked));
+    }
+
+    function applyDevState(unlocked) {
+      document.getElementById('devAccessBadge').textContent = unlocked ? 'Unlocked' : 'Locked';
+      document.getElementById('devAccessBadge').style.color = unlocked ? '#10b981' : '#94a3b8';
+      document.getElementById('devPinGate').style.display = unlocked ? 'none' : 'flex';
+      document.getElementById('offlineActivityPanel').style.display = unlocked ? 'block' : 'none';
+      if (unlocked) loadOfflineActivity();
+    }
+
+    async function unlockOfflineDev() {
+      const pin = document.getElementById('devPinInput').value;
+      const errEl = document.getElementById('devPinErr');
+      errEl.textContent = '';
+      const res = await window.rupeeDesktop.developerAccess.verify(pin);
+      if (res && res.unlocked) {
+        document.getElementById('devPinInput').value = '';
+        applyDevState(true);
+      } else {
+        errEl.textContent = (res && res.error) || 'Invalid PIN';
+      }
+    }
+
+    async function lockOfflineDev() {
+      await window.rupeeDesktop.developerAccess.lock();
+      applyDevState(false);
+    }
+
+    async function loadOfflineActivity() {
+      if (!window.rupeeDesktop || !window.rupeeDesktop.activity) return;
+      const filter = document.getElementById('actFilter').value;
+      const search = document.getElementById('actSearch').value;
+      const res = await window.rupeeDesktop.activity.list({ filter, search, page: 0, size: 50 });
+      if (!res || res.error) return;
+      document.getElementById('actMetrics').textContent =
+        `Total: ${res.totalCount || 0} | Errors: ${res.errorCount || 0} | Avg Duration: ${res.avgDurationMs || 0} ms | Storage: ${Math.round((res.storageBytes || 0) / 1024)} KB`;
+      const listEl = document.getElementById('actList');
+      const events = res.events || [];
+      if (events.length === 0) {
+        listEl.textContent = 'No Activity events recorded for this filter.';
+        return;
+      }
+      listEl.innerHTML = events.map(e => {
+        const ts = e.timestampIso ? e.timestampIso.slice(11, 23) : '';
+        const dur = typeof e.durationMs === 'number' ? `${e.durationMs}ms` : '-';
+        const color = e.status === 'FAILURE' || e.status === 'INCOMPLETE' ? '#f87171' : (e.status === 'WARNING' ? '#fbbf24' : '#34d399');
+        return `<div style="padding:4px 6px;border-bottom:1px solid #1e293b;cursor:pointer;display:flex;justify-content:space-between;gap:8px;" onclick="inspectOfflineTrace('${e.traceId || ''}')">
+          <span><strong style="color:${color}">[${e.status || 'INFO'}]</strong> ${ts} · ${e.source || ''} · ${e.component || ''}: ${e.operation || ''}</span>
+          <span style="color:#94a3b8;">${dur}</span>
+        </div>`;
+      }).join('');
+    }
+
+    async function inspectOfflineTrace(traceId) {
+      if (!traceId || !window.rupeeDesktop || !window.rupeeDesktop.activity) return;
+      const res = await window.rupeeDesktop.activity.trace(traceId);
+      const box = document.getElementById('actTraceBox');
+      box.style.display = 'block';
+      const evts = (res && res.events) || [];
+      box.textContent = `Trace ${traceId} (${evts.length} events${res && res.incomplete ? ' - INCOMPLETE' : ''}):\n` +
+        evts.map(e => `  - [${e.status}] ${e.component}.${e.operation} (${e.durationMs ?? '-'}ms)${e.errorMessage ? ' -> ' + e.errorMessage : ''}`).join('\n');
+    }
+
+    async function exportOfflineActivity() {
+      if (!window.rupeeDesktop || !window.rupeeDesktop.activity) return;
+      const pkg = await window.rupeeDesktop.activity.exportPackage({ scope: 'full' });
+      const blob = new Blob([JSON.stringify(pkg, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `rupeecrm-diagnostics-${Date.now()}.json`;
+      a.click();
+    }
+
     // Refresh immediately and poll every 5 seconds
     refreshDiagnostics();
+    checkOfflineDevStatus();
     setInterval(refreshDiagnostics, 5000);
   </script>
 </body>

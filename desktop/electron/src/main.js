@@ -54,6 +54,15 @@ const crypto = require('crypto');
 const { pathToFileURL } = require('url');
 const child_process = require('child_process');
 const { createRendererWatchdog, buildRecoveryHtml } = require('./rendererWatchdog');
+const { createActivityStore, verifyDeveloperPinOffline } = require('./activityStore');
+let activityStore = null;
+let offlineDeveloperUnlocked = false;
+function getActivityStore() {
+  if (!activityStore && dirs && dirs.dataDir) {
+    activityStore = createActivityStore({ dataDir: dirs.dataDir, appVersion: app ? app.getVersion() : '1.0.0' });
+  }
+  return activityStore;
+}
 
 // Ephemeral 256-bit loopback bridge authentication secret (per-launch)
 const INTERNAL_BRIDGE_SECRET = process.env.RUPEECRM_INTERNAL_BRIDGE_SECRET || crypto.randomBytes(32).toString('hex');
@@ -1041,7 +1050,32 @@ function createMainWindow() {
   });
 
   mainWindow.webContents.on('render-process-gone', (event, details) => {
+    const store = getActivityStore();
+    if (store) {
+      store.record({
+        source: 'ELECTRON',
+        category: 'LIFECYCLE',
+        component: 'ElectronRenderer',
+        operation: 'RendererProcessGone',
+        status: 'FAILURE',
+        errorMessage: `Renderer exited: reason=${details && details.reason}, exitCode=${details && details.exitCode}`
+      });
+    }
     rendererWatchdog.onRenderProcessGone(details && details.reason, details && details.exitCode);
+  });
+
+  mainWindow.on('unresponsive', () => {
+    const store = getActivityStore();
+    if (store) {
+      store.record({
+        source: 'ELECTRON',
+        category: 'LIFECYCLE',
+        component: 'ElectronRenderer',
+        operation: 'RendererUnresponsive',
+        status: 'WARNING',
+        errorMessage: 'Main window renderer became unresponsive.'
+      });
+    }
   });
 
   mainWindow.on('closed', () => {
@@ -1119,6 +1153,7 @@ function createMainWindow() {
             <div class="timer" id="timer-text">Elapsed: 0s (checking health...)</div>
             <div class="actions" id="action-buttons">
               <button class="btn" onclick="pollHealth()">Reconnect Now</button>
+              <button class="btn btn-outline" data-testid="developer-access-btn" onclick="window.rupeeDesktop && window.rupeeDesktop.developerAccess && window.rupeeDesktop.developerAccess.openWindow()">🛠️ Developer Access</button>
               <button class="btn btn-outline" onclick="location.reload()">Reload Window</button>
             </div>
           </div>
@@ -1358,6 +1393,60 @@ function registerIpcHandlers() {
 
   ipcMain.handle('system:open-logs', () => shell.openPath(dirs.logsDir));
   ipcMain.handle('system:open-data', () => shell.openPath(dirs.dataDir));
+
+  // Offline-capable Developer Access & Activity Diagnostics IPC
+  ipcMain.handle('developer-access:status', () => ({ unlocked: offlineDeveloperUnlocked }));
+  ipcMain.handle('developer-access:verify', (event, payload) => {
+    const ok = verifyDeveloperPinOffline(payload && payload.pin);
+    if (ok) offlineDeveloperUnlocked = true;
+    return { unlocked: ok, error: ok ? null : 'Invalid Developer Access PIN.' };
+  });
+  ipcMain.handle('developer-access:lock', () => {
+    offlineDeveloperUnlocked = false;
+    return { unlocked: false };
+  });
+  ipcMain.handle('developer-access:open-window', () => {
+    showDiagnosticsWindow();
+    return { opened: true };
+  });
+
+  ipcMain.handle('activity:list', (event, params) => {
+    if (!offlineDeveloperUnlocked) return { error: 'Developer Access is locked', events: [] };
+    const store = getActivityStore();
+    return store ? store.queryEvents(params || {}) : { events: [], totalCount: 0, errorCount: 0, avgDurationMs: 0 };
+  });
+  ipcMain.handle('activity:trace', (event, payload) => {
+    if (!offlineDeveloperUnlocked) return { error: 'Developer Access is locked', events: [] };
+    const store = getActivityStore();
+    return store ? store.getTrace(payload && payload.traceId) : { events: [], logs: [] };
+  });
+  ipcMain.handle('activity:export', (event, params) => {
+    if (!offlineDeveloperUnlocked) return { error: 'Developer Access is locked' };
+    const store = getActivityStore();
+    return store ? store.exportPackage(params || {}) : { events: [] };
+  });
+  ipcMain.handle('activity:clear', () => {
+    if (!offlineDeveloperUnlocked) return { error: 'Developer Access is locked' };
+    const store = getActivityStore();
+    if (store) store.clearAll();
+    return { cleared: true };
+  });
+  ipcMain.handle('activity:set-recording', (event, payload) => {
+    if (!offlineDeveloperUnlocked) return { error: 'Developer Access is locked' };
+    const store = getActivityStore();
+    const enabled = store ? store.setRecordingEnabled(payload && payload.enabled) : false;
+    return { recordingEnabled: enabled };
+  });
+  ipcMain.handle('activity:record', (event, events) => {
+    const store = getActivityStore();
+    if (!store) return { accepted: 0 };
+    const list = Array.isArray(events) ? events : [events];
+    let accepted = 0;
+    for (const item of list.slice(0, 50)) {
+      if (item && store.record(item)) accepted++;
+    }
+    return { accepted };
+  });
 
   ipcMain.handle('backend:restart', async () => {
     logMessage('Backend restart invoked via IPC');
@@ -1995,6 +2084,10 @@ async function quitApplication() {
 }
 
 app.on('before-quit', (event) => {
+  const store = getActivityStore();
+  if (store) {
+    store.record({ source: 'ELECTRON', category: 'LIFECYCLE', component: 'ElectronMain', operation: 'AppShutdown', status: 'SUCCESS' });
+  }
   if (!isQuitting) {
     event.preventDefault();
     quitApplication();
@@ -2027,6 +2120,11 @@ app.whenReady().then(async () => {
   }
 
   registerIpcHandlers();
+  const store = getActivityStore();
+  if (store) {
+    store.detectAbruptTerminationOnStartup();
+    store.record({ source: 'ELECTRON', category: 'LIFECYCLE', component: 'ElectronMain', operation: 'AppStartup', status: 'SUCCESS' });
+  }
   setupSystemTray();
 
   if (!startHidden) {

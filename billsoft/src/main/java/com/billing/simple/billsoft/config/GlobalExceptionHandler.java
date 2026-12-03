@@ -1,17 +1,57 @@
 package com.billing.simple.billsoft.config;
 
+import com.billing.simple.billsoft.activity.ActivityContext;
+import com.billing.simple.billsoft.activity.ActivityEvent;
+import com.billing.simple.billsoft.activity.ActivityRecorderService;
+import com.billing.simple.billsoft.activity.ActivitySanitizer;
 import com.billing.simple.billsoft.security.TenantSecurityException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
+import java.io.PrintWriter;
+import java.io.StringWriter;
 import java.util.HashMap;
 import java.util.Map;
 
 @ControllerAdvice
 public class GlobalExceptionHandler {
+
+    @Autowired(required = false)
+    private ActivityRecorderService activityRecorder;
+
+    private void recordException(Throwable exc, HttpStatus status) {
+        if (activityRecorder == null || exc == null) return;
+        try {
+            ActivityEvent evt = new ActivityEvent();
+            evt.setEventId(ActivityContext.newEventId());
+            evt.setTraceId(ActivityContext.currentTraceId());
+            evt.setParentEventId(ActivityContext.currentParentEventId());
+            evt.setSource("BACKEND");
+            evt.setCategory("EXCEPTION");
+            evt.setComponent("GlobalExceptionHandler");
+            evt.setOperation(exc.getClass().getSimpleName());
+            evt.setStatus(status.is5xxServerError() ? "FAILURE" : "WARNING");
+            evt.setHttpStatus(status.value());
+            evt.setExceptionClass(exc.getClass().getName());
+            evt.setErrorMessage(ActivitySanitizer.sanitizeText(exc.getMessage()));
+            Throwable root = exc;
+            while (root.getCause() != null && root.getCause() != root) {
+                root = root.getCause();
+            }
+            if (root != exc) {
+                evt.setRootCause(root.getClass().getName() + ": " + ActivitySanitizer.sanitizeText(root.getMessage()));
+            }
+            StringWriter sw = new StringWriter();
+            exc.printStackTrace(new PrintWriter(sw));
+            evt.setStackTrace(ActivitySanitizer.truncateAndSanitizeStack(sw.toString()));
+            activityRecorder.record(evt);
+        } catch (Throwable ignored) {
+        }
+    }
 
     @ExceptionHandler(MaxUploadSizeExceededException.class)
     public ResponseEntity<Map<String, String>> handleMaxSizeException(MaxUploadSizeExceededException exc) {
@@ -22,6 +62,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(com.billing.simple.billsoft.exception.InsufficientStockException.class)
     public ResponseEntity<Map<String, Object>> handleInsufficientStockException(com.billing.simple.billsoft.exception.InsufficientStockException exc) {
+        recordException(exc, HttpStatus.BAD_REQUEST);
         Map<String, Object> response = new HashMap<>();
         response.put("error", exc.getMessage());
         if (exc.getProductId() != null) response.put("productId", exc.getProductId());
@@ -47,6 +88,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, String>> handleIllegalArgumentException(IllegalArgumentException exc) {
+        recordException(exc, HttpStatus.BAD_REQUEST);
         Map<String, String> response = new HashMap<>();
         response.put("error", exc.getMessage());
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
@@ -54,6 +96,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(IllegalStateException.class)
     public ResponseEntity<Map<String, String>> handleIllegalStateException(IllegalStateException exc) {
+        recordException(exc, HttpStatus.BAD_REQUEST);
         Map<String, String> response = new HashMap<>();
         response.put("error", exc.getMessage());
         return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
@@ -83,6 +126,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(org.springframework.dao.DataIntegrityViolationException.class)
     public ResponseEntity<Map<String, String>> handleDataIntegrityViolation(
             org.springframework.dao.DataIntegrityViolationException exc) {
+        recordException(exc, HttpStatus.CONFLICT);
         Map<String, String> response = new HashMap<>();
         response.put("error", "Database constraint violation: duplicate record or conflicting counterparty link already exists");
         return ResponseEntity.status(HttpStatus.CONFLICT).body(response);

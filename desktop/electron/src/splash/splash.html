@@ -118,6 +118,7 @@
 
   <div class="error-actions" id="errorActions">
     <button class="btn" onclick="retryStartup()">Retry</button>
+    <button class="btn" data-testid="developer-access-btn" onclick="openDeveloperAccess()">🛠️ Developer Access</button>
     <button class="btn" onclick="openLogs()">View Logs</button>
   </div>
 
@@ -146,6 +147,12 @@
     function openLogs() {
       if (window.rupeeDesktop && window.rupeeDesktop.openLogsFolder) {
         window.rupeeDesktop.openLogsFolder();
+      }
+    }
+
+    function openDeveloperAccess() {
+      if (window.rupeeDesktop && window.rupeeDesktop.developerAccess && window.rupeeDesktop.developerAccess.openWindow) {
+        window.rupeeDesktop.developerAccess.openWindow();
       }
     }
   </script>

@@ -87,6 +87,22 @@ contextBridge.exposeInMainWorld('rupeeDesktop', {
     disconnect: () => ipcRenderer.invoke('telegram:disconnect')
   },
 
+  // Offline-capable Developer Access & Activity Diagnostics
+  developerAccess: {
+    status: () => ipcRenderer.invoke('developer-access:status'),
+    verify: (pin) => ipcRenderer.invoke('developer-access:verify', { pin }),
+    lock: () => ipcRenderer.invoke('developer-access:lock'),
+    openWindow: () => ipcRenderer.invoke('developer-access:open-window')
+  },
+  activity: {
+    list: (params) => ipcRenderer.invoke('activity:list', params),
+    trace: (traceId) => ipcRenderer.invoke('activity:trace', { traceId }),
+    exportPackage: (params) => ipcRenderer.invoke('activity:export', params),
+    clear: () => ipcRenderer.invoke('activity:clear'),
+    record: (events) => ipcRenderer.invoke('activity:record', events),
+    setRecording: (enabled) => ipcRenderer.invoke('activity:set-recording', { enabled })
+  },
+
   // Event Listeners for State Updates
   onBackendStateChange: (callback) => {
     if (typeof callback !== 'function') return () => {};

@@ -56,6 +56,9 @@ public class ProductService {
 	@org.springframework.beans.factory.annotation.Autowired(required = false)
 	private com.billing.simple.billsoft.repositories.PurchaseOrderReceiptItemRepository purchaseOrderReceiptItemRepo;
 
+	@org.springframework.beans.factory.annotation.Autowired(required = false)
+	private com.billing.simple.billsoft.activity.ActivityRecorderService activityRecorder;
+
 	@jakarta.persistence.PersistenceContext
 	private jakarta.persistence.EntityManager entityManager;
 
@@ -1158,23 +1161,28 @@ public class ProductService {
 
 	@Transactional
 	public Product archive(Long id, String reason) {
-		Long fid = com.billing.simple.billsoft.security.TenantContext.getCurrentFirmId();
-		Optional<Product> opt = (fid != null) ? repo.findByIdAndFirmId(id, fid) : repo.findById(id);
-		if (opt.isEmpty()) {
-			throw new com.billing.simple.billsoft.security.TenantSecurityException(
-					"Product not found or unauthorized: " + id);
-		}
-		Product p = opt.get();
-		List<String> blockers = getPendingArchiveBlockers(p.getId());
-		if (!blockers.isEmpty()) {
-			throw new IllegalStateException("Cannot archive '" + p.getName()
-					+ "' because unresolved pending transactions exist (" + String.join(", ", blockers)
-					+ "). Complete or cancel them first.");
-		}
-		p.setIsArchived(true);
-		p.setArchivedAt(LocalDateTime.now());
-		p.setArchiveReason(reason != null && !reason.trim().isEmpty() ? reason.trim() : "Archived by user");
-		return repo.save(p);
+		return com.billing.simple.billsoft.activity.ActivityInstrumentation.trace(
+				activityRecorder, "SERVICE", "ProductService", "archiveProduct",
+				id != null ? Map.of("productId", id) : null,
+				() -> {
+					Long fid = com.billing.simple.billsoft.security.TenantContext.getCurrentFirmId();
+					Optional<Product> opt = (fid != null) ? repo.findByIdAndFirmId(id, fid) : repo.findById(id);
+					if (opt.isEmpty()) {
+						throw new com.billing.simple.billsoft.security.TenantSecurityException(
+								"Product not found or unauthorized: " + id);
+					}
+					Product p = opt.get();
+					List<String> blockers = getPendingArchiveBlockers(p.getId());
+					if (!blockers.isEmpty()) {
+						throw new IllegalStateException("Cannot archive '" + p.getName()
+								+ "' because unresolved pending transactions exist (" + String.join(", ", blockers)
+								+ "). Complete or cancel them first.");
+					}
+					p.setIsArchived(true);
+					p.setArchivedAt(LocalDateTime.now());
+					p.setArchiveReason(reason != null && !reason.trim().isEmpty() ? reason.trim() : "Archived by user");
+					return repo.save(p);
+				});
 	}
 
 	@Transactional

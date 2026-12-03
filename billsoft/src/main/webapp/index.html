@@ -64,6 +64,7 @@
   <script src="js/calculator.js?v=20260919_v1"></script>
   <script src="js/components/CompactEditableGrid.js?v=20261124_v1"></script>
   <script src="js/components/ProductIntelligence.js?v=20261029_matrix_operator_v4"></script>
+  <script src="js/components/DeveloperAccessActivity.js?v=20261203_v1"></script>
   <script src="js/components/DebtorsCollectionsWorkspace.js?v=20261126_v1"></script>
   <script src="js/components/SettingsTelegram.js?v=20261127_v2"></script>
   <script src="js/components/DiagnosticsWorkspace.js?v=20261202_v2"></script>
@@ -41575,6 +41576,9 @@ function PartyDetailModal({
               className: 'login-footer-link',
               onClick: () => window.openRupeeSupportCentre && window.openRupeeSupportCentre({ defaultCategory: 'Forgot password/PIN' })
             }, 'Support Centre')
+          ),
+          window.DeveloperAccessTriggerButton && React.createElement('div', { style: { marginTop: 12, display: 'flex', justifyContent: 'center' } },
+            React.createElement(window.DeveloperAccessTriggerButton, null)
           )
         )
       );
@@ -41694,6 +41698,9 @@ function PartyDetailModal({
                 disabled: loading,
                 style: { flex: (isDismissible || onLogout) ? 2 : 1, padding: '11px', borderRadius: 8, fontWeight: 600 }
               }, loading ? 'Unlocking...' : 'Unlock & Resume')
+            ),
+            window.DeveloperAccessTriggerButton && React.createElement('div', { style: { marginTop: 14, display: 'flex', justifyContent: 'center' } },
+              React.createElement(window.DeveloperAccessTriggerButton, null)
             )
           )
         )
@@ -43072,7 +43079,11 @@ function PartyDetailModal({
               defaultCategory: (isSuspended || isRevoked || isPaidExpired) ? 'Licence expired, suspended or revoked' : 'Activation issue',
               initialContext: licenseInfo || null
             })
-          }, '🎧 Contact RupeeCRM Support Centre')
+          }, '🎧 Contact RupeeCRM Support Centre'),
+
+          window.DeveloperAccessTriggerButton && React.createElement('div', { style: { marginTop: 12, display: 'flex', justifyContent: 'center' } },
+            React.createElement(window.DeveloperAccessTriggerButton, { style: { width: '100%', justifyContent: 'center' } })
+          )
         )
       );
     }
@@ -45441,7 +45452,8 @@ function PartyDetailModal({
                         disabled: !agreed,
                         onClick: handleAccept,
                         style: { padding: '8px 24px', fontWeight: 700 }
-                      }, 'Accept & Continue →')
+                      }, 'Accept & Continue →'),
+                      window.DeveloperAccessTriggerButton && React.createElement(window.DeveloperAccessTriggerButton, null)
                     )
                   )
                 ) : (
@@ -46321,6 +46333,7 @@ function PartyDetailModal({
 
       // Developer Access session gate (re-locks on app restart)
       const [devUnlocked, setDevUnlocked] = useState(() => Boolean(window.__rupeecrmDevUnlocked));
+      const [devSubtab, setDevSubtab] = useState('activity');
       const [devChecking, setDevChecking] = useState(false);
       const [devPinInput, setDevPinInput] = useState('');
       const [devPinError, setDevPinError] = useState('');
@@ -46590,6 +46603,25 @@ function PartyDetailModal({
                   }, '🔒 Lock Developer Access')
                 ),
 
+                // Developer Access Sub-Tabs: Activity vs System Diagnostics & Logs
+                React.createElement('div', { style: { display: 'flex', gap: 8, borderBottom: '1px solid var(--border)', paddingBottom: 10 } },
+                  React.createElement('button', {
+                    type: 'button',
+                    'data-testid': 'dev-subtab-activity',
+                    className: `btn btn-sm ${devSubtab === 'activity' ? 'btn-primary' : 'btn-ghost'}`,
+                    onClick: () => setDevSubtab('activity')
+                  }, '📊 Activity'),
+                  React.createElement('button', {
+                    type: 'button',
+                    'data-testid': 'dev-subtab-diagnostics',
+                    className: `btn btn-sm ${devSubtab === 'diagnostics' ? 'btn-primary' : 'btn-ghost'}`,
+                    onClick: () => setDevSubtab('diagnostics')
+                  }, '🩺 System Diagnostics & Logs')
+                ),
+
+                devSubtab === 'activity' && window.DeveloperAccessActivityView && React.createElement(window.DeveloperAccessActivityView, null),
+
+                devSubtab === 'diagnostics' && React.createElement(React.Fragment, null,
                 // Section 1: System Status & Health Telemetry
                 window.DiagnosticsWorkspace
                   ? React.createElement(window.DiagnosticsWorkspace, {
@@ -46731,6 +46763,7 @@ function PartyDetailModal({
                       style: { textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 6 }
                     }, '📥 Export Dev Logs')
                   )
+                )
                 )
               )
         ),
@@ -52944,6 +52977,11 @@ function PartyDetailModal({
 
       const [showReauthModal, setShowReauthModal] = useState(isInitialLocked);
       const [isSessionLocked, setIsSessionLocked] = useState(isInitialLocked);
+      const [showDevAccessModal, setShowDevAccessModal] = useState(false);
+      useEffect(() => {
+        window.openDeveloperAccessModal = () => setShowDevAccessModal(true);
+        return () => { if (window.openDeveloperAccessModal) delete window.openDeveloperAccessModal; };
+      }, []);
       const lastReauthPromptTime = useRef(0);
 
       const initApp = async (retryCount = 0) => {
@@ -55018,12 +55056,16 @@ function PartyDetailModal({
         return () => window.removeEventListener('keydown', handleKeyDown);
       }, [isAutoHideSidebar, isSidebarRevealed, cancelHideTimer, handleDismissRevealed]);
 
-      if (!isEulaAccepted) return React.createElement('div', { id: 'eula-gate-root', style: { minHeight: '100vh', width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' } }, React.createElement(EulaGateModal, { isOpen: true, isRevoked: eulaStatus.status === 'REVOKED', licenseInfo: licenseInfo, onAccept: () => { if (typeof EulaService !== 'undefined') { EulaService.accept(); setEulaStatus(EulaService.getStatus()); } } }), React.createElement(Toast, { toasts, removeToast }));
-      if (!appLoaded) return React.createElement(RupeeCRMLoader, { message: 'Initializing RupeeCRM...', size: 72, fullScreen: true });
-      if (firstTimeSetup) return React.createElement(Fragment, null, React.createElement(FirstTimeSetupComponent, { onComplete: () => { setFirstTimeSetup(false); setFirmLoadKey(k => k + 1); } }), React.createElement(Toast, { toasts, removeToast }));
+      const devAccessModalEl = window.DeveloperAccessUniversalModal
+        ? React.createElement(window.DeveloperAccessUniversalModal, { isOpen: showDevAccessModal, onClose: () => setShowDevAccessModal(false) })
+        : null;
+
+      if (!isEulaAccepted) return React.createElement('div', { id: 'eula-gate-root', style: { minHeight: '100vh', width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' } }, React.createElement(EulaGateModal, { isOpen: true, isRevoked: eulaStatus.status === 'REVOKED', licenseInfo: licenseInfo, onAccept: () => { if (typeof EulaService !== 'undefined') { EulaService.accept(); setEulaStatus(EulaService.getStatus()); } } }), devAccessModalEl, React.createElement(Toast, { toasts, removeToast }));
+      if (!appLoaded) return React.createElement(Fragment, null, React.createElement(RupeeCRMLoader, { message: 'Initializing RupeeCRM...', size: 72, fullScreen: true }), window.DeveloperAccessTriggerButton && React.createElement('div', { style: { position: 'fixed', bottom: 20, right: 20, zIndex: 15000 } }, React.createElement(window.DeveloperAccessTriggerButton, null)), devAccessModalEl);
+      if (firstTimeSetup) return React.createElement(Fragment, null, React.createElement(FirstTimeSetupComponent, { onComplete: () => { setFirstTimeSetup(false); setFirmLoadKey(k => k + 1); } }), window.DeveloperAccessTriggerButton && React.createElement('div', { style: { position: 'fixed', bottom: 20, right: 20, zIndex: 15000 } }, React.createElement(window.DeveloperAccessTriggerButton, null)), devAccessModalEl, React.createElement(Toast, { toasts, removeToast }));
       const isRestrictedGate = ['expired', 'EXPIRED', 'PAID_EXPIRED', 'TRIAL_EXPIRED', 'SUSPENDED', 'REVOKED', 'EMI_RESTRICTED', 'INVALID_SIGNATURE', 'CORRUPT_PAYLOAD', 'MACHINE_MISMATCH', 'PRODUCT_MISMATCH', 'CLOCK_ROLLBACK_SUSPECTED', 'UNKNOWN_RESTRICTED'].includes(licenseStatus) || (licenseInfo && licenseInfo.businessAccessPermitted === false);
-      if (isRestrictedGate) return React.createElement(Fragment, null, React.createElement(TrialExpiredComponent, { onComplete: () => { API.license.status().then(lic => { setLicenseInfo(lic); const blocked = lic && (lic.businessAccessPermitted === false || ['TRIAL_EXPIRED', 'PAID_EXPIRED', 'EMI_RESTRICTED', 'SUSPENDED', 'REVOKED', 'INVALID_SIGNATURE', 'CORRUPT_PAYLOAD', 'MACHINE_MISMATCH', 'PRODUCT_MISMATCH', 'CLOCK_ROLLBACK_SUSPECTED', 'UNKNOWN_RESTRICTED'].includes(lic.accessState)); setLicenseStatus(blocked ? (lic.accessState || lic.validationResult || lic.status) : (lic.isValid && lic.status === 'ACTIVE' ? 'ACTIVE' : (lic.isTrial ? 'trial' : lic.status))); }); } }), React.createElement(Toast, { toasts, removeToast }));
-      if (!isAuthenticated) return React.createElement(Fragment, null, React.createElement(Login, { onLogin: handleLogin }), React.createElement(Toast, { toasts, removeToast }));
+      if (isRestrictedGate) return React.createElement(Fragment, null, React.createElement(TrialExpiredComponent, { onComplete: () => { API.license.status().then(lic => { setLicenseInfo(lic); const blocked = lic && (lic.businessAccessPermitted === false || ['TRIAL_EXPIRED', 'PAID_EXPIRED', 'EMI_RESTRICTED', 'SUSPENDED', 'REVOKED', 'INVALID_SIGNATURE', 'CORRUPT_PAYLOAD', 'MACHINE_MISMATCH', 'PRODUCT_MISMATCH', 'CLOCK_ROLLBACK_SUSPECTED', 'UNKNOWN_RESTRICTED'].includes(lic.accessState)); setLicenseStatus(blocked ? (lic.accessState || lic.validationResult || lic.status) : (lic.isValid && lic.status === 'ACTIVE' ? 'ACTIVE' : (lic.isTrial ? 'trial' : lic.status))); }); } }), devAccessModalEl, React.createElement(Toast, { toasts, removeToast }));
+      if (!isAuthenticated) return React.createElement(Fragment, null, React.createElement(Login, { onLogin: handleLogin }), devAccessModalEl, React.createElement(Toast, { toasts, removeToast }));
 
       const appLayoutClasses = `app-layout${isFocusedActive ? ' focused-workspace' : ''}` + (isAutoHideSidebar ? ' auto-hide-sidebar' : '');
       return React.createElement('div', { className: appLayoutClasses },
@@ -55744,6 +55786,7 @@ function PartyDetailModal({
             }
           }
         }),
+        devAccessModalEl,
         React.createElement(BackgroundUpdateProgressWidget, {
           progress: updateProgress,
           isVisible: isBackgroundDownloading && !isUpdating,

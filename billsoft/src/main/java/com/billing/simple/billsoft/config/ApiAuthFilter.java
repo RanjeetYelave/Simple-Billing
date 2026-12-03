@@ -48,7 +48,8 @@ public class ApiAuthFilter implements Filter {
                 || uri.startsWith("/api/system/dev-logs/")
                 || uri.equals("/api/system/heartbeat")
                 || uri.equals("/api/statistics/storage")
-                || uri.startsWith("/api/system/developer-access")) {
+                || uri.startsWith("/api/system/developer-access")
+                || uri.startsWith("/api/system/activity")) {
             String remoteAddr = request.getRemoteAddr();
             boolean isLoopback = "127.0.0.1".equals(remoteAddr)
                     || "0:0:0:0:0:0:0:1".equals(remoteAddr)

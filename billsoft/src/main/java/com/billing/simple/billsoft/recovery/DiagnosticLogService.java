@@ -97,13 +97,17 @@ public class DiagnosticLogService {
                             try {
                                 long seq = sequenceCounter.incrementAndGet();
                                 String formatted = formatEvent(eventObject);
+                                String mdcRequestId = eventObject.getMDCPropertyMap() != null
+                                        ? eventObject.getMDCPropertyMap().get("requestId")
+                                        : null;
                                 LogEntry entry = new LogEntry(
                                         seq,
                                         eventObject.getTimeStamp(),
                                         eventObject.getLevel() != null ? eventObject.getLevel().toString() : "INFO",
                                         eventObject.getLoggerName(),
                                         eventObject.getFormattedMessage(),
-                                        formatted
+                                        formatted,
+                                        mdcRequestId
                                 );
                                 ringBuffer.addLast(entry);
                                 while (ringBuffer.size() > MAX_BUFFER_CAPACITY) {
@@ -381,6 +385,25 @@ public class DiagnosticLogService {
         public boolean isSanitize() { return sanitize; }
     }
 
+    public List<Map<String, Object>> getEntriesByTraceIds(Set<String> traceIds, int maxEntries) {
+        if (traceIds == null || traceIds.isEmpty()) return Collections.emptyList();
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (LogEntry e : ringBuffer) {
+            if (e.getTraceId() != null && traceIds.contains(e.getTraceId())) {
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("timestamp", e.getTimestamp());
+                m.put("level", e.getLevel());
+                m.put("logger", e.getLoggerName());
+                m.put("message", com.billing.simple.billsoft.activity.ActivitySanitizer.sanitizeText(e.getMessage()));
+                m.put("formatted", com.billing.simple.billsoft.activity.ActivitySanitizer.sanitizeText(e.getFormatted()));
+                m.put("traceId", e.getTraceId());
+                out.add(m);
+                if (out.size() >= maxEntries) break;
+            }
+        }
+        return out;
+    }
+
     public static class LogEntry {
         private final long sequence;
         private final long timestamp;
@@ -388,14 +411,20 @@ public class DiagnosticLogService {
         private final String loggerName;
         private final String message;
         private final String formatted;
+        private final String traceId;
 
         public LogEntry(long sequence, long timestamp, String level, String loggerName, String message, String formatted) {
+            this(sequence, timestamp, level, loggerName, message, formatted, null);
+        }
+
+        public LogEntry(long sequence, long timestamp, String level, String loggerName, String message, String formatted, String traceId) {
             this.sequence = sequence;
             this.timestamp = timestamp;
             this.level = level;
             this.loggerName = loggerName;
             this.message = message;
             this.formatted = formatted;
+            this.traceId = traceId;
         }
 
         public long getSequence() { return sequence; }
@@ -404,5 +433,6 @@ public class DiagnosticLogService {
         public String getLoggerName() { return loggerName; }
         public String getMessage() { return message; }
         public String getFormatted() { return formatted; }
+        public String getTraceId() { return traceId; }
     }
 }

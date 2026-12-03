@@ -66,6 +66,7 @@ function buildRecoveryHtml({ appUrl, appVersion, failure }) {
     </div>
     <div class="actions">
       <button class="btn" onclick="location.href=${JSON.stringify(safeReloadUrl)}">Retry / Reload RupeeCRM</button>
+      <button class="btn btn-outline" data-testid="developer-access-btn" onclick="window.rupeeDesktop && window.rupeeDesktop.developerAccess && window.rupeeDesktop.developerAccess.openWindow()">🛠️ Developer Access</button>
       <a class="btn btn-outline" href="/recovery.html">Open Recovery Console</a>
     </div>
   </div>

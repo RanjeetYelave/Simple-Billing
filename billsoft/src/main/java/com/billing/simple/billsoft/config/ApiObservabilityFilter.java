@@ -1,5 +1,9 @@
 package com.billing.simple.billsoft.config;
 
+import com.billing.simple.billsoft.activity.ActivityContext;
+import com.billing.simple.billsoft.activity.ActivityEvent;
+import com.billing.simple.billsoft.activity.ActivityRecorderService;
+import com.billing.simple.billsoft.activity.ActivitySanitizer;
 import com.billing.simple.billsoft.service.DevLogService;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -12,10 +16,12 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
+import org.springframework.web.util.ContentCachingRequestWrapper;
+import org.springframework.web.util.ContentCachingResponseWrapper;
 
 import java.io.IOException;
-import java.util.Set;
-import java.util.UUID;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
 import java.util.regex.Pattern;
 
 /**
@@ -48,10 +54,16 @@ public class ApiObservabilityFilter extends OncePerRequestFilter {
     );
 
     private DevLogService devLogService;
+    private ActivityRecorderService activityRecorder;
 
     @Autowired(required = false)
     public void setDevLogService(DevLogService devLogService) {
         this.devLogService = devLogService;
+    }
+
+    @Autowired(required = false)
+    public void setActivityRecorder(ActivityRecorderService activityRecorder) {
+        this.activityRecorder = activityRecorder;
     }
 
     @Override
@@ -72,26 +84,45 @@ public class ApiObservabilityFilter extends OncePerRequestFilter {
 
         String requestId = resolveRequestId(request);
         MDC.put(MDC_REQUEST_ID, requestId);
+        ActivityContext.setTraceId(requestId);
+        String rootEventId = ActivityContext.newEventId();
+        ActivityContext.pushEvent(rootEventId);
         response.setHeader(REQUEST_ID_HEADER, requestId);
+
+        String uri = sanitizeControlChars(request.getRequestURI());
+        boolean wrapPayloads = activityRecorder != null && activityRecorder.isRecordingEnabled()
+                && !isNoisyEndpoint(uri)
+                && !uri.startsWith("/api/system/activity")
+                && ActivitySanitizer.isPayloadCaptureAllowed(uri, request.getContentType());
+
+        HttpServletRequest effectiveReq = wrapPayloads ? new ContentCachingRequestWrapper(request, 8192) : request;
+        ContentCachingResponseWrapper responseWrapper = wrapPayloads ? new ContentCachingResponseWrapper(response) : null;
+        HttpServletResponse effectiveRes = responseWrapper != null ? responseWrapper : response;
 
         long startNanos = System.nanoTime();
         int recordedStatus = HttpServletResponse.SC_OK;
         Throwable failure = null;
 
         try {
-            filterChain.doFilter(request, response);
-            recordedStatus = response.getStatus();
+            filterChain.doFilter(effectiveReq, effectiveRes);
+            recordedStatus = effectiveRes.getStatus();
         } catch (Throwable ex) {
             failure = ex;
-            recordedStatus = response.getStatus() >= 400 ? response.getStatus() : HttpServletResponse.SC_INTERNAL_SERVER_ERROR;
+            recordedStatus = effectiveRes.getStatus() >= 400 ? effectiveRes.getStatus() : HttpServletResponse.SC_INTERNAL_SERVER_ERROR;
             throw ex;
         } finally {
             try {
                 if (!request.isAsyncStarted()) {
                     long durationMs = Math.max(0L, (System.nanoTime() - startNanos) / 1_000_000L);
-                    logApiEvent(request, recordedStatus, durationMs, requestId, failure);
+                    logApiEvent(effectiveReq, recordedStatus, durationMs, requestId, failure);
+                    recordActivityEvent(effectiveReq, responseWrapper, recordedStatus, durationMs, requestId, rootEventId, failure);
+                }
+                if (responseWrapper != null) {
+                    responseWrapper.copyBodyToResponse();
                 }
             } finally {
+                ActivityContext.popEvent(rootEventId);
+                ActivityContext.clear();
                 MDC.remove(MDC_REQUEST_ID);
             }
         }
@@ -132,7 +163,84 @@ public class ApiObservabilityFilter extends OncePerRequestFilter {
         }
         return uri.startsWith("/api/recovery/logs/")
                 || uri.startsWith("/api/system/developer-access")
+                || uri.startsWith("/api/system/activity")
                 || uri.startsWith("/api/system/dev-logs/");
+    }
+
+    private void recordActivityEvent(HttpServletRequest request,
+                                     ContentCachingResponseWrapper responseWrapper,
+                                     int status,
+                                     long durationMs,
+                                     String traceId,
+                                     String eventId,
+                                     Throwable failure) {
+        if (activityRecorder == null || !activityRecorder.isRecordingEnabled()) return;
+        try {
+            String uri = sanitizeControlChars(request.getRequestURI());
+            boolean isFailure = failure != null || status >= 400;
+            if (!isFailure && (isNoisyEndpoint(uri) || uri.startsWith("/api/system/activity"))) {
+                return;
+            }
+            String method = sanitizeControlChars(request.getMethod());
+            String sanitizedQuery = sanitizeQueryString(request.getQueryString());
+            String endpoint = sanitizedQuery.isEmpty() ? uri : (uri + "?" + sanitizedQuery);
+
+            ActivityEvent evt = new ActivityEvent();
+            evt.setEventId(eventId);
+            evt.setTraceId(traceId);
+            evt.setSource("BACKEND");
+            evt.setCategory("REQUEST");
+            evt.setComponent("HttpApi");
+            evt.setOperation(method + " " + uri);
+            evt.setMethod(method);
+            evt.setEndpoint(endpoint);
+            evt.setHttpStatus(status);
+            evt.setDurationMs(durationMs);
+            if (failure != null || status >= 500) {
+                evt.setStatus("FAILURE");
+            } else if (status >= 400) {
+                evt.setStatus("WARNING");
+            } else {
+                evt.setStatus("SUCCESS");
+            }
+
+            Map<String, String> rawHeaders = new LinkedHashMap<>();
+            Enumeration<String> headerNames = request.getHeaderNames();
+            while (headerNames != null && headerNames.hasMoreElements()) {
+                String h = headerNames.nextElement();
+                rawHeaders.put(h, request.getHeader(h));
+            }
+            evt.setHeaders(ActivitySanitizer.sanitizeHeaders(rawHeaders));
+
+            boolean truncated = false;
+            if (request instanceof ContentCachingRequestWrapper reqWrap) {
+                byte[] reqBytes = reqWrap.getContentAsByteArray();
+                if (reqBytes.length > 0) {
+                    String rawReq = new String(reqBytes, StandardCharsets.UTF_8);
+                    ActivitySanitizer.SanitizedPayload sp = ActivitySanitizer.sanitizePayload(rawReq, uri, request.getContentType());
+                    evt.setRequestPayload(sp.payload());
+                    truncated = truncated || sp.truncated();
+                }
+            }
+            if (responseWrapper != null) {
+                byte[] resBytes = responseWrapper.getContentAsByteArray();
+                if (resBytes.length > 0) {
+                    String rawRes = new String(resBytes, StandardCharsets.UTF_8);
+                    ActivitySanitizer.SanitizedPayload sp = ActivitySanitizer.sanitizePayload(rawRes, uri, responseWrapper.getContentType());
+                    evt.setResponsePayload(sp.payload());
+                    truncated = truncated || sp.truncated();
+                }
+            }
+            if (truncated) evt.setPayloadTruncated(true);
+            if (failure != null) {
+                evt.setExceptionClass(failure.getClass().getName());
+                evt.setErrorMessage(ActivitySanitizer.sanitizeText(failure.getMessage()));
+            } else if (status >= 400 && evt.getResponsePayload() instanceof Map<?, ?> map && map.get("error") != null) {
+                evt.setErrorMessage(ActivitySanitizer.sanitizeText(String.valueOf(map.get("error"))));
+            }
+            activityRecorder.record(evt);
+        } catch (Throwable ignored) {
+        }
     }
 
     private String resolveRequestId(HttpServletRequest request) {

@@ -69,16 +69,42 @@ const API = {
     const authHeader = this.token ? { 'X-Auth-Token': this.token, 'Authorization': 'Bearer ' + this.token } : {};
     const firmHeader = this.firmId ? { 'X-Firm-Id': String(this.firmId) } : {};
     const pinHeader = (this.employeePin && url.includes('/api/employees')) ? { 'X-Employee-Pin': this.employeePin } : {};
+    const traceId = (typeof window !== 'undefined' && window.__rupeeActivityRecorder)
+      ? window.__rupeeActivityRecorder.newTraceId()
+      : undefined;
+    const traceHeader = traceId ? { 'X-Request-Id': traceId } : {};
 
     const config = {
       ...options,
-      headers: { ...defaultHeaders, ...authHeader, ...firmHeader, ...pinHeader, ...options.headers },
+      headers: { ...defaultHeaders, ...authHeader, ...firmHeader, ...pinHeader, ...traceHeader, ...options.headers },
     };
 
     if (config.body && typeof config.body === 'object' && !isFormData && !(config.body instanceof Blob)) {
       config.body = JSON.stringify(config.body);
     }
-    const response = await fetch(`${this.BASE_URL}${url}`, config);
+    const reqMethod = (config.method || 'GET').toUpperCase();
+    const startMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    let response;
+    try {
+      response = await fetch(`${this.BASE_URL}${url}`, config);
+    } catch (netErr) {
+      const dur = ((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()) - startMs;
+      if (typeof window !== 'undefined' && window.__rupeeActivityRecorder) {
+        window.__rupeeActivityRecorder.record({
+          traceId,
+          category: 'REQUEST',
+          component: 'ApiClient',
+          operation: `${reqMethod} ${url.split('?')[0]}`,
+          method: reqMethod,
+          endpoint: url,
+          status: 'FAILURE',
+          durationMs: dur,
+          errorMessage: (netErr && netErr.message) || 'Network / Backend connection failed'
+        });
+      }
+      throw netErr;
+    }
+    const dur = ((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()) - startMs;
     if (!response.ok) {
       const text = await response.text().catch(() => '');
       let errorMsg = `HTTP ${response.status}`;
@@ -93,12 +119,39 @@ const API = {
           errorMsg = 'File size is too large (exceeds 100MB limit).';
         }
       }
+      if (typeof window !== 'undefined' && window.__rupeeActivityRecorder) {
+        window.__rupeeActivityRecorder.record({
+          traceId,
+          category: 'REQUEST',
+          component: 'ApiClient',
+          operation: `${reqMethod} ${url.split('?')[0]}`,
+          method: reqMethod,
+          endpoint: url,
+          status: response.status >= 500 ? 'FAILURE' : 'WARNING',
+          httpStatus: response.status,
+          durationMs: dur,
+          errorMessage: errorMsg
+        });
+      }
       const err = new Error(errorMsg);
       err.status = response.status;
       if (response.status === 401 && typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
         window.dispatchEvent(new CustomEvent('billsoft:unauthorized'));
       }
       throw err;
+    }
+    if (typeof window !== 'undefined' && window.__rupeeActivityRecorder) {
+      window.__rupeeActivityRecorder.record({
+        traceId,
+        category: 'REQUEST',
+        component: 'ApiClient',
+        operation: `${reqMethod} ${url.split('?')[0]}`,
+        method: reqMethod,
+        endpoint: url,
+        status: 'SUCCESS',
+        httpStatus: response.status,
+        durationMs: dur
+      });
     }
     const respToken = response.headers && typeof response.headers.get === 'function' ? response.headers.get('X-Auth-Token') : null;
     if (respToken && respToken.trim()) {

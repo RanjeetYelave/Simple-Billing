@@ -24,6 +24,10 @@ public class DeveloperAccessController {
 
     private final AtomicBoolean unlocked = new AtomicBoolean(false);
 
+    public boolean isUnlocked() {
+        return unlocked.get();
+    }
+
     @GetMapping("/status")
     public ResponseEntity<Map<String, Object>> getStatus(HttpServletRequest request) {
         if (!isLoopback(request)) {

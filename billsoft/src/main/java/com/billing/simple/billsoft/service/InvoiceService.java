@@ -89,6 +89,9 @@ public class InvoiceService {
     private DocumentSequenceService sequenceService;
 
     @Autowired(required = false)
+    private com.billing.simple.billsoft.activity.ActivityRecorderService activityRecorder;
+
+    @Autowired(required = false)
     private com.billing.simple.billsoft.repo.InvoiceMigrationRecordRepository migrationRecordRepo;
 
     @Autowired(required = false)
@@ -898,6 +901,9 @@ public class InvoiceService {
                     com.billing.simple.billsoft.security.TenantContext.getCurrentEmployeeId());
             compositeStarted = true;
         }
+
+        com.billing.simple.billsoft.activity.ActivityContext.registerRollbackHookIfActive(
+                activityRecorder, "InvoiceService", "createInvoice");
 
         // Basic validation: invoice-level discount & items
         validateInvoiceDiscount(request.getInvoiceDiscount());

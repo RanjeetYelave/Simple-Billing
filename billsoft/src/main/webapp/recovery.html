@@ -681,6 +681,9 @@
       </div>
 
       <div class="topbar-actions">
+        <button class="ctrl-btn" data-testid="developer-access-btn" onclick="if (window.rupeeDesktop && window.rupeeDesktop.developerAccess) { window.rupeeDesktop.developerAccess.openWindow(); } else { window.open('/#settings?tab=diagnostics', '_blank'); }" title="Open Developer Access & Activity">
+          <span>🛠️</span> Developer Access
+        </button>
         <button class="ctrl-btn" onclick="refreshCurrentView()" title="Refresh telemetry">
           <span>↻</span> Refresh
         </button>

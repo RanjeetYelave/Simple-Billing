@@ -198,13 +198,15 @@ public class LicenseCoordinator implements DataProtectionEntitlement {
                             Boolean.TRUE.equals(activeLicense.getEmi().getEnabled()) &&
                             !"SETTLED".equalsIgnoreCase(activeLicense.getEmi().getState() != null ? activeLicense.getEmi().getState().getEmiStatus() : null);
 
-                    boolean isRestrictedOrExpired = currentValidationResult == ValidationResult.EMI_RESTRICTED ||
+                    boolean requiresPromptSync = currentValidationResult == ValidationResult.EMI_RESTRICTED ||
+                            currentValidationResult == ValidationResult.SUSPENDED ||
+                            currentValidationResult == ValidationResult.INVALID_SIGNATURE ||
+                            currentValidationResult == ValidationResult.CORRUPT_PAYLOAD ||
+                            (activeLicense != null && activeLicense.getStatus() == LicenseStatus.SUSPENDED) ||
                             licenseVerifier.isExpired(activeLicense, Instant.now());
 
-                    if (isRestrictedOrExpired) {
-                        if (today.equals(lastChecked)) {
-                            return new ClassifiedFetchResult(FetchClassification.NOT_MODIFIED, 304, null, 0);
-                        }
+                    if (requiresPromptSync) {
+                        // Do not suppress remote recovery checks for suspended, restricted, or invalid licenses
                     } else if (hasActiveEmi) {
                         if (daysSinceCheck < ACTIVE_EMI_SYNC_INTERVAL_DAYS) {
                             return new ClassifiedFetchResult(FetchClassification.NOT_MODIFIED, 304, null, 0);
@@ -226,8 +228,11 @@ public class LicenseCoordinator implements DataProtectionEntitlement {
             ClassifiedFetchResult licenseResult = null;
 
             // 1. Fetch remote license from registry within deadline
+            // On forced syncs (manual Check Online / EMI recovery / suspended startup recovery),
+            // bypass stale ETag and prefer authoritative GitHub API first to avoid 5-minute CDN lag.
+            String effectiveEtag = force ? null : etag;
             try {
-                licenseResult = fetchWithClassification("licenses/" + machineId + ".lic", deadlineNanos, etag);
+                licenseResult = fetchWithClassification("licenses/" + machineId + ".lic", deadlineNanos, effectiveEtag, force);
                 if (licenseResult.isTerminalNetworkFailure()) {
                     terminalNetworkFailureEncountered = true;
                 }
@@ -402,6 +407,10 @@ public class LicenseCoordinator implements DataProtectionEntitlement {
     }
 
     public ClassifiedFetchResult fetchWithClassification(String subPath, long deadlineNanos, String etag) {
+        return fetchWithClassification(subPath, deadlineNanos, etag, false);
+    }
+
+    public ClassifiedFetchResult fetchWithClassification(String subPath, long deadlineNanos, String etag, boolean preferApiFirst) {
         if (this.registryFetcher != null && this.registryFetcher != this.defaultFetcher) {
             long start = System.nanoTime();
             try {
@@ -417,21 +426,31 @@ public class LicenseCoordinator implements DataProtectionEntitlement {
                 return new ClassifiedFetchResult(FetchClassification.CONNECTION_FAILURE, -1, null, elapsed);
             }
         }
-        return fetchRegistryWithFallback(subPath, deadlineNanos, etag);
+        return fetchRegistryWithFallback(subPath, deadlineNanos, etag, preferApiFirst);
     }
 
     public ClassifiedFetchResult fetchRegistryWithFallback(String subPath, long deadlineNanos) {
-        return fetchRegistryWithFallback(subPath, deadlineNanos, null);
+        return fetchRegistryWithFallback(subPath, deadlineNanos, null, false);
     }
 
     public ClassifiedFetchResult fetchRegistryWithFallback(String subPath, long deadlineNanos, String etag) {
+        return fetchRegistryWithFallback(subPath, deadlineNanos, etag, false);
+    }
+
+    public ClassifiedFetchResult fetchRegistryWithFallback(String subPath, long deadlineNanos, String etag, boolean preferApiFirst) {
         long now = System.nanoTime();
         if (now >= deadlineNanos) {
             return new ClassifiedFetchResult(FetchClassification.OVERALL_DEADLINE_EXCEEDED, -1, null, 0);
         }
 
         String rawBase = LicensingConfig.getRegistryBaseUrl();
-        String primaryUrl = rawBase + "/" + subPath;
+        String rawUrl = rawBase + "/" + subPath;
+        String apiBase = LicensingConfig.getApiBaseUrl();
+        String branch = LicensingConfig.getBranch();
+        String apiUrl = apiBase + "/" + subPath + "?ref=" + branch;
+
+        String primaryUrl = preferApiFirst ? apiUrl : rawUrl;
+        String fallbackUrl = preferApiFirst ? rawUrl : apiUrl;
 
         ClassifiedFetchResult primaryResult = (etag != null)
                 ? fetchHttpClassified(primaryUrl, deadlineNanos, etag)
@@ -445,11 +464,6 @@ public class LicenseCoordinator implements DataProtectionEntitlement {
             return primaryResult != null ? primaryResult :
                     new ClassifiedFetchResult(FetchClassification.OVERALL_DEADLINE_EXCEEDED, -1, null, 0);
         }
-
-        // Always attempt fallback to GitHub API whenever primary fails (connect timeout, connection error, 404, etc.)
-        String apiBase = LicensingConfig.getApiBaseUrl();
-        String branch = LicensingConfig.getBranch();
-        String fallbackUrl = apiBase + "/" + subPath + "?ref=" + branch;
 
         ClassifiedFetchResult fallbackResult = (etag != null)
                 ? fetchHttpClassified(fallbackUrl, deadlineNanos, etag)

@@ -449,21 +449,17 @@ public class GitCheckSchedulerService {
             return INTERVAL_APPROACHING_OR_OVERDUE;
         }
 
-        // Lifetime plan check
-        if (license.getPlan() == MembershipPlan.GOLD) {
-            return INTERVAL_LIFETIME_LICENSE;
+        // Suspended licenses must poll frequently (15 minutes) so developer reactivation is reflected promptly
+        if (license.getStatus() == com.billing.simple.billsoft.licensing.model.LicenseStatus.SUSPENDED) {
+            return Duration.ofMinutes(15);
+        }
+        if (license.getStatus() == com.billing.simple.billsoft.licensing.model.LicenseStatus.REVOKED) {
+            return INTERVAL_APPROACHING_OR_OVERDUE;
         }
 
-        // Check if approaching expiry (<= 7 days)
         Instant now = Instant.now(clock);
-        if (license.getExpiresAt() != null) {
-            long daysToExpiry = Duration.between(now, license.getExpiresAt()).toDays();
-            if (daysToExpiry <= 7) {
-                return INTERVAL_APPROACHING_OR_OVERDUE;
-            }
-        }
 
-        // Check if EMI is enabled and active/due
+        // Check if EMI is enabled and active/due BEFORE lifetime plan shortcut
         if (license.getEmi() != null && Boolean.TRUE.equals(license.getEmi().getEnabled())) {
             var emiState = license.getEmi().getState();
             if (emiState != null) {
@@ -479,12 +475,24 @@ public class GitCheckSchedulerService {
                         java.time.LocalDate dueDate = java.time.LocalDate.parse(emiState.getNextDueDate());
                         java.time.LocalDate today = java.time.LocalDate.ofInstant(now, java.time.ZoneOffset.UTC);
                         long daysToDue = java.time.temporal.ChronoUnit.DAYS.between(today, dueDate);
-                        if (daysToDue <= 7) {
+                        if (daysToDue <= 3) {
                             return INTERVAL_APPROACHING_OR_OVERDUE;
                         }
-                    } catch (Exception ignored) {
-                    }
+                    } catch (Exception ignored) {}
                 }
+            }
+        }
+
+        // Lifetime plan check
+        if (license.getPlan() == MembershipPlan.GOLD) {
+            return INTERVAL_LIFETIME_LICENSE;
+        }
+
+        // Check if approaching expiry (<= 7 days)
+        if (license.getExpiresAt() != null) {
+            long daysToExpiry = Duration.between(now, license.getExpiresAt()).toDays();
+            if (daysToExpiry <= 7) {
+                return INTERVAL_APPROACHING_OR_OVERDUE;
             }
         }
 

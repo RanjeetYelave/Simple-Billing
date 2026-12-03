@@ -643,74 +643,129 @@ jobs:
         shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COMMIT_SHA: ${{ github.sha }}
+          TARGET_BRANCH: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+          CI_WORKFLOW_PATH: .github/workflows/regression-tests.yml
         run: |
           echo "=== Verifying CI Java Regression Tests Status ==="
-          COMMIT_SHA="${{ github.sha }}"
-          TARGET_BRANCH="${{ github.ref_name }}"
-          REPO="${{ github.repository }}"
-          CI_WORKFLOW_PATH=".github/workflows/regression-tests.yml"
-          MAX_WAIT_RUNNING=90   # up to 15 min if a matching CI run is actively queued/running
-          MAX_WAIT_MISSING=18   # up to 3 min if no matching CI run has registered yet
-          ATTEMPT=0
-
           echo "Target Repository: ${REPO}"
           echo "Target Branch:     ${TARGET_BRANCH}"
           echo "Target Commit SHA: ${COMMIT_SHA}"
 
-          while true; do
-            RUNS_JSON=$(curl -sf -H "Authorization: Bearer $GITHUB_TOKEN" \
-              -H "Accept: application/vnd.github+json" \
-              "https://api.github.com/repos/${REPO}/actions/runs?per_page=100")
+          python3 - <<'PYEOF'
+          import json
+          import os
+          import sys
+          import time
+          import urllib.error
+          import urllib.parse
+          import urllib.request
 
-            EVAL_RESULT=$(echo "$RUNS_JSON" | python3 -c '
-          import json, sys
-          data = json.load(sys.stdin)
-          sha = sys.argv[1]
-          branch = sys.argv[2]
-          wf_path = sys.argv[3]
-          matches = [
-              r for r in data.get("workflow_runs", [])
-              if r.get("head_sha") == sha
-              and (not branch or r.get("head_branch") == branch)
-              and (r.get("path") == wf_path or r.get("name") == "CI Java Regression Tests")
-          ]
-          matches.sort(key=lambda r: r.get("id", 0), reverse=True)
-          if not matches:
-              print("MISSING|||")
-              sys.exit(0)
-          # Prefer a completed successful run for this exact SHA/branch if one exists; otherwise inspect latest
-          success_runs = [r for r in matches if r.get("status") == "completed" and r.get("conclusion") == "success"]
-          r = success_runs[0] if success_runs else matches[0]
-          print(f"{r.get(\"status\", \"\")}|{r.get(\"conclusion\") or \"\"}|{r.get(\"id\", \"\")}|{r.get(\"html_url\", \"\")}")
-          ' "$COMMIT_SHA" "$TARGET_BRANCH" "$CI_WORKFLOW_PATH")
+          token = os.environ.get("GITHUB_TOKEN", "").strip()
+          sha = os.environ.get("COMMIT_SHA", "").strip()
+          branch = os.environ.get("TARGET_BRANCH", "").strip()
+          repo = os.environ.get("REPO", "").strip()
+          wf_path = os.environ.get("CI_WORKFLOW_PATH", ".github/workflows/regression-tests.yml").strip()
 
-            IFS='|' read -r STATUS CONCLUSION RUN_ID RUN_URL <<< "$EVAL_RESULT"
-            ATTEMPT=$((ATTEMPT + 1))
+          max_wait_running = 90   # up to 15 min if matching CI is actively queued/running
+          max_wait_missing = 18   # up to 3 min if no matching CI run has registered yet
+          attempt = 0
 
-            if [ "$STATUS" = "completed" ]; then
-              echo "Found matching CI Java Regression Tests run #${RUN_ID} (${RUN_URL}) -> conclusion: ${CONCLUSION}"
-              if [ "$CONCLUSION" != "success" ]; then
-                echo "CRITICAL: Matching CI Java Regression Tests run #${RUN_ID} finished with conclusion '${CONCLUSION}'. Aborting release."
-                exit 1
-              fi
-              echo "✓ Verified: CI Java Regression Tests passed for commit ${COMMIT_SHA} on branch ${TARGET_BRANCH}."
-              break
-            elif [ "$STATUS" != "MISSING" ] && [ -n "$STATUS" ]; then
-              if [ $ATTEMPT -ge $MAX_WAIT_RUNNING ]; then
-                echo "CRITICAL: Timed out waiting for CI Java Regression Tests run #${RUN_ID} (${RUN_URL}, status=${STATUS}) to complete. Aborting release."
-                exit 1
-              fi
-              echo "Matching CI Java Regression Tests run #${RUN_ID} is '${STATUS}' (attempt ${ATTEMPT}/${MAX_WAIT_RUNNING})... waiting 10s"
-            else
-              if [ $ATTEMPT -ge $MAX_WAIT_MISSING ]; then
-                echo "CRITICAL: No CI Java Regression Tests run found for commit ${COMMIT_SHA} on branch ${TARGET_BRANCH} after $((MAX_WAIT_MISSING * 10))s. Aborting release."
-                exit 1
-              fi
-              echo "Waiting for CI Java Regression Tests run to register for ${COMMIT_SHA} (attempt ${ATTEMPT}/${MAX_WAIT_MISSING})... waiting 10s"
-            fi
+          if not sha or not repo:
+              print("CRITICAL: Missing COMMIT_SHA or REPO environment variable.", file=sys.stderr)
+              sys.exit(1)
 
-            sleep 10
-          done
+          headers = {
+              "Accept": "application/vnd.github+json",
+              "User-Agent": "rupeecrm-release-gate",
+          }
+          if token:
+              headers["Authorization"] = f"Bearer {token}"
+
+          def fetch_matching_runs():
+              matches = []
+              for page in (1, 2):
+                  qs = urllib.parse.urlencode({
+                      "head_sha": sha,
+                      "per_page": "100",
+                      "page": str(page),
+                  })
+                  url = f"https://api.github.com/repos/{repo}/actions/runs?{qs}"
+                  req = urllib.request.Request(url, headers=headers)
+                  try:
+                      with urllib.request.urlopen(req, timeout=30) as resp:
+                          raw = resp.read().decode("utf-8", errors="replace").strip()
+                          if not raw:
+                              raise RuntimeError("Empty response from GitHub Actions API")
+                          data = json.loads(raw)
+                  except urllib.error.HTTPError as exc:
+                      body = exc.read().decode("utf-8", errors="replace")[:300]
+                      if exc.code in (403, 429):
+                          reset = exc.headers.get("X-RateLimit-Remaining", "?")
+                          raise RuntimeError(f"GitHub API rate limit / auth error HTTP {exc.code} (remaining={reset}): {body}")
+                      raise RuntimeError(f"GitHub API HTTP {exc.code}: {body}")
+
+                  runs = data.get("workflow_runs") or []
+                  for run in runs:
+                      if (
+                          run.get("head_sha") == sha
+                          and (not branch or run.get("head_branch") == branch)
+                          and (run.get("path") == wf_path or run.get("name") == "CI Java Regression Tests")
+                      ):
+                          matches.append(run)
+
+                  if len(runs) < 100:
+                      break
+
+              matches.sort(key=lambda item: item.get("id", 0), reverse=True)
+              return matches
+
+          while True:
+              attempt += 1
+              try:
+                  matches = fetch_matching_runs()
+              except Exception as err:
+                  if attempt >= max_wait_missing:
+                      print(f"CRITICAL: Failed to query GitHub Actions API after {attempt} attempts: {err}", file=sys.stderr)
+                      sys.exit(1)
+                  print(f"API query error (attempt {attempt}/{max_wait_missing}): {err}; retrying in 10s...")
+                  time.sleep(10)
+                  continue
+
+              if not matches:
+                  if attempt >= max_wait_missing:
+                      print(f"CRITICAL: No CI Java Regression Tests run found for commit {sha} on branch {branch} after {max_wait_missing * 10}s. Aborting release.")
+                      sys.exit(1)
+                  print(f"Waiting for CI Java Regression Tests run to register for {sha} (attempt {attempt}/{max_wait_missing})... waiting 10s")
+                  time.sleep(10)
+                  continue
+
+              success_runs = [
+                  item for item in matches
+                  if item.get("status") == "completed" and item.get("conclusion") == "success"
+              ]
+              selected = success_runs[0] if success_runs else matches[0]
+              status = selected.get("status") or ""
+              conclusion = selected.get("conclusion") or ""
+              run_id = selected.get("id") or ""
+              run_url = selected.get("html_url") or ""
+
+              if status == "completed":
+                  print(f"Found matching CI Java Regression Tests run #{run_id} ({run_url}) -> conclusion: {conclusion}")
+                  if conclusion != "success":
+                      print(f"CRITICAL: Matching CI Java Regression Tests run #{run_id} finished with conclusion '{conclusion}'. Aborting release.")
+                      sys.exit(1)
+                  print(f"Verified: CI Java Regression Tests passed for commit {sha} on branch {branch}.")
+                  break
+
+              if attempt >= max_wait_running:
+                  print(f"CRITICAL: Timed out waiting for CI Java Regression Tests run #{run_id} ({run_url}, status={status}) to complete. Aborting release.")
+                  sys.exit(1)
+
+              print(f"Matching CI Java Regression Tests run #{run_id} is '{status}' (attempt {attempt}/{max_wait_running})... waiting 10s")
+              time.sleep(10)
+          PYEOF
 
       - name: Download Application Artifacts
         uses: actions/download-artifact@v4

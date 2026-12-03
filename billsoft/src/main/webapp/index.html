@@ -2548,7 +2548,7 @@
                 style: { width: 170, height: 170, borderRadius: 8, display: 'block' }
               }),
               React.createElement('div', { style: { marginTop: 8, fontWeight: 800, fontSize: '1.05rem', color: '#0f172a' } },
-                numAmt > 0 ? `₹${BillsoftUtils.formatCurrency(numAmt)}` : 'Any Amount'
+                numAmt > 0 ? BillsoftUtils.formatCurrency(numAmt) : 'Any Amount'
               ),
               React.createElement('div', { style: { fontSize: '0.72rem', color: '#64748b', fontFamily: 'monospace' } }, curVpa)
             ),
@@ -3741,7 +3741,7 @@
             const upiString = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(fName)}${upiAmt > 0 ? '&am=' + upiAmt.toFixed(2) : ''}&tn=${encodeURIComponent(upiNote)}&cu=INR`;
             if (navigator.clipboard) {
               await navigator.clipboard.writeText(upiString);
-              if (window.showToast) window.showToast(`✓ Copied UPI Link for ${upiAmt > 0 ? '₹' + BillsoftUtils.formatCurrency(upiAmt) : 'payment'}!`, 'success');
+              if (window.showToast) window.showToast(`✓ Copied UPI Link for ${upiAmt > 0 ? BillsoftUtils.formatCurrency(upiAmt) : 'payment'}!`, 'success');
             }
             setInspectingItem(null);
             setActionError(null);
@@ -4719,10 +4719,10 @@
                           fontSize: '0.78rem'
                         }
                       },
-                        data.base != null && React.createElement('span', { style: { fontWeight: 600, color: 'var(--text-secondary)' } }, `🏷️ Base: ₹${BillsoftUtils.formatCurrency(data.base)}`),
-                        data.tax != null && React.createElement('span', { style: { fontWeight: 700, color: '#4f46e5' } }, `🏛️ GST (${data.rate || 18}%): +₹${BillsoftUtils.formatCurrency(data.tax)}`),
-                        data.total != null && React.createElement('span', { style: { fontWeight: 800, color: 'var(--text-primary)' } }, `💰 Total: ₹${BillsoftUtils.formatCurrency(data.total)}`),
-                        data.paid != null && React.createElement('span', { style: { fontWeight: 600, color: 'var(--text-secondary)' } }, `💵 Customer Paid: ₹${BillsoftUtils.formatCurrency(data.paid)}`),
+                        data.base != null && React.createElement('span', { style: { fontWeight: 600, color: 'var(--text-secondary)' } }, `🏷️ Base: ${BillsoftUtils.formatCurrency(data.base)}`),
+                        data.tax != null && React.createElement('span', { style: { fontWeight: 700, color: '#4f46e5' } }, `🏛️ GST (${data.rate || 18}%): +${BillsoftUtils.formatCurrency(data.tax)}`),
+                        data.total != null && React.createElement('span', { style: { fontWeight: 800, color: 'var(--text-primary)' } }, `💰 Total: ${BillsoftUtils.formatCurrency(data.total)}`),
+                        data.paid != null && React.createElement('span', { style: { fontWeight: 600, color: 'var(--text-secondary)' } }, `💵 Customer Paid: ${BillsoftUtils.formatCurrency(data.paid)}`),
                         data.change != null && React.createElement('span', {
                           style: {
                             fontWeight: 800,
@@ -4732,7 +4732,7 @@
                             borderRadius: 6,
                             border: '1px solid #6ee7b7'
                           }
-                        }, `🟢 Return Change: ₹${BillsoftUtils.formatCurrency(data.change)}`),
+                        }, `🟢 Return Change: ${BillsoftUtils.formatCurrency(data.change)}`),
                         data.balance != null && React.createElement('span', {
                           style: {
                             fontWeight: 800,
@@ -4742,7 +4742,7 @@
                             borderRadius: 6,
                             border: '1px solid #fca5a5'
                           }
-                        }, `🔴 Outstanding Due: ₹${BillsoftUtils.formatCurrency(data.balance)}`),
+                        }, `🔴 Outstanding Due: ${BillsoftUtils.formatCurrency(data.balance)}`),
                         data.totalRevenue != null && React.createElement('span', {
                           style: {
                             fontWeight: 800,
@@ -4752,7 +4752,7 @@
                             borderRadius: 6,
                             border: '1px solid #93c5fd'
                           }
-                        }, `📊 Revenue: ₹${BillsoftUtils.formatCurrency(data.totalRevenue)}`),
+                        }, `📊 Revenue: ${BillsoftUtils.formatCurrency(data.totalRevenue)}`),
                         data.totalUdhari != null && React.createElement('span', {
                           style: {
                             fontWeight: 800,
@@ -4762,7 +4762,7 @@
                             borderRadius: 6,
                             border: '1px solid #fca5a5'
                           }
-                        }, `💰 Total Udhari: ₹${BillsoftUtils.formatCurrency(data.totalUdhari)}`),
+                        }, `💰 Total Udhari: ${BillsoftUtils.formatCurrency(data.totalUdhari)}`),
                         data.totalPayable != null && React.createElement('span', {
                           style: {
                             fontWeight: 800,
@@ -4772,7 +4772,7 @@
                             borderRadius: 6,
                             border: '1px solid #fed7aa'
                           }
-                        }, `🏭 Vendor Payables: ₹${BillsoftUtils.formatCurrency(data.totalPayable)}`),
+                        }, `🏭 Vendor Payables: ${BillsoftUtils.formatCurrency(data.totalPayable)}`),
                         data.totalExpense != null && React.createElement('span', {
                           style: {
                             fontWeight: 800,
@@ -4782,7 +4782,7 @@
                             borderRadius: 6,
                             border: '1px solid #fca5a5'
                           }
-                        }, `💸 Expenses: ₹${BillsoftUtils.formatCurrency(data.totalExpense)}`),
+                        }, `💸 Expenses: ${BillsoftUtils.formatCurrency(data.totalExpense)}`),
                         data.totalValuation != null && React.createElement('span', {
                           style: {
                             fontWeight: 800,
@@ -4792,7 +4792,7 @@
                             borderRadius: 6,
                             border: '1px solid #6ee7b7'
                           }
-                        }, `📦 Valuation: ₹${BillsoftUtils.formatCurrency(data.totalValuation)}`),
+                        }, `📦 Valuation: ${BillsoftUtils.formatCurrency(data.totalValuation)}`),
                         data.lowStockCount != null && data.lowStockCount > 0 && React.createElement('span', {
                           style: {
                             fontWeight: 800,
@@ -5291,7 +5291,7 @@
                             e.stopPropagation();
                             const bal = parseFloat(item.raw.balance || item.raw.openingBalance || 0);
                             const f = firm || {};
-                            const msg = `Dear ${item.raw.name},\nThis is a friendly reminder that your outstanding balance with *${f.firmName || 'our store'}* is *₹${BillsoftUtils.formatCurrency(bal)}*.\nKindly clear the pending dues at your earliest convenience. Thank you!`;
+                            const msg = `Dear ${item.raw.name},\nThis is a friendly reminder that your outstanding balance with *${f.firmName || 'our store'}* is *${BillsoftUtils.formatCurrency(bal)}*.\nKindly clear the pending dues at your earliest convenience. Thank you!`;
                             const cleanPhone = String(item.raw.phone).replace(/\D/g, '');
                             window.open(`https://wa.me/${cleanPhone.length === 10 ? '91' + cleanPhone : cleanPhone}?text=${encodeURIComponent(msg)}`, '_blank');
                           }
@@ -5500,7 +5500,7 @@
               },
                 React.createElement('h3', { style: { margin: '0 0 12px', fontSize: '1.1rem', color: 'var(--text-primary)' } }, `💳 Record Payment — ${quickPayInvoice.invoiceNumber || 'Invoice'}`),
                 React.createElement('div', { style: { fontSize: '0.85rem', color: 'var(--text-secondary)', marginBottom: 16 } },
-                  `Customer: ${quickPayInvoice.customerName || 'Customer'} • Total: ₹${BillsoftUtils.formatCurrency(quickPayInvoice.netTotal || quickPayInvoice.totalAmount || 0)}`
+                  `Customer: ${quickPayInvoice.customerName || 'Customer'} • Total: ${BillsoftUtils.formatCurrency(quickPayInvoice.netTotal || quickPayInvoice.totalAmount || 0)}`
                 ),
                 React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 12 } },
                   React.createElement('div', null,
@@ -27933,7 +27933,7 @@ if (typeof window !== 'undefined') {
                     React.createElement('div', { style: { fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 2 } },
                       linkInfo.partyPhone ? `📞 ${linkInfo.partyPhone}` : '',
                       linkInfo.partyGstin ? ` • GSTIN: ${linkInfo.partyGstin}` : '',
-                      ` • Payables: ₹${BillsoftUtils.formatCurrency(linkInfo.partyOutstandingBalance || 0)}`
+                      ` • Payables: ${BillsoftUtils.formatCurrency(linkInfo.partyOutstandingBalance || 0)}`
                     )
                   )
                 ),
@@ -27972,7 +27972,7 @@ if (typeof window !== 'undefined') {
                 React.createElement('div', { className: `c360-kpi-card ${(data?.netBalance || 0) > 0 ? 'highlight-due' : (data?.netBalance || 0) < 0 ? 'highlight-credit' : ''}` },
                   React.createElement('div', { style: { fontSize: '0.74rem', color: 'var(--text-secondary)' } }, '💰 Net Outstanding'),
                   React.createElement('div', { style: { fontWeight: 700, fontSize: '1.05rem', color: (data?.netBalance || 0) > 0 ? '#dc2626' : (data?.netBalance || 0) < 0 ? '#2563eb' : '#059669' } },
-                    (data?.netBalance || 0) > 0 ? `⚠️ ${BillsoftUtils.formatCurrency(data.netBalance)}` : (data?.netBalance || 0) < 0 ? `₹ ${BillsoftUtils.formatCurrency(Math.abs(data.netBalance))} Adv` : '✓ Settled'
+                    (data?.netBalance || 0) > 0 ? `⚠️ ${BillsoftUtils.formatCurrency(data.netBalance)}` : (data?.netBalance || 0) < 0 ? `${BillsoftUtils.formatCurrency(Math.abs(data.netBalance))} Adv` : '✓ Settled'
                   )
                 ),
                 React.createElement('div', { className: 'c360-kpi-card' },
@@ -30727,7 +30727,7 @@ function PartyDetailModal({
                 React.createElement('div', { style: { background: 'var(--bg-secondary)', padding: 10, borderRadius: 8, fontSize: '0.78rem' } },
                   React.createElement('div', { style: { fontWeight: 600, color: 'var(--text-secondary)' } }, 'Customer Accounting Separation:'),
                   React.createElement('div', { style: { marginTop: 4, color: 'var(--text-primary)' } },
-                    `Customer Receivables: ₹${BillsoftUtils.formatCurrency(linkedCustData?.netBalance || 0)}`
+                    `Customer Receivables: ${BillsoftUtils.formatCurrency(linkedCustData?.netBalance || 0)}`
                   ),
                   React.createElement('div', { style: { fontSize: '0.72rem', color: 'var(--text-muted)', marginTop: 4 } },
                     'Supplier payables and customer receivables are maintained in separate, isolated ledgers.'
@@ -31111,7 +31111,7 @@ function PartyDetailModal({
             React.createElement('div', null,
               React.createElement('strong', { style: { fontSize: '0.84rem' } }, po.poNumber || `Purchase Order #${po.id}`),
               React.createElement('div', { style: { fontSize: '0.74rem', color: 'var(--text-secondary)' } },
-                `Total: ₹${BillsoftUtils.formatCurrency(po.totalAmount || 0)} • Date: ${BillsoftUtils.formatDate(po.orderDate || po.createdAt)}`
+                `Total: ${BillsoftUtils.formatCurrency(po.totalAmount || 0)} • Date: ${BillsoftUtils.formatDate(po.orderDate || po.createdAt)}`
               )
             ),
             React.createElement('button', {
@@ -37564,7 +37564,7 @@ function PartyDetailModal({
             `⚡ Reorder Advised: ${currData ? (currData.reorderRecommendedCount || 0) : 0} items\n` +
             `📊 Projected Demand: ${currData ? BillsoftUtils.formatNumber(currData.totalProjectedDemand || 0) : 0} units\n` +
             `🛒 Replenishment Units: ${currData ? BillsoftUtils.formatNumber(currData.totalReplenishmentUnits || 0) : 0} units\n` +
-            `💰 Est. Capital Required: ₹${currData ? BillsoftUtils.formatCurrency(currData.estimatedReplenishmentCost || 0) : '0'}\n\n` +
+            `💰 Est. Capital Required: ${currData ? BillsoftUtils.formatCurrency(currData.estimatedReplenishmentCost || 0) : '₹0.00'}\n\n` +
             `Generated via RupeeCRM Inventory Intelligence`;
           recipientPhone = firmObj.phone || '';
           recipientName = firmObj.firmName || 'Forecast Advisory';
@@ -37579,9 +37579,9 @@ function PartyDetailModal({
         } else {
           msg = `📊 *${firmObj.firmName || 'Business'} Statement Summary*\n\n` +
             `📅 Period: ${from || 'Beginning'} to ${to || 'Today'}\n` +
-            `💰 Total Invoiced: ₹${BillsoftUtils.formatCurrency((currData && (currData.totalBilled || currData.totalSales || currData.totalRevenue)) || 0)}\n` +
-            `💳 Total Paid: ₹${BillsoftUtils.formatCurrency((currData && (currData.totalPaid || currData.totalCollections)) || 0)}\n` +
-            `⏳ Outstanding: ₹${BillsoftUtils.formatCurrency((currData && (currData.closingBalance || currData.netBalance)) || 0)}\n\n` +
+            `💰 Total Invoiced: ${BillsoftUtils.formatCurrency((currData && (currData.totalBilled || currData.totalSales || currData.totalRevenue)) || 0)}\n` +
+            `💳 Total Paid: ${BillsoftUtils.formatCurrency((currData && (currData.totalPaid || currData.totalCollections)) || 0)}\n` +
+            `⏳ Outstanding: ${BillsoftUtils.formatCurrency((currData && (currData.closingBalance || currData.netBalance)) || 0)}\n\n` +
             `Generated via ${firmObj.firmName || 'BillSoft'}`;
           recipientPhone = firmObj.phone || '';
           recipientName = firmObj.firmName || 'Business Summary';

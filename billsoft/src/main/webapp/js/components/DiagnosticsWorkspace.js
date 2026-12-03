@@ -11,10 +11,52 @@
   const fmtNum = (n) => (n == null ? '—' : Number(n).toLocaleString('en-IN'));
   const fmtCur = (n) => {
     if (n == null) return '—';
+    const num = Number(n);
+    if (isNaN(num)) return '—';
     if (window.BillsoftUtils && typeof window.BillsoftUtils.formatCurrency === 'function') {
-      return '₹' + window.BillsoftUtils.formatCurrency(n);
+      const formatted = String(window.BillsoftUtils.formatCurrency(num));
+      return formatted.includes('₹') ? formatted : '₹' + formatted;
     }
-    return '₹' + Number(n).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    return new Intl.NumberFormat('en-IN', {
+      style: 'currency', currency: 'INR',
+      minimumFractionDigits: 2, maximumFractionDigits: 2,
+    }).format(num);
+  };
+  const OPERATION_LABELS = {
+    INVOICE_FINALIZE: 'Invoice Finalisation',
+    QUOTATION_CREATE: 'Quotation / Estimate Creation',
+    SALES_RETURN: 'Sales Return',
+    PO_ISSUE: 'Purchase Order Issued',
+    PO_RECEIPT: 'Goods Receipt (PO)',
+    STOCK_ADJUSTMENT: 'Manual Stock Adjustment',
+    INVOICE_PAYMENT: 'Invoice Payment',
+    PARTY_PAYMENT: 'Supplier Payment',
+    EXPENSE_RECORD: 'Expense Recorded',
+    CUSTOMER_CREATE: 'Customer Added',
+    SUPPLIER_CREATE: 'Supplier Added',
+    CRM_ACTIVITY: 'Collection / CRM Activity',
+    REMINDER_CREATE: 'Reminder Creation'
+  };
+  const formatOperationLabel = (op) => {
+    if (!op) return 'Other Operation';
+    if (OPERATION_LABELS[op]) return OPERATION_LABELS[op];
+    return String(op)
+      .toLowerCase()
+      .split('_')
+      .map(w => w ? w[0].toUpperCase() + w.slice(1) : '')
+      .join(' ');
+  };
+  const formatPrevPeriodRange = (periodInfo) => {
+    if (!periodInfo || !periodInfo.start || !periodInfo.elapsedDays || periodInfo.key === 'ALL_TIME') return '';
+    const startMs = Date.parse(periodInfo.start);
+    if (isNaN(startMs)) return '';
+    const days = Math.max(1, Number(periodInfo.elapsedDays) || 1);
+    const prevStart = new Date(startMs);
+    prevStart.setDate(prevStart.getDate() - days);
+    const prevEnd = new Date(startMs);
+    prevEnd.setDate(prevEnd.getDate() - 1);
+    const fmt = (d) => d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: prevStart.getFullYear() !== prevEnd.getFullYear() ? 'numeric' : undefined });
+    return days === 1 ? fmt(prevStart) : `${fmt(prevStart)} – ${fmt(prevEnd)}`;
   };
   const fmtUptime = (sec) => {
     if (!sec) return '0s';
@@ -27,7 +69,33 @@
     return `${m}m ${s}s`;
   };
 
-  function StatCard({ title, value, sub, color }) {
+  function InfoTip({ text }) {
+    if (!text) return null;
+    return React.createElement('span', {
+      title: text,
+      'aria-label': text,
+      tabIndex: 0,
+      style: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        width: 14,
+        height: 14,
+        borderRadius: '50%',
+        fontSize: '0.62rem',
+        fontWeight: 700,
+        lineHeight: 1,
+        color: 'var(--text-secondary, #64748b)',
+        border: '1px solid var(--border, #cbd5e1)',
+        background: 'var(--bg-primary, #ffffff)',
+        cursor: 'help',
+        flexShrink: 0,
+        marginLeft: 5
+      }
+    }, 'i');
+  }
+
+  function StatCard({ title, value, sub, color, tooltip }) {
     return React.createElement('div', {
       style: {
         padding: '12px 14px',
@@ -36,7 +104,10 @@
         border: '1px solid var(--border, #e2e8f0)'
       }
     },
-      React.createElement('div', { style: { fontSize: '0.74rem', color: 'var(--text-secondary, #64748b)', fontWeight: 600 } }, title),
+      React.createElement('div', { style: { fontSize: '0.74rem', color: 'var(--text-secondary, #64748b)', fontWeight: 600, display: 'flex', alignItems: 'center' } },
+        React.createElement('span', null, title),
+        tooltip && React.createElement(InfoTip, { text: tooltip })
+      ),
       React.createElement('div', { style: { fontSize: '1.15rem', fontWeight: 700, marginTop: 4, color: color || 'var(--text-primary, #0f172a)' } }, value),
       sub && React.createElement('div', { style: { fontSize: '0.72rem', color: 'var(--text-secondary, #64748b)', marginTop: 2 } }, sub)
     );
@@ -167,6 +238,7 @@
     }, [activeTab, fetchBusinessStats, fetchStorage]);
 
     const uow = bizData && bizData.uow ? bizData.uow : {};
+    const prevRangeLabel = formatPrevPeriodRange(bizData && bizData.period);
     const mods = bizData && bizData.modules ? bizData.modules : {};
     const sales = mods.sales || {};
     const purchases = mods.purchases || {};
@@ -269,39 +341,53 @@
         // Overview Row
         React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))', gap: 12 } },
           React.createElement(StatCard, {
-            title: 'Total Completed UoW',
+            title: 'Completed Operations',
             value: fmtNum(uow.total),
-            sub: `Tracked: ${fmtNum(uow.tracked || 0)} · Historical: ${fmtNum(uow.reconstructed || 0)}`,
-            color: 'var(--primary)'
+            sub: `Live Records: ${fmtNum(uow.tracked || 0)} · Reconstructed Records: ${fmtNum(uow.reconstructed || 0)}`,
+            color: 'var(--primary)',
+            tooltip: 'Number of successfully completed business operations recorded during the selected period. Draft, cancelled, and failed actions are excluded, and composite workflows are counted once.'
           }),
           React.createElement(StatCard, {
-            title: 'Daily Avg UoW',
+            title: 'Daily Average',
             value: uow.dailyAverage != null ? String(uow.dailyAverage) : '—',
-            sub: bizData && bizData.period ? `${bizData.period.elapsedDays} elapsed days` : undefined
+            sub: bizData && bizData.period ? `${bizData.period.elapsedDays} elapsed ${bizData.period.elapsedDays === 1 ? 'day' : 'days'}` : undefined,
+            tooltip: 'Average number of completed operations per elapsed day in the selected period.'
           }),
           React.createElement(StatCard, {
-            title: 'Previous Period UoW',
+            title: 'Previous Period',
             value: fmtNum(uow.previousTotal),
-            sub: uow.deltaPercent != null ? `${uow.deltaPercent >= 0 ? '+' : ''}${uow.deltaPercent}% vs prior` : 'No prior baseline'
+            sub: uow.deltaPercent != null
+              ? `${uow.deltaPercent >= 0 ? '+' : ''}${uow.deltaPercent}% vs ${prevRangeLabel || 'prior period'}`
+              : (prevRangeLabel ? `No baseline (${prevRangeLabel})` : 'No prior baseline'),
+            tooltip: `Number of completed operations in the equivalent preceding period${prevRangeLabel ? ` (${prevRangeLabel})` : ''}.`
           }),
           React.createElement(StatCard, { title: 'Net Revenue', value: fmtCur(sales.netRevenue), sub: `Gross: ${fmtCur(sales.grossBilled)}`, color: '#10b981' }),
           React.createElement(StatCard, { title: 'Collections', value: fmtCur(fin.collections), sub: `${fmtNum(fin.invoicePaymentsCount || 0)} receipts` })
         ),
 
         bizData && bizData.period && bizData.period.trackingStartedAt && React.createElement('div', {
-          style: { fontSize: '0.75rem', color: 'var(--text-secondary)', padding: '6px 10px', background: 'var(--bg-secondary)', borderRadius: 8 }
-        }, `Live UoW event tracking active since ${new Date(bizData.period.trackingStartedAt).toLocaleString()}. Earlier periods are reconstructed from authoritative source records without double counting composite workflows.`),
+          style: { fontSize: '0.75rem', color: 'var(--text-secondary)', padding: '6px 10px', background: 'var(--bg-secondary)', borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }
+        },
+          React.createElement('span', null, 'Live tracking is active. Earlier activity is included from historical records.'),
+          React.createElement(InfoTip, {
+            text: `Live event tracking started on ${new Date(bizData.period.trackingStartedAt).toLocaleString()}. Earlier periods are reconstructed from authoritative source records before that timestamp without double counting composite workflows.`
+          })
+        ),
 
-        // Charts Row (Daily UoW Trend + Operation Distribution)
+        // Charts Row (Completed Operations Trend + Operations by Type)
         React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: 14 } },
           React.createElement('div', { className: 'card', style: { padding: '16px 20px', borderRadius: 12, border: '1px solid var(--border)' } },
-            React.createElement('div', { style: { fontWeight: 700, fontSize: '0.92rem', marginBottom: 12 } }, '📈 Daily UoW Trend (Last 14 Active Days)'),
+            React.createElement('div', { style: { fontWeight: 700, fontSize: '0.92rem', display: 'flex', alignItems: 'center' } },
+              React.createElement('span', null, '📈 Completed Operations — Last 14 Active Days'),
+              React.createElement(InfoTip, { text: 'Daily count of completed business operations across the last 14 active days in the selected period.' })
+            ),
+            React.createElement('div', { style: { fontSize: '0.74rem', color: 'var(--text-secondary)', marginTop: 2, marginBottom: 10 } }, 'Number of completed business operations recorded on each active day.'),
             dailyEntries.length === 0
-              ? React.createElement('div', { style: { fontSize: '0.82rem', color: 'var(--text-secondary)', padding: '20px 0', textAlign: 'center' } }, 'No completed UoW events in this period')
+              ? React.createElement('div', { style: { fontSize: '0.82rem', color: 'var(--text-secondary)', padding: '20px 0', textAlign: 'center' } }, 'No completed operations in this period')
               : React.createElement('div', { style: { display: 'flex', alignItems: 'flex-end', gap: 6, height: 110, paddingTop: 12 } },
                   dailyEntries.map(([day, cnt]) => React.createElement('div', {
                     key: day,
-                    title: `${day}: ${cnt} UoW`,
+                    title: `${day}: ${cnt} ${Number(cnt) === 1 ? 'operation' : 'operations'}`,
                     style: { flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 4 }
                   },
                     React.createElement('span', { style: { fontSize: '0.65rem', color: 'var(--text-secondary)' } }, cnt),
@@ -317,13 +403,16 @@
                 )
           ),
           React.createElement('div', { className: 'card', style: { padding: '16px 20px', borderRadius: 12, border: '1px solid var(--border)' } },
-            React.createElement('div', { style: { fontWeight: 700, fontSize: '0.92rem', marginBottom: 12 } }, '🧩 UoW by Logical Operation'),
+            React.createElement('div', { style: { fontWeight: 700, fontSize: '0.92rem', marginBottom: 12, display: 'flex', alignItems: 'center' } },
+              React.createElement('span', null, '🧩 Operations by Type'),
+              React.createElement(InfoTip, { text: 'Breakdown of completed business operations by operation category.' })
+            ),
             opEntries.length === 0
               ? React.createElement('div', { style: { fontSize: '0.82rem', color: 'var(--text-secondary)', padding: '20px 0', textAlign: 'center' } }, 'No operations recorded in this period')
               : React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
                   opEntries.slice(0, 8).map(([op, cnt]) => React.createElement('div', { key: op },
                     React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: '0.76rem', marginBottom: 2 } },
-                      React.createElement('span', { style: { fontWeight: 600 } }, op),
+                      React.createElement('span', { style: { fontWeight: 600 } }, formatOperationLabel(op)),
                       React.createElement('span', null, fmtNum(cnt))
                     ),
                     React.createElement('div', { style: { height: 6, background: 'var(--bg-secondary)', borderRadius: 4, overflow: 'hidden' } },
@@ -393,7 +482,7 @@
             React.createElement('thead', null,
               React.createElement('tr', { style: { borderBottom: '1px solid var(--border)', textAlign: 'left', color: 'var(--text-secondary)' } },
                 React.createElement('th', { style: { padding: '6px 8px' } }, 'Firm'),
-                React.createElement('th', { style: { padding: '6px 8px', textAlign: 'right' } }, 'Completed UoW'),
+                React.createElement('th', { style: { padding: '6px 8px', textAlign: 'right' } }, 'Completed Operations'),
                 React.createElement('th', { style: { padding: '6px 8px', textAlign: 'right' } }, 'Revenue')
               )
             ),

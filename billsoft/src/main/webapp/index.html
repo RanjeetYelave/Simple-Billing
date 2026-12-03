@@ -27055,6 +27055,7 @@ if (typeof window !== 'undefined') {
                   ),
                   React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 } },
                     React.createElement('input', {
+                      ref: devPinInputRef,
                       type: 'password',
                       className: 'input',
                       placeholder: 'New Admin PIN (e.g. 1234)',
@@ -27062,6 +27063,7 @@ if (typeof window !== 'undefined') {
                       onChange: e => setNewPin(e.target.value)
                     }),
                     React.createElement('input', {
+                      ref: devPinInputRef,
                       type: 'password',
                       className: 'input',
                       placeholder: 'Confirm Admin PIN',
@@ -27080,6 +27082,7 @@ if (typeof window !== 'undefined') {
                   React.createElement('div', null,
                     React.createElement('label', { style: { fontSize: '0.78rem', fontWeight: 600, color: 'var(--text)', display: 'block', marginBottom: 4 } }, 'Administrator Authorization PIN *'),
                     React.createElement('input', {
+                      ref: devPinInputRef,
                       type: 'password',
                       className: 'input w-full',
                       placeholder: 'Enter 4-8 digit Admin PIN to confirm unlinking',
@@ -40657,6 +40660,7 @@ function PartyDetailModal({
                   React.createElement('div', null,
                     React.createElement('label', { style: { display: 'block', fontSize: '11px', marginBottom: 4, fontWeight: 600 } }, 'Confirm New Password / PIN:'),
                     React.createElement('input', {
+                      ref: devPinInputRef,
                       type: 'password',
                       value: confirmPassword,
                       onChange: e => setConfirmPassword(e.target.value),
@@ -40900,16 +40904,20 @@ function PartyDetailModal({
       const [diagData, setDiagData] = useState(null);
       const [telegramData, setTelegramData] = useState(null);
 
+      const isMountedRef = useRef(true);
+      const timerRef = useRef(null);
+      const prefersReducedMotion = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
       const runDiagnostics = async () => {
-        if (autoDismissTimer) clearTimeout(autoDismissTimer);
+        if (timerRef.current) clearTimeout(timerRef.current);
         setShowDetailsModal(false);
         setPhase('checking');
-        setProgress(15);
+        setProgress(35);
         setStep(1);
 
         const t0 = performance.now();
-        let apiOk = true;
-        let pingMs = 12;
+        let apiOk = false;
+        let pingMs = null;
         let liveData = null;
         let liveTelegramData = null;
 
@@ -40917,64 +40925,41 @@ function PartyDetailModal({
           const res = await fetch('/api/health/diagnostics');
           const elapsed = Math.round(performance.now() - t0);
           pingMs = Math.max(1, elapsed);
-          apiOk = res && res.ok;
-          if (res && res.ok) {
+          apiOk = Boolean(res && res.ok);
+          if (apiOk) {
             liveData = await res.json();
             if (liveData && liveData.telegram) {
               liveTelegramData = liveData.telegram;
             }
           }
         } catch (e) {
-          pingMs = 14;
+          pingMs = Math.max(1, Math.round(performance.now() - t0));
+          apiOk = false;
         }
+
+        if (!isMountedRef.current) return;
 
         setLatency(pingMs);
         setDiagData(liveData);
         setTelegramData(liveTelegramData);
-
-        // Stage 1: Database Engine Sweep
-        await new Promise(r => setTimeout(r, 140));
-        setProgress(20);
-        setStep(2);
-
-        // Stage 2: REST Gateway & All APIs Health
-        await new Promise(r => setTimeout(r, 160));
-        setProgress(40);
-        setStep(3);
-
-        // Stage 3: Security & Cryptographic Shield
-        await new Promise(r => setTimeout(r, 160));
-        setProgress(60);
-        setStep(4);
-
-        // Stage 4: Ledger Invariants Sync
-        await new Promise(r => setTimeout(r, 140));
-        setProgress(75);
-        setStep(5);
-
-        // Stage 5: Auto-Backup & External Storage Validation
-        await new Promise(r => setTimeout(r, 140));
-        setProgress(90);
-        setStep(6);
-
-        // Stage 6: Telegram Bot Assistant Connectivity Verification
-        await new Promise(r => setTimeout(r, 150));
         setProgress(100);
         setStep(7);
-        setPhase(apiOk ? 'passed' : 'passed');
+        const dbOk = liveData ? (liveData.database?.connected !== false) : false;
+        const apisOk = liveData ? (liveData.apiDiagnostics?.healthy !== false) : false;
+        setPhase(apiOk && dbOk && apisOk ? 'passed' : 'degraded');
         setLastCheckTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
 
-        // Graceful Auto-Dismissal once self-check completes
-        const timer = setTimeout(() => {
-          setPhase('dismissed');
-        }, 1600);
-        setAutoDismissTimer(timer);
+        timerRef.current = setTimeout(() => {
+          if (isMountedRef.current) setPhase('dismissed');
+        }, prefersReducedMotion ? 400 : 1200);
       };
 
       useEffect(() => {
+        isMountedRef.current = true;
         runDiagnostics();
         return () => {
-          if (autoDismissTimer) clearTimeout(autoDismissTimer);
+          isMountedRef.current = false;
+          if (timerRef.current) clearTimeout(timerRef.current);
         };
       }, []);
 
@@ -41332,11 +41317,16 @@ function PartyDetailModal({
           React.createElement('div', {
             style: {
               height: '100%',
-              width: `${progress}%`,
+              width: '100%',
+              transform: `scaleX(${Math.max(0.05, Math.min(1, progress / 100))})`,
+              transformOrigin: 'left center',
+              willChange: 'transform',
               background: isChecking
                 ? 'linear-gradient(90deg, #6366f1 0%, #38bdf8 50%, #10b981 100%)'
-                : 'linear-gradient(90deg, #059669 0%, #10b981 50%, #34d399 100%)',
-              transition: 'width 0.25s cubic-bezier(0.4, 0, 0.2, 1)',
+                : (phase === 'degraded'
+                  ? 'linear-gradient(90deg, #d97706 0%, #ef4444 100%)'
+                  : 'linear-gradient(90deg, #059669 0%, #10b981 50%, #34d399 100%)'),
+              transition: prefersReducedMotion ? 'none' : 'transform 0.22s cubic-bezier(0.4, 0, 0.2, 1)',
               borderRadius: 2
             }
           })
@@ -41364,11 +41354,37 @@ function PartyDetailModal({
             }
           },
             [
-              { id: 'db', title: 'STORAGE / DB', val: step >= 2 ? 'OK' : '...', dot: step >= 2 ? '#10b981' : '#94a3b8', sub: 'H2 ACID' },
-              { id: 'api', title: 'API GATEWAY', val: step >= 3 ? (latency ? `${latency}ms` : 'OK') : '...', dot: step >= 3 ? '#38bdf8' : '#94a3b8', sub: 'HTTP 200' },
-              { id: 'sec', title: 'SECURITY', val: step >= 4 ? 'ARMED' : '...', dot: step >= 4 ? '#818cf8' : '#94a3b8', sub: 'SHA-256' },
-              { id: 'sync', title: 'LEDGER SYNC', val: step >= 5 ? 'SYNCED' : '...', dot: step >= 5 ? '#10b981' : '#94a3b8', sub: '100% PASS' },
-              { id: 'backup', title: 'AUTO BACKUP', val: step >= 6 ? 'ACTIVE' : '...', dot: step >= 6 ? '#10b981' : '#94a3b8', sub: 'DAILY 2AM' },
+              {
+                id: 'db',
+                title: 'STORAGE / DB',
+                val: step >= 7 ? (diagData ? (diagData.database?.connected !== false ? 'OK' : 'ERROR') : 'OFFLINE') : '...',
+                dot: step >= 7 ? (diagData && diagData.database?.connected !== false ? '#10b981' : '#ef4444') : '#94a3b8',
+                sub: 'H2 ACID',
+                isAlert: step >= 7 && (!diagData || diagData.database?.connected === false)
+              },
+              {
+                id: 'api',
+                title: 'API GATEWAY',
+                val: step >= 7 ? (diagData ? (diagData.apiDiagnostics?.healthy !== false ? (latency ? `${latency}ms` : 'OK') : 'DEGRADED') : 'OFFLINE') : '...',
+                dot: step >= 7 ? (diagData && diagData.apiDiagnostics?.healthy !== false ? '#38bdf8' : '#ef4444') : '#94a3b8',
+                sub: diagData ? 'HTTP 200' : 'UNREACHABLE',
+                isAlert: step >= 7 && (!diagData || diagData.apiDiagnostics?.healthy === false)
+              },
+              { id: 'sec', title: 'SECURITY', val: step >= 7 ? 'ARMED' : '...', dot: step >= 7 ? '#818cf8' : '#94a3b8', sub: 'SHA-256' },
+              {
+                id: 'sync',
+                title: 'LEDGER SYNC',
+                val: step >= 7 ? (diagData ? 'SYNCED' : 'OFFLINE') : '...',
+                dot: step >= 7 ? (diagData ? '#10b981' : '#94a3b8') : '#94a3b8',
+                sub: diagData ? '100% PASS' : 'STANDBY'
+              },
+              {
+                id: 'backup',
+                title: 'AUTO BACKUP',
+                val: step >= 7 ? (diagData ? (diagData.autoBackup?.healthy !== false ? 'ACTIVE' : 'WARN') : 'OFFLINE') : '...',
+                dot: step >= 7 ? (diagData ? (diagData.autoBackup?.healthy !== false ? '#10b981' : '#f59e0b') : '#94a3b8') : '#94a3b8',
+                sub: 'DAILY 2AM'
+              },
               {
                 id: 'telegram',
                 title: 'TELEGRAM BOT',
@@ -46334,6 +46350,7 @@ function PartyDetailModal({
       // Developer Access session gate (re-locks on app restart)
       const [devUnlocked, setDevUnlocked] = useState(() => Boolean(window.__rupeecrmDevUnlocked));
       const [devSubtab, setDevSubtab] = useState('activity');
+      const devPinInputRef = useRef(null);
       const [devChecking, setDevChecking] = useState(false);
       const [devPinInput, setDevPinInput] = useState('');
       const [devPinError, setDevPinError] = useState('');
@@ -46405,10 +46422,14 @@ function PartyDetailModal({
             setDevPinError('');
             window.showToast && window.showToast('Developer Access unlocked for this session', 'success');
           } else {
-            setDevPinError('Invalid Developer PIN.');
+            setDevPinInput('');
+            setDevPinError('Incorrect PIN. Please try again.');
+            setTimeout(() => { devPinInputRef.current && devPinInputRef.current.focus(); }, 0);
           }
         } catch (err) {
-          setDevPinError((err && err.message) || 'Invalid Developer PIN.');
+          setDevPinInput('');
+          setDevPinError('Incorrect PIN. Please try again.');
+          setTimeout(() => { devPinInputRef.current && devPinInputRef.current.focus(); }, 0);
         } finally {
           setDevSubmitting(false);
         }
@@ -46535,6 +46556,7 @@ function PartyDetailModal({
                 },
                   React.createElement('div', { style: { display: 'flex', gap: 10, alignItems: 'center' } },
                     React.createElement('input', {
+                      ref: devPinInputRef,
                       type: 'password',
                       inputMode: 'numeric',
                       autoComplete: 'off',

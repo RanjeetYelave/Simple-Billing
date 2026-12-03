@@ -18,18 +18,18 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
 
 /**
- * Lightweight, failure-isolated Activity recorder backed by rotating JSONL files.
- * Never touches the business H2 database, never blocks request threads on disk I/O,
- * and never throws exceptions into business workflows.
+ * Shared, failure-isolated Activity recorder backed by a dedicated local H2 Activity database
+ * plus a bounded rotating JSONL fallback/mirror for offline Electron inspection.
  */
 @Service
 public class ActivityRecorderService {
 
     public static final int QUEUE_CAPACITY = 2048;
-    public static final long DEFAULT_MAX_FILE_BYTES = 10L * 1024L * 1024L;   // 10 MB per file
+    public static final long DEFAULT_MAX_FILE_BYTES = 5L * 1024L * 1024L;    // 5 MB per mirror file
     public static final long DEFAULT_MAX_TOTAL_BYTES = 100L * 1024L * 1024L; // 100 MB total cap
     private static final String CURRENT_FILE = "activity-current.jsonl";
     private static final String ELECTRON_FILE = "activity-electron.jsonl";
+    private static final String CONFIG_FILE = "recording-config.json";
     private static final String PREFIX = "activity-";
     private static final String SUFFIX = ".jsonl";
 
@@ -37,11 +37,13 @@ public class ActivityRecorderService {
     private final ArrayBlockingQueue<ActivityEvent> queue = new ArrayBlockingQueue<>(QUEUE_CAPACITY);
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicBoolean recordingEnabled = new AtomicBoolean(true);
+    private final AtomicLong sequenceCounter = new AtomicLong(0);
     private final AtomicLong droppedCount = new AtomicLong(0);
     private final AtomicLong writtenCount = new AtomicLong(0);
     private final Object writeLock = new Object();
 
     private Path activityDir;
+    private ActivityDatabase activityDb;
     private long maxFileBytes = DEFAULT_MAX_FILE_BYTES;
     private long maxTotalBytes = DEFAULT_MAX_TOTAL_BYTES;
     private Thread writerThread;
@@ -73,24 +75,44 @@ public class ActivityRecorderService {
         this.maxTotalBytes = Math.max(this.maxFileBytes * 2L, maxTotalBytes);
     }
 
+    public void setMaxDbRowsForTesting(int maxRows) {
+        if (this.activityDb != null) {
+            this.activityDb.setMaxRowsForTesting(maxRows);
+        }
+    }
+
     @PostConstruct
     public void start() {
         try {
             Files.createDirectories(activityDir);
+            loadRecordingConfig();
+            this.activityDb = new ActivityDatabase(activityDir);
+            if (this.activityDb.init()) {
+                long maxSeq = this.activityDb.getMaxSequence();
+                sequenceCounter.updateAndGet(cur -> Math.max(cur, maxSeq));
+            }
             detectAndMarkAbruptShutdown();
         } catch (Throwable ignored) {
         }
+        ensureWriterThreadStarted();
+        if (recordingEnabled.get()) {
+            recordLifecycle("ApplicationStartup", "SUCCESS", "Backend Activity recorder initialized");
+        }
+    }
+
+    private synchronized void ensureWriterThreadStarted() {
         if (running.compareAndSet(false, true)) {
             writerThread = new Thread(this::runWriterLoop, "rupeecrm-activity-writer");
             writerThread.setDaemon(true);
             writerThread.start();
         }
-        recordLifecycle("ApplicationStartup", "SUCCESS", "Backend Activity recorder initialized");
     }
 
     @PreDestroy
     public void stop() {
-        recordLifecycle("ApplicationShutdown", "SUCCESS", "Backend graceful shutdown initiated");
+        if (recordingEnabled.get()) {
+            recordLifecycle("ApplicationShutdown", "SUCCESS", "Backend graceful shutdown initiated");
+        }
         running.set(false);
         if (writerThread != null) {
             writerThread.interrupt();
@@ -101,14 +123,52 @@ public class ActivityRecorderService {
             }
         }
         drainRemaining();
+        if (activityDb != null) {
+            activityDb.shutdown();
+        }
     }
 
     public boolean isRecordingEnabled() {
         return recordingEnabled.get();
     }
 
-    public void setRecordingEnabled(boolean enabled) {
-        this.recordingEnabled.set(enabled);
+    public synchronized void setRecordingEnabled(boolean enabled) {
+        boolean prev = this.recordingEnabled.getAndSet(enabled);
+        saveRecordingConfig(enabled);
+        if (enabled && !prev) {
+            ensureWriterThreadStarted();
+            recordLifecycle("RecordingResumed", "SUCCESS", "Activity recording resumed by developer");
+        }
+    }
+
+    private void loadRecordingConfig() {
+        try {
+            Path cfg = activityDir.resolve(CONFIG_FILE);
+            if (Files.exists(cfg)) {
+                Map<?, ?> map = mapper.readValue(cfg.toFile(), Map.class);
+                if (map != null && map.containsKey("recordingEnabled")) {
+                    recordingEnabled.set(Boolean.parseBoolean(String.valueOf(map.get("recordingEnabled"))));
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void saveRecordingConfig(boolean enabled) {
+        try {
+            Files.createDirectories(activityDir);
+            Path cfg = activityDir.resolve(CONFIG_FILE);
+            Files.writeString(cfg, mapper.writeValueAsString(Map.of("recordingEnabled", enabled)), StandardCharsets.UTF_8);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public boolean isDatabaseAvailable() {
+        return activityDb != null && activityDb.isAvailable();
+    }
+
+    public String getDatabaseError() {
+        return activityDb != null ? activityDb.getLastError() : "Not initialized";
     }
 
     public long getDroppedCount() {
@@ -126,6 +186,9 @@ public class ActivityRecorderService {
     public void record(ActivityEvent event) {
         if (event == null || !recordingEnabled.get()) return;
         try {
+            if (event.getSequence() <= 0) {
+                event.setSequence(sequenceCounter.incrementAndGet());
+            }
             if (event.getEventId() == null || event.getEventId().isBlank()) {
                 event.setEventId(ActivityContext.newEventId());
             }
@@ -147,7 +210,6 @@ public class ActivityRecorderService {
 
             ActivityEvent safe = ActivitySanitizer.sanitizeEventCopy(event);
             if (!queue.offer(safe)) {
-                // Bounded queue saturation policy: preferentially drop non-error events to preserve failures
                 if (isHighPriority(safe)) {
                     ActivityEvent head = queue.peek();
                     if (head != null && !isHighPriority(head)) {
@@ -207,10 +269,12 @@ public class ActivityRecorderService {
 
     private void drainRemaining() {
         try {
-            List<ActivityEvent> batch = new ArrayList<>();
-            queue.drainTo(batch);
-            if (!batch.isEmpty()) {
-                writeBatch(batch);
+            while (!queue.isEmpty()) {
+                List<ActivityEvent> batch = new ArrayList<>(32);
+                queue.drainTo(batch, 32);
+                if (!batch.isEmpty()) {
+                    writeBatch(batch);
+                }
             }
         } catch (Throwable ignored) {
         }
@@ -219,6 +283,13 @@ public class ActivityRecorderService {
     private void writeBatch(List<ActivityEvent> batch) {
         if (batch == null || batch.isEmpty()) return;
         synchronized (writeLock) {
+            try {
+                if (activityDb != null && activityDb.isAvailable()) {
+                    activityDb.insertBatch(batch);
+                }
+            } catch (Throwable ignored) {
+            }
+            // Also maintain bounded JSONL mirror so Electron can read backend Activity when Spring Boot is offline
             try {
                 Files.createDirectories(activityDir);
                 Path current = activityDir.resolve(CURRENT_FILE);
@@ -236,7 +307,6 @@ public class ActivityRecorderService {
                 }
                 enforceTotalSizeCap();
             } catch (Throwable ignored) {
-                // Diagnostic storage failure must never throw or create recursive logging
             }
         }
     }
@@ -267,32 +337,41 @@ public class ActivityRecorderService {
     }
 
     private void detectAndMarkAbruptShutdown() {
-        Path current = activityDir.resolve(CURRENT_FILE);
-        if (!Files.exists(current)) return;
-        try {
-            List<ActivityEvent> tail = readTailEvents(current, 50);
-            if (tail.isEmpty()) return;
-            boolean cleanShutdownFound = tail.stream()
-                    .anyMatch(e -> "ApplicationShutdown".equals(e.getOperation()) && "LIFECYCLE".equals(e.getCategory()));
-            if (!cleanShutdownFound) {
-                ActivityEvent last = tail.get(tail.size() - 1);
-                if (!"ApplicationStartup".equals(last.getOperation())) {
-                    ActivityEvent marker = new ActivityEvent();
-                    marker.setEventId(ActivityContext.newEventId());
-                    marker.setTraceId(last.getTraceId() != null ? last.getTraceId() : ActivityContext.newTraceId());
-                    marker.setParentEventId(last.getEventId());
-                    marker.setSource("BACKEND");
-                    marker.setCategory("LIFECYCLE");
-                    marker.setComponent("CrashRecovery");
-                    marker.setOperation("IncompleteTraceDetected");
-                    marker.setStatus("INCOMPLETE");
-                    marker.setIncomplete(true);
-                    marker.setErrorMessage("Previous backend session did not record a clean shutdown; trace '"
-                            + marker.getTraceId() + "' may be incomplete.");
-                    writeBatch(List.of(marker));
-                }
+        List<ActivityEvent> tail = (activityDb != null && activityDb.isAvailable())
+                ? activityDb.findLastEvents(20)
+                : null;
+        if (tail == null || tail.isEmpty()) {
+            Path current = activityDir.resolve(CURRENT_FILE);
+            if (!Files.exists(current)) return;
+            tail = readTailEvents(current, 50);
+        }
+        if (tail == null || tail.isEmpty()) return;
+
+        boolean cleanShutdownFound = tail.stream()
+                .anyMatch(e -> "ApplicationShutdown".equals(e.getOperation()) && "LIFECYCLE".equals(e.getCategory()));
+        if (!cleanShutdownFound) {
+            ActivityEvent last = tail.stream()
+                    .max(Comparator.comparingLong(ActivityEvent::getTimestampMs).thenComparingLong(ActivityEvent::getSequence))
+                    .orElse(tail.get(0));
+            if (!"ApplicationStartup".equals(last.getOperation()) && !"IncompleteTraceDetected".equals(last.getOperation())) {
+                ActivityEvent marker = new ActivityEvent();
+                marker.setSequence(sequenceCounter.incrementAndGet());
+                marker.setEventId(ActivityContext.newEventId());
+                marker.setTraceId(last.getTraceId() != null ? last.getTraceId() : ActivityContext.newTraceId());
+                marker.setParentEventId(last.getEventId());
+                long now = System.currentTimeMillis();
+                marker.setTimestampMs(now);
+                marker.setTimestampIso(Instant.ofEpochMilli(now).toString());
+                marker.setSource("BACKEND");
+                marker.setCategory("LIFECYCLE");
+                marker.setComponent("CrashRecovery");
+                marker.setOperation("IncompleteTraceDetected");
+                marker.setStatus("INCOMPLETE");
+                marker.setIncomplete(true);
+                marker.setErrorMessage("Previous backend session did not record a clean shutdown; trace '"
+                        + marker.getTraceId() + "' may be incomplete.");
+                writeBatch(List.of(marker));
             }
-        } catch (Throwable ignored) {
         }
     }
 
@@ -332,15 +411,23 @@ public class ActivityRecorderService {
         try {
             return mapper.readValue(line.trim(), ActivityEvent.class);
         } catch (Throwable ignored) {
-            return null; // Gracefully ignore partially written line after abrupt crash
+            return null;
         }
     }
 
+    private static final Comparator<ActivityEvent> NEWEST_FIRST =
+            Comparator.comparingLong(ActivityEvent::getTimestampMs)
+                    .thenComparingLong(ActivityEvent::getSequence)
+                    .reversed();
+
     public List<ActivityEvent> readRecentEvents(int maxEvents) {
+        if (activityDb != null && activityDb.isAvailable()) {
+            List<ActivityEvent> dbEvents = activityDb.readRecentEvents(maxEvents);
+            if (dbEvents != null) return dbEvents;
+        }
         List<ActivityEvent> all = new ArrayList<>();
         try {
             List<Path> files = listActivityFilesOldestFirst();
-            // Read newest files first until we collect enough
             for (int i = files.size() - 1; i >= 0 && all.size() < maxEvents; i--) {
                 List<String> lines = Files.readAllLines(files.get(i), StandardCharsets.UTF_8);
                 for (int j = lines.size() - 1; j >= 0 && all.size() < maxEvents; j--) {
@@ -350,7 +437,7 @@ public class ActivityRecorderService {
             }
         } catch (Throwable ignored) {
         }
-        all.sort(Comparator.comparingLong(ActivityEvent::getTimestampMs).reversed());
+        all.sort(NEWEST_FIRST);
         return all;
     }
 
@@ -359,8 +446,20 @@ public class ActivityRecorderService {
             String status,
             String search,
             Long sinceMs,
+            Long afterSeq,
             int page,
             int size) {
+        Map<String, Object> dbRes = (activityDb != null && activityDb.isAvailable())
+                ? activityDb.queryEvents(filter, status, search, sinceMs, afterSeq, page, size)
+                : null;
+        if (dbRes != null) {
+            dbRes.put("recordingEnabled", recordingEnabled.get());
+            dbRes.put("droppedCount", droppedCount.get());
+            dbRes.put("storageBytes", computeTotalStorageBytes());
+            dbRes.put("storageAvailable", true);
+            return dbRes;
+        }
+
         List<ActivityEvent> recent = readRecentEvents(2000);
         String q = search != null ? search.trim().toLowerCase(Locale.ROOT) : "";
         String f = filter != null ? filter.trim().toUpperCase(Locale.ROOT) : "ALL";
@@ -368,6 +467,7 @@ public class ActivityRecorderService {
 
         List<ActivityEvent> filtered = recent.stream().filter(e -> {
             if (sinceMs != null && sinceMs > 0 && e.getTimestampMs() < sinceMs) return false;
+            if (afterSeq != null && afterSeq > 0 && e.getSequence() <= afterSeq) return false;
             if (!"ALL".equals(st) && !st.equalsIgnoreCase(e.getStatus())) return false;
             if (!matchesFilter(e, f)) return false;
             if (!q.isEmpty() && !matchesSearch(e, q)) return false;
@@ -381,6 +481,7 @@ public class ActivityRecorderService {
                 .filter(e -> e.getDurationMs() != null && e.getDurationMs() >= 0)
                 .mapToLong(ActivityEvent::getDurationMs)
                 .average();
+        long latestSeq = filtered.stream().mapToLong(ActivityEvent::getSequence).max().orElse(0L);
 
         int safePage = Math.max(0, page);
         int safeSize = Math.max(1, Math.min(200, size));
@@ -392,27 +493,37 @@ public class ActivityRecorderService {
         res.put("totalCount", filtered.size());
         res.put("errorCount", errorCount);
         res.put("avgDurationMs", avgDur.isPresent() ? Math.round(avgDur.getAsDouble()) : 0L);
+        res.put("latestSeq", latestSeq);
         res.put("page", safePage);
         res.put("size", safeSize);
         res.put("recordingEnabled", recordingEnabled.get());
         res.put("droppedCount", droppedCount.get());
         res.put("storageBytes", computeTotalStorageBytes());
+        res.put("storageAvailable", false);
+        res.put("storageError", getDatabaseError());
         return res;
     }
 
     public List<ActivityEvent> getTraceEvents(String traceId) {
         if (traceId == null || traceId.isBlank()) return Collections.emptyList();
+        if (activityDb != null && activityDb.isAvailable()) {
+            List<ActivityEvent> dbTrace = activityDb.getTraceEvents(traceId);
+            if (dbTrace != null) return dbTrace;
+        }
         return readRecentEvents(3000).stream()
                 .filter(e -> traceId.equals(e.getTraceId()))
-                .sorted(Comparator.comparingLong(ActivityEvent::getTimestampMs))
+                .sorted(Comparator.comparingLong(ActivityEvent::getTimestampMs).thenComparingLong(ActivityEvent::getSequence))
                 .collect(Collectors.toList());
     }
 
     public long computeTotalStorageBytes() {
         try {
             long total = 0L;
-            for (Path p : listActivityFilesOldestFirst()) {
-                total += Files.size(p);
+            if (!Files.exists(activityDir)) return 0L;
+            try (var stream = Files.list(activityDir)) {
+                for (Path p : stream.filter(Files::isRegularFile).toList()) {
+                    total += Files.size(p);
+                }
             }
             return total;
         } catch (Throwable ignored) {
@@ -423,6 +534,9 @@ public class ActivityRecorderService {
     public void clearAll() {
         synchronized (writeLock) {
             queue.clear();
+            if (activityDb != null) {
+                activityDb.clearAll();
+            }
             try {
                 for (Path p : listActivityFilesOldestFirst()) {
                     Files.deleteIfExists(p);
@@ -455,7 +569,8 @@ public class ActivityRecorderService {
                 || contains(e.getTraceId(), q)
                 || contains(e.getEventId(), q)
                 || contains(e.getErrorMessage(), q)
-                || contains(e.getExceptionClass(), q);
+                || contains(e.getExceptionClass(), q)
+                || contains(e.getOperationGroup(), q);
     }
 
     private static boolean contains(String val, String q) {

@@ -351,7 +351,11 @@
         return;
       }
       listEl.innerHTML = events.map(e => {
-        const ts = e.timestampIso ? e.timestampIso.slice(11, 23) : '';
+        const d = e.timestampMs ? new Date(e.timestampMs) : (e.timestampIso ? new Date(e.timestampIso) : null);
+        const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+        const ts = d && !Number.isNaN(d.getTime())
+          ? `${String(d.getDate()).padStart(2,'0')}-${months[d.getMonth()]}-${d.getFullYear()} ${String(d.getHours()%12||12).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}:${String(d.getSeconds()).padStart(2,'0')}.${String(d.getMilliseconds()).padStart(3,'0')} ${d.getHours()>=12?'PM':'AM'}`
+          : '';
         const dur = typeof e.durationMs === 'number' ? `${e.durationMs}ms` : '-';
         const color = e.status === 'FAILURE' || e.status === 'INCOMPLETE' ? '#f87171' : (e.status === 'WARNING' ? '#fbbf24' : '#34d399');
         return `<div style="padding:4px 6px;border-bottom:1px solid #1e293b;cursor:pointer;display:flex;justify-content:space-between;gap:8px;" onclick="inspectOfflineTrace('${e.traceId || ''}')">

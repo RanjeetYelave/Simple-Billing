@@ -31,7 +31,7 @@ import java.util.regex.Pattern;
  * Never logs request/response bodies or credentials.
  */
 @Component
-@Order(2)
+@Order(org.springframework.core.Ordered.HIGHEST_PRECEDENCE + 1)
 public class ApiObservabilityFilter extends OncePerRequestFilter {
 
     private static final Logger apiLog = LoggerFactory.getLogger("API");
@@ -188,6 +188,14 @@ public class ApiObservabilityFilter extends OncePerRequestFilter {
             ActivityEvent evt = new ActivityEvent();
             evt.setEventId(eventId);
             evt.setTraceId(traceId);
+            String groupId = request.getHeader("X-Operation-Id");
+            String opGroup = request.getHeader("X-Operation-Group");
+            if (groupId != null && SAFE_REQUEST_ID_PATTERN.matcher(groupId.trim()).matches()) {
+                evt.setGroupId(groupId.trim());
+            }
+            if (opGroup != null && !opGroup.isBlank()) {
+                evt.setOperationGroup(sanitizeControlChars(opGroup.trim()));
+            }
             evt.setSource("BACKEND");
             evt.setCategory("REQUEST");
             evt.setComponent("HttpApi");
@@ -196,7 +204,10 @@ public class ApiObservabilityFilter extends OncePerRequestFilter {
             evt.setEndpoint(endpoint);
             evt.setHttpStatus(status);
             evt.setDurationMs(durationMs);
-            if (failure != null || status >= 500) {
+            if (failure != null && (failure.getClass().getSimpleName().contains("ClientAbort")
+                    || failure.getClass().getSimpleName().contains("AsyncRequestNotUsable"))) {
+                evt.setStatus("CANCELLED");
+            } else if (failure != null || status >= 500) {
                 evt.setStatus("FAILURE");
             } else if (status >= 400) {
                 evt.setStatus("WARNING");

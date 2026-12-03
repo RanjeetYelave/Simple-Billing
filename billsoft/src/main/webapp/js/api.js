@@ -60,6 +60,18 @@ const API = {
   },
 
   sessionRequestsCount: 0,
+  _activeOpGroup: null,
+
+  async withOperationGroup(name, fn) {
+    const prev = this._activeOpGroup;
+    const id = 'grp_' + Math.random().toString(16).slice(2, 10);
+    this._activeOpGroup = { id, name };
+    try {
+      return await fn();
+    } finally {
+      this._activeOpGroup = prev;
+    }
+  },
 
   async _request(url, options = {}) {
     this.sessionRequestsCount = (this.sessionRequestsCount || 0) + 1;
@@ -73,10 +85,12 @@ const API = {
       ? window.__rupeeActivityRecorder.newTraceId()
       : undefined;
     const traceHeader = traceId ? { 'X-Request-Id': traceId } : {};
+    const opGroup = this._activeOpGroup;
+    const groupHeaders = opGroup ? { 'X-Operation-Id': opGroup.id, 'X-Operation-Group': opGroup.name } : {};
 
     const config = {
       ...options,
-      headers: { ...defaultHeaders, ...authHeader, ...firmHeader, ...pinHeader, ...traceHeader, ...options.headers },
+      headers: { ...defaultHeaders, ...authHeader, ...firmHeader, ...pinHeader, ...traceHeader, ...groupHeaders, ...options.headers },
     };
 
     if (config.body && typeof config.body === 'object' && !isFormData && !(config.body instanceof Blob)) {
@@ -135,7 +149,11 @@ const API = {
       }
       const err = new Error(errorMsg);
       err.status = response.status;
-      if (response.status === 401 && typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      if (response.status === 401
+          && !url.includes('/api/system/developer-access')
+          && !url.includes('/api/auth/login')
+          && typeof window !== 'undefined'
+          && typeof window.dispatchEvent === 'function') {
         window.dispatchEvent(new CustomEvent('billsoft:unauthorized'));
       }
       throw err;

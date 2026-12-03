@@ -81,7 +81,27 @@ function verifyDeveloperPinOffline(pin) {
 
 function createActivityStore({ dataDir, appVersion }) {
   const activityDir = path.join(dataDir, 'diagnostics', 'activity');
+  const configPath = path.join(activityDir, 'recording-config.json');
   let recordingEnabled = true;
+  let seqCounter = 0;
+
+  try {
+    if (fs.existsSync(configPath)) {
+      const cfg = JSON.parse(fs.readFileSync(configPath, 'utf8'));
+      if (cfg && typeof cfg.recordingEnabled === 'boolean') {
+        recordingEnabled = cfg.recordingEnabled;
+      }
+    }
+  } catch (_) {}
+
+  function setRecordingEnabled(v) {
+    recordingEnabled = Boolean(v);
+    try {
+      fs.mkdirSync(activityDir, { recursive: true });
+      fs.writeFileSync(configPath, JSON.stringify({ recordingEnabled }), 'utf8');
+    } catch (_) {}
+    return recordingEnabled;
+  }
 
   function ensureDir() {
     try {
@@ -140,6 +160,7 @@ function createActivityStore({ dataDir, appVersion }) {
       ensureDir();
       const now = rawEvt.timestampMs && rawEvt.timestampMs > 0 ? rawEvt.timestampMs : Date.now();
       const evt = sanitizeValue({
+        sequence: rawEvt.sequence || (++seqCounter),
         eventId: rawEvt.eventId || newEventId(),
         traceId: rawEvt.traceId || newTraceId(),
         parentEventId: rawEvt.parentEventId || undefined,
@@ -234,7 +255,7 @@ function createActivityStore({ dataDir, appVersion }) {
         }
       } catch (_) {}
     }
-    all.sort((a, b) => (b.timestampMs || 0) - (a.timestampMs || 0));
+    all.sort((a, b) => ((b.timestampMs || 0) - (a.timestampMs || 0)) || ((b.sequence || 0) - (a.sequence || 0)));
     return all;
   }
 
@@ -348,7 +369,7 @@ function createActivityStore({ dataDir, appVersion }) {
     getTrace,
     exportPackage,
     clearAll,
-    setRecordingEnabled: (v) => { recordingEnabled = Boolean(v); return recordingEnabled; },
+    setRecordingEnabled,
     isRecordingEnabled: () => recordingEnabled
   };
 }

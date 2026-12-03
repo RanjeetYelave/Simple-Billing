@@ -42,12 +42,13 @@ public class ActivityController {
             @RequestParam(required = false, defaultValue = "ALL") String status,
             @RequestParam(required = false, defaultValue = "") String search,
             @RequestParam(required = false) Long sinceMs,
+            @RequestParam(required = false) Long afterSeq,
             @RequestParam(required = false, defaultValue = "0") int page,
             @RequestParam(required = false, defaultValue = "50") int size,
             HttpServletRequest request) {
         ResponseEntity<Map<String, Object>> denied = checkAccess(request);
         if (denied != null) return denied;
-        return ResponseEntity.ok(recorder.queryEvents(filter, status, search, sinceMs, page, size));
+        return ResponseEntity.ok(recorder.queryEvents(filter, status, search, sinceMs, afterSeq, page, size));
     }
 
     @GetMapping("/trace/{traceId}")

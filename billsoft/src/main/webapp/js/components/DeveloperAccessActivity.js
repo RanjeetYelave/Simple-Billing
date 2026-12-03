@@ -9,6 +9,26 @@
   if (!React) return;
   const { useState, useEffect, useMemo, useCallback, useRef } = React;
 
+  const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+  function formatActivityTimestamp(timestampMs, timestampIso) {
+    const ms = (typeof timestampMs === 'number' && timestampMs > 0)
+      ? timestampMs
+      : (timestampIso ? Date.parse(timestampIso) : NaN);
+    if (!ms || Number.isNaN(ms)) return '-';
+    const d = new Date(ms);
+    const day = String(d.getDate()).padStart(2, '0');
+    const mon = MONTHS[d.getMonth()] || 'Jan';
+    const yr = d.getFullYear();
+    const h24 = d.getHours();
+    const ampm = h24 >= 12 ? 'PM' : 'AM';
+    const h12 = String(h24 % 12 || 12).padStart(2, '0');
+    const min = String(d.getMinutes()).padStart(2, '0');
+    const sec = String(d.getSeconds()).padStart(2, '0');
+    const milli = String(d.getMilliseconds()).padStart(3, '0');
+    return `${day}-${mon}-${yr} ${h12}:${min}:${sec}.${milli} ${ampm}`;
+  }
+
   // ── 1. Frontend Activity Collector (API, JS Exceptions, Promise Rejections) ──
   const clientQueue = [];
   let flushTimer = null;
@@ -57,9 +77,12 @@
       if (url.includes('/api/system/activity') || url.includes('/api/system/developer-access') || url.includes('/api/health')) {
         return;
       }
+      const opGroup = (typeof API !== 'undefined' && API._activeOpGroup) ? API._activeOpGroup : null;
       clientQueue.push({
         eventId: evt.eventId || genId('evt_', 12),
         traceId: evt.traceId || genId('', 8),
+        groupId: evt.groupId || (opGroup && opGroup.id) || undefined,
+        operationGroup: evt.operationGroup || (opGroup && opGroup.name) || undefined,
         timestampMs: Date.now(),
         timestampIso: new Date().toISOString(),
         source: 'FRONTEND',
@@ -79,7 +102,7 @@
         flushTimer = setTimeout(() => {
           flushTimer = null;
           flushClientQueue();
-        }, 1200);
+        }, 1000);
       }
     } catch (_) {}
   }
@@ -87,7 +110,8 @@
   global.__rupeeActivityRecorder = {
     newTraceId: () => genId('', 8),
     record: recordClientEvent,
-    flush: flushClientQueue
+    flush: flushClientQueue,
+    formatTimestamp: formatActivityTimestamp
   };
 
   if (!global.__rupeeActivityErrorListenersAttached) {
@@ -128,7 +152,6 @@
         throw err;
       } catch (e) {
         if (e && (e.status === 401 || e.status === 403)) throw e;
-        // Fall through to Electron offline IPC if backend is unreachable
       }
     }
     throw new Error('BACKEND_UNAVAILABLE');
@@ -174,6 +197,7 @@
       if (params.status) qs.set('status', params.status);
       if (params.search) qs.set('search', params.search);
       if (params.sinceMs) qs.set('sinceMs', String(params.sinceMs));
+      if (params.afterSeq) qs.set('afterSeq', String(params.afterSeq));
       qs.set('page', String(params.page || 0));
       qs.set('size', String(params.size || 50));
       try {
@@ -203,22 +227,34 @@
       if (params.eventId) qs.set('eventId', params.eventId);
       if (params.traceId) qs.set('traceId', params.traceId);
       try {
-        return await fetchActivityTransport(`/api/system/activity/export?${qs.toString()}`);
+        const pkg = await fetchActivityTransport(`/api/system/activity/export?${qs.toString()}`);
+        if (pkg && Array.isArray(pkg.events)) {
+          pkg.events = pkg.events.map(e => ({ ...e, timestampLocal: formatActivityTimestamp(e.timestampMs, e.timestampIso) }));
+        }
+        return pkg;
       } catch (e) {
         if (e && (e.status === 401 || e.status === 403)) throw e;
         if (global.rupeeDesktop && global.rupeeDesktop.activity) {
-          return await global.rupeeDesktop.activity.exportPackage(params);
+          const pkg = await global.rupeeDesktop.activity.exportPackage(params);
+          if (pkg && Array.isArray(pkg.events)) {
+            pkg.events = pkg.events.map(ev => ({ ...ev, timestampLocal: formatActivityTimestamp(ev.timestampMs, ev.timestampIso) }));
+          }
+          return pkg;
         }
         throw e;
       }
     },
     async setRecording(enabled) {
       try {
-        return await fetchActivityTransport('/api/system/activity/recording', {
+        const res = await fetchActivityTransport('/api/system/activity/recording', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ enabled })
         });
+        if (global.rupeeDesktop && global.rupeeDesktop.activity) {
+          global.rupeeDesktop.activity.setRecording(enabled).catch(() => {});
+        }
+        return res;
       } catch (e) {
         if (global.rupeeDesktop && global.rupeeDesktop.activity) {
           return await global.rupeeDesktop.activity.setRecording(enabled);
@@ -278,6 +314,52 @@
     return roots;
   }
 
+  function groupEventsForDisplay(events) {
+    const byGroup = new Map();
+    const items = [];
+    for (const evt of events) {
+      if (evt.groupId && evt.operationGroup) {
+        if (!byGroup.has(evt.groupId)) {
+          const grp = {
+            isGroup: true,
+            groupId: evt.groupId,
+            operationGroup: evt.operationGroup,
+            timestampMs: evt.timestampMs,
+            sequence: evt.sequence || 0,
+            children: []
+          };
+          byGroup.set(evt.groupId, grp);
+          items.push(grp);
+        }
+        const grp = byGroup.get(evt.groupId);
+        grp.children.push(evt);
+        if ((evt.timestampMs || 0) > (grp.timestampMs || 0)) grp.timestampMs = evt.timestampMs;
+        if ((evt.sequence || 0) > (grp.sequence || 0)) grp.sequence = evt.sequence;
+      } else {
+        items.push({ isGroup: false, event: evt, timestampMs: evt.timestampMs, sequence: evt.sequence || 0 });
+      }
+    }
+    return items.map(item => {
+      if (!item.isGroup) return item;
+      if (item.children.length < 2) {
+        return { isGroup: false, event: item.children[0], timestampMs: item.timestampMs, sequence: item.sequence };
+      }
+      const failCount = item.children.filter(c => c.status === 'FAILURE' || c.status === 'ROLLBACK' || c.status === 'INCOMPLETE').length;
+      const warnCount = item.children.filter(c => c.status === 'WARNING').length;
+      const okCount = item.children.length - failCount - warnCount;
+      const totalDur = item.children.reduce((s, c) => s + (typeof c.durationMs === 'number' ? c.durationMs : 0), 0);
+      const overallStatus = failCount > 0 ? 'FAILURE' : (warnCount > 0 ? 'WARNING' : 'SUCCESS');
+      return {
+        ...item,
+        failCount,
+        warnCount,
+        okCount,
+        totalDurationMs: totalDur,
+        overallStatus
+      };
+    });
+  }
+
   // ── 3. Main Activity UI Component ──
   function DeveloperAccessActivityView() {
     const [events, setEvents] = useState([]);
@@ -286,6 +368,8 @@
     const [avgDurationMs, setAvgDurationMs] = useState(0);
     const [storageBytes, setStorageBytes] = useState(0);
     const [recordingEnabled, setRecordingEnabled] = useState(true);
+    const [storageAvailable, setStorageAvailable] = useState(true);
+    const [storageError, setStorageError] = useState('');
     const [offlineMode, setOfflineMode] = useState(false);
 
     const [filter, setFilter] = useState('ALL');
@@ -295,9 +379,13 @@
     const [page, setPage] = useState(0);
     const [sortField, setSortField] = useState('timestampMs');
     const [sortDir, setSortDir] = useState('desc');
+    const [viewMode, setViewMode] = useState('grouped'); // 'grouped' | 'raw'
+    const [expandedGroups, setExpandedGroups] = useState({});
     const [live, setLive] = useState(true);
     const [loading, setLoading] = useState(false);
     const [loadError, setLoadError] = useState('');
+    const [newEventsCount, setNewEventsCount] = useState(0);
+    const seenLatestSeqRef = useRef(0);
 
     const [selectedEvent, setSelectedEvent] = useState(null);
     const [traceData, setTraceData] = useState(null);
@@ -315,8 +403,8 @@
       return null;
     }, [timeRange]);
 
-    const loadEvents = useCallback(async () => {
-      setLoading(true);
+    const loadEvents = useCallback(async (quiet = false) => {
+      if (!quiet) setLoading(true);
       setLoadError('');
       try {
         const res = await ActivityApi.listEvents({
@@ -325,31 +413,58 @@
           search,
           sinceMs: computeSinceMs(),
           page,
-          size: 25
+          size: 40
         });
-        setEvents(res.events || []);
+        const list = res.events || [];
+        setEvents(list);
         setTotalCount(res.totalCount || 0);
         setErrorCount(res.errorCount || 0);
         setAvgDurationMs(res.avgDurationMs || 0);
         setStorageBytes(res.storageBytes || 0);
         setRecordingEnabled(res.recordingEnabled !== false);
+        setStorageAvailable(res.storageAvailable !== false);
+        setStorageError(res.storageError || '');
         setOfflineMode(Boolean(res.offlineMode));
+        if (typeof res.latestSeq === 'number') {
+          seenLatestSeqRef.current = res.latestSeq;
+        }
+        setNewEventsCount(0);
       } catch (err) {
         setLoadError((err && err.message) || 'Unable to load Activity records');
       } finally {
-        setLoading(false);
+        if (!quiet) setLoading(false);
       }
     }, [filter, statusFilter, search, page, computeSinceMs]);
 
     useEffect(() => {
-      loadEvents();
+      loadEvents(false);
     }, [loadEvents]);
 
+    // Modest live refresh: auto-update list when no older event is selected, or show new-events indicator without jumping scroll
     useEffect(() => {
-      if (!live || selectedEvent) return; // Pause live updates when inspecting an older event
-      const id = setInterval(loadEvents, 5000);
+      if (!live || !recordingEnabled) return;
+      const id = setInterval(async () => {
+        if (!selectedEvent && page === 0) {
+          loadEvents(true);
+        } else if (seenLatestSeqRef.current > 0) {
+          try {
+            const check = await ActivityApi.listEvents({
+              filter,
+              status: statusFilter,
+              search,
+              sinceMs: computeSinceMs(),
+              afterSeq: seenLatestSeqRef.current,
+              page: 0,
+              size: 1
+            });
+            if (check && typeof check.totalCount === 'number' && check.totalCount > 0) {
+              setNewEventsCount(check.totalCount);
+            }
+          } catch (_) {}
+        }
+      }, 3000);
       return () => clearInterval(id);
-    }, [live, selectedEvent, loadEvents]);
+    }, [live, recordingEnabled, selectedEvent, page, filter, statusFilter, search, computeSinceMs, loadEvents]);
 
     const handleSelectEvent = async (evt) => {
       setSelectedEvent(evt);
@@ -372,6 +487,12 @@
     const sortedEvents = useMemo(() => {
       const copy = [...events];
       copy.sort((a, b) => {
+        if (sortField === 'timestampMs') {
+          const diff = (b.timestampMs || 0) - (a.timestampMs || 0);
+          const seqDiff = (b.sequence || 0) - (a.sequence || 0);
+          const cmp = diff !== 0 ? diff : seqDiff;
+          return sortDir === 'desc' ? cmp : -cmp;
+        }
         let va = a[sortField];
         let vb = b[sortField];
         if (va === undefined || va === null) va = '';
@@ -383,6 +504,13 @@
       });
       return copy;
     }, [events, sortField, sortDir]);
+
+    const displayRows = useMemo(() => {
+      if (viewMode === 'raw') {
+        return sortedEvents.map(e => ({ isGroup: false, event: e, timestampMs: e.timestampMs, sequence: e.sequence || 0 }));
+      }
+      return groupEventsForDisplay(sortedEvents);
+    }, [sortedEvents, viewMode]);
 
     const toggleSort = (field) => {
       if (sortField === field) {
@@ -412,7 +540,8 @@
         setShowClearConfirm(false);
         setSelectedEvent(null);
         setTraceData(null);
-        loadEvents();
+        seenLatestSeqRef.current = 0;
+        loadEvents(false);
       } catch (err) {
         setLoadError('Clear failed: ' + ((err && err.message) || 'Unknown error'));
       }
@@ -421,7 +550,9 @@
     const handleToggleRecording = async () => {
       try {
         const res = await ActivityApi.setRecording(!recordingEnabled);
-        setRecordingEnabled(Boolean(res && res.recordingEnabled));
+        const next = Boolean(res && res.recordingEnabled);
+        setRecordingEnabled(next);
+        if (next) loadEvents(true);
       } catch (_) {}
     };
 
@@ -459,7 +590,10 @@
             React.createElement('span', { style: { fontWeight: 700, color: 'var(--text-primary)' } }, node.component || node.source),
             React.createElement('span', { style: { color: 'var(--text-secondary)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, node.operation)
           ),
-          React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 } },
+          React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 } },
+            React.createElement('span', { style: { fontSize: '0.7rem', color: 'var(--text-secondary)', fontFamily: 'monospace' } },
+              formatActivityTimestamp(node.timestampMs, node.timestampIso)
+            ),
             React.createElement('span', { style: { ...statusBadgeStyle(node.status), padding: '1px 6px', borderRadius: 10, fontSize: '0.7rem', fontWeight: 700 } }, node.status),
             React.createElement('span', { style: { fontSize: '0.72rem', color: 'var(--text-secondary)', fontFamily: 'monospace' } },
               typeof node.durationMs === 'number' ? `${node.durationMs}ms` : '-'
@@ -490,14 +624,19 @@
         style: { padding: '16px 20px', borderRadius: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }
       },
         React.createElement('div', null,
-          React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+          React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
             React.createElement('h3', { style: { margin: 0, fontSize: '1.1rem', fontWeight: 700 } }, 'Activity'),
             React.createElement('span', {
+              'data-testid': 'activity-recording-badge',
               style: {
                 fontSize: '0.72rem', fontWeight: 700, padding: '2px 8px', borderRadius: 12,
                 ...(recordingEnabled ? statusBadgeStyle('SUCCESS') : statusBadgeStyle('SKIPPED'))
               }
-            }, recordingEnabled ? 'Recording Active' : 'Recording Paused'),
+            }, recordingEnabled ? 'Activity Recording: Enabled' : 'Activity Recording: Disabled'),
+            !storageAvailable && React.createElement('span', {
+              title: storageError || 'Activity database unavailable; using local file fallback',
+              style: { fontSize: '0.72rem', fontWeight: 700, padding: '2px 8px', borderRadius: 12, ...statusBadgeStyle('FAILURE') }
+            }, 'DB Fallback Active'),
             offlineMode && React.createElement('span', {
               style: { fontSize: '0.72rem', fontWeight: 700, padding: '2px 8px', borderRadius: 12, ...statusBadgeStyle('WARNING') }
             }, 'Offline Mode')
@@ -510,14 +649,15 @@
           React.createElement('button', {
             type: 'button', className: 'btn btn-outline btn-sm',
             onClick: () => setLive(v => !v)
-          }, live && !selectedEvent ? '⏸ Pause Live' : '▶ Live'),
+          }, live ? '⏸ Pause Live' : '▶ Live'),
           React.createElement('button', {
-            type: 'button', className: 'btn btn-outline btn-sm',
+            type: 'button', 'data-testid': 'activity-kill-switch',
+            className: `btn btn-sm ${recordingEnabled ? 'btn-outline' : 'btn-primary'}`,
             onClick: handleToggleRecording
           }, recordingEnabled ? 'Disable Recording' : 'Enable Recording'),
           React.createElement('button', {
             type: 'button', className: 'btn btn-outline btn-sm',
-            onClick: loadEvents, disabled: loading
+            onClick: () => loadEvents(false), disabled: loading
           }, loading ? 'Refreshing...' : '↻ Refresh'),
           React.createElement('button', {
             type: 'button', className: 'btn btn-primary btn-sm',
@@ -544,6 +684,20 @@
         ))
       ),
 
+      // New Events Arrived Banner (when inspecting older record)
+      newEventsCount > 0 && React.createElement('div', {
+        style: {
+          padding: '8px 14px', borderRadius: 8, background: 'rgba(16,185,129,0.1)',
+          border: '1px solid rgba(16,185,129,0.35)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.8rem'
+        }
+      },
+        React.createElement('span', { style: { fontWeight: 600, color: '#059669' } }, `🔔 ${newEventsCount} new event(s) arrived while inspecting`),
+        React.createElement('button', {
+          type: 'button', className: 'btn btn-primary btn-sm',
+          onClick: () => { setPage(0); loadEvents(false); }
+        }, 'Refresh List')
+      ),
+
       // Search & Filters
       React.createElement('div', { className: 'card', style: { padding: '12px 14px', borderRadius: 10, display: 'flex', flexDirection: 'column', gap: 10 } },
         React.createElement('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
@@ -554,6 +708,18 @@
             onChange: (e) => { setSearch(e.target.value); setPage(0); },
             style: { flex: 1, minWidth: 220, padding: '7px 10px', borderRadius: 8, border: '1px solid var(--border)', fontSize: '0.82rem', background: 'var(--bg-secondary, #f8fafc)', color: 'var(--text)' }
           }),
+          React.createElement('div', { style: { display: 'inline-flex', border: '1px solid var(--border)', borderRadius: 8, overflow: 'hidden' } },
+            ['grouped', 'raw'].map(vm => React.createElement('button', {
+              key: vm, type: 'button',
+              'data-testid': `activity-view-${vm}`,
+              onClick: () => setViewMode(vm),
+              style: {
+                padding: '6px 10px', fontSize: '0.76rem', fontWeight: 600, border: 'none', cursor: 'pointer',
+                background: viewMode === vm ? 'var(--primary, #059669)' : 'transparent',
+                color: viewMode === vm ? '#fff' : 'var(--text-secondary)'
+              }
+            }, vm === 'grouped' ? 'Grouped' : 'Raw Events'))
+          ),
           React.createElement('select', {
             value: timeRange,
             onChange: (e) => { setTimeRange(e.target.value); setPage(0); },
@@ -607,19 +773,67 @@
                 )
               ),
               React.createElement('tbody', null,
-                sortedEvents.length === 0
+                displayRows.length === 0
                   ? React.createElement('tr', null, React.createElement('td', { colSpan: 4, style: { textAlign: 'center', padding: 24, color: 'var(--text-secondary)' } },
                       loading ? 'Loading Activity...' : 'No Activity events match the current filters.'
                     ))
-                  : sortedEvents.map(evt => {
+                  : displayRows.map(row => {
+                      if (row.isGroup) {
+                        const isOpen = Boolean(expandedGroups[row.groupId]);
+                        return React.createElement(React.Fragment, { key: row.groupId },
+                          React.createElement('tr', {
+                            onClick: () => setExpandedGroups(p => ({ ...p, [row.groupId]: !isOpen })),
+                            style: { cursor: 'pointer', background: 'rgba(16,185,129,0.04)' }
+                          },
+                            React.createElement('td', { style: { fontFamily: 'monospace', whiteSpace: 'nowrap', color: 'var(--text-secondary)', fontSize: '0.72rem' } },
+                              formatActivityTimestamp(row.timestampMs)
+                            ),
+                            React.createElement('td', null,
+                              React.createElement('div', { style: { fontWeight: 700 } }, `${isOpen ? '▼' : '▶'} ${row.operationGroup}`),
+                              React.createElement('div', { style: { fontSize: '0.72rem', color: 'var(--text-secondary)' } },
+                                `${row.children.length} requests • ${row.okCount} successful${row.failCount ? ` • ${row.failCount} failed` : ''}${row.warnCount ? ` • ${row.warnCount} warnings` : ''}`
+                              )
+                            ),
+                            React.createElement('td', null,
+                              React.createElement('span', { style: { ...statusBadgeStyle(row.overallStatus), padding: '2px 7px', borderRadius: 10, fontSize: '0.7rem', fontWeight: 700 } }, row.overallStatus)
+                            ),
+                            React.createElement('td', { style: { textAlign: 'right', fontFamily: 'monospace', whiteSpace: 'nowrap' } }, `${row.totalDurationMs} ms`)
+                          ),
+                          isOpen && row.children.map(evt => {
+                            const isSel = selectedEvent && selectedEvent.eventId === evt.eventId;
+                            return React.createElement('tr', {
+                              key: evt.eventId,
+                              onClick: () => handleSelectEvent(evt),
+                              style: { cursor: 'pointer', background: isSel ? 'rgba(16,185,129,0.1)' : 'var(--bg-secondary, #f8fafc)' }
+                            },
+                              React.createElement('td', { style: { fontFamily: 'monospace', whiteSpace: 'nowrap', color: 'var(--text-secondary)', fontSize: '0.7rem', paddingLeft: 20 } },
+                                formatActivityTimestamp(evt.timestampMs, evt.timestampIso)
+                              ),
+                              React.createElement('td', { style: { paddingLeft: 20 } },
+                                React.createElement('div', { style: { fontWeight: 600 } }, `${evt.component || evt.source}: ${evt.operation || ''}`),
+                                evt.endpoint && React.createElement('div', { style: { fontSize: '0.7rem', color: 'var(--text-secondary)', fontFamily: 'monospace' } }, evt.endpoint),
+                                evt.errorMessage && React.createElement('div', { style: { fontSize: '0.7rem', color: '#dc2626' } }, evt.errorMessage)
+                              ),
+                              React.createElement('td', null,
+                                React.createElement('span', { style: { ...statusBadgeStyle(evt.status), padding: '2px 7px', borderRadius: 10, fontSize: '0.68rem', fontWeight: 700 } }, evt.status || 'INFO')
+                              ),
+                              React.createElement('td', { style: { textAlign: 'right', fontFamily: 'monospace', whiteSpace: 'nowrap' } },
+                                typeof evt.durationMs === 'number' ? `${evt.durationMs} ms` : '-'
+                              )
+                            );
+                          })
+                        );
+                      }
+
+                      const evt = row.event;
                       const isSel = selectedEvent && selectedEvent.eventId === evt.eventId;
                       return React.createElement('tr', {
                         key: evt.eventId,
                         onClick: () => handleSelectEvent(evt),
                         style: { cursor: 'pointer', background: isSel ? 'rgba(16,185,129,0.08)' : undefined }
                       },
-                        React.createElement('td', { style: { fontFamily: 'monospace', whiteSpace: 'nowrap', color: 'var(--text-secondary)' } },
-                          evt.timestampIso ? evt.timestampIso.slice(11, 23) : '-'
+                        React.createElement('td', { style: { fontFamily: 'monospace', whiteSpace: 'nowrap', color: 'var(--text-secondary)', fontSize: '0.72rem' } },
+                          formatActivityTimestamp(evt.timestampMs, evt.timestampIso)
                         ),
                         React.createElement('td', null,
                           React.createElement('div', { style: { fontWeight: 700 } }, `${evt.component || evt.source}: ${evt.operation || ''}`),
@@ -641,7 +855,7 @@
             React.createElement('span', { style: { color: 'var(--text-secondary)' } }, `Page ${page + 1} (${totalCount} total)`),
             React.createElement('div', { style: { display: 'flex', gap: 6 } },
               React.createElement('button', { type: 'button', className: 'btn btn-outline btn-sm', disabled: page === 0, onClick: () => setPage(p => Math.max(0, p - 1)) }, 'Prev'),
-              React.createElement('button', { type: 'button', className: 'btn btn-outline btn-sm', disabled: (page + 1) * 25 >= totalCount, onClick: () => setPage(p => p + 1) }, 'Next')
+              React.createElement('button', { type: 'button', className: 'btn btn-outline btn-sm', disabled: (page + 1) * 40 >= totalCount, onClick: () => setPage(p => p + 1) }, 'Next')
             )
           )
         ),
@@ -651,8 +865,8 @@
           React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 } },
             React.createElement('div', null,
               React.createElement('div', { style: { fontWeight: 700, fontSize: '0.95rem' } }, `${selectedEvent.operation || 'Event'} — ${selectedEvent.status}`),
-              React.createElement('div', { style: { fontSize: '0.75rem', color: 'var(--text-secondary)', fontFamily: 'monospace' } },
-                `Trace ID: ${selectedEvent.traceId || 'N/A'} · Event ID: ${selectedEvent.eventId}`
+              React.createElement('div', { style: { fontSize: '0.74rem', color: 'var(--text-secondary)', fontFamily: 'monospace' } },
+                `${formatActivityTimestamp(selectedEvent.timestampMs, selectedEvent.timestampIso)} · Trace: ${selectedEvent.traceId || 'N/A'}`
               )
             ),
             React.createElement('div', { style: { display: 'flex', gap: 6 } },
@@ -685,9 +899,13 @@
             detailTab === 'overview' && React.createElement('pre', { style: { margin: 0, whiteSpace: 'pre-wrap', fontFamily: 'monospace', fontSize: '0.75rem' } },
               JSON.stringify({
                 eventId: selectedEvent.eventId,
+                sequence: selectedEvent.sequence,
                 traceId: selectedEvent.traceId,
                 parentEventId: selectedEvent.parentEventId,
-                timestamp: selectedEvent.timestampIso,
+                groupId: selectedEvent.groupId,
+                operationGroup: selectedEvent.operationGroup,
+                timestampLocal: formatActivityTimestamp(selectedEvent.timestampMs, selectedEvent.timestampIso),
+                timestampIso: selectedEvent.timestampIso,
                 source: selectedEvent.source,
                 category: selectedEvent.category,
                 component: selectedEvent.component,
@@ -738,7 +956,7 @@
         React.createElement('div', { className: 'card', style: { maxWidth: 400, width: '90%', padding: 20, borderRadius: 12 } },
           React.createElement('h4', { style: { margin: '0 0 8px' } }, 'Clear Activity History?'),
           React.createElement('p', { style: { fontSize: '0.84rem', color: 'var(--text-secondary)', margin: '0 0 14px' } },
-            'This will delete local Activity diagnostic files. Business data and audit logs are unaffected.'
+            'This will delete local Activity diagnostic records. Business data and audit logs are unaffected.'
           ),
           React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8 } },
             React.createElement('button', { type: 'button', className: 'btn btn-outline btn-sm', onClick: () => setShowClearConfirm(false) }, 'Cancel'),
@@ -755,9 +973,11 @@
     const [pin, setPin] = useState('');
     const [error, setError] = useState('');
     const [submitting, setSubmitting] = useState(false);
+    const pinInputRef = useRef(null);
 
     useEffect(() => {
       if (!isOpen) return;
+      setError('');
       ActivityApi.getDevStatus()
         .then(res => setUnlocked(Boolean(res && res.unlocked)))
         .catch(() => setUnlocked(false));
@@ -776,10 +996,14 @@
           setUnlocked(true);
           setPin('');
         } else {
-          setError((res && res.error) || 'Invalid Developer PIN.');
+          setPin('');
+          setError('Incorrect PIN. Please try again.');
+          setTimeout(() => { pinInputRef.current && pinInputRef.current.focus(); }, 0);
         }
-      } catch (err) {
-        setError((err && err.message) || 'Invalid Developer PIN.');
+      } catch (_) {
+        setPin('');
+        setError('Incorrect PIN. Please try again.');
+        setTimeout(() => { pinInputRef.current && pinInputRef.current.focus(); }, 0);
       } finally {
         setSubmitting(false);
       }
@@ -830,9 +1054,11 @@
                 ),
                 React.createElement('div', { style: { display: 'flex', gap: 8 } },
                   React.createElement('input', {
+                    ref: pinInputRef,
                     type: 'password',
                     inputMode: 'numeric',
                     autoComplete: 'off',
+                    autoFocus: true,
                     placeholder: 'Enter Developer PIN',
                     value: pin,
                     onChange: (e) => { setPin(e.target.value); if (error) setError(''); },

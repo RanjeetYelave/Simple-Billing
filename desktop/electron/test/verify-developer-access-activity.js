@@ -100,7 +100,20 @@ assert(watchdogJs.includes('developer-access-btn'), 'rendererWatchdog recovery H
 assert(mainJs.includes('developer-access-btn'), 'main.js did-fail-load HTML must include Developer Access button');
 assert(diagHtml.includes('offlineActivityPanel'), 'diagnostics.html must include offline Activity panel');
 assert(devJs.includes('does not unlock the business application'), 'Universal modal must preserve licence/PIN restriction notice');
-console.log('  ✓ [PASS] 4: Universal Developer Access entry points verified across all blocking & recovery screens');
+assert(devJs.includes('Incorrect PIN. Please try again.'), 'Universal modal must show clear incorrect PIN error');
+assert(devJs.includes('formatActivityTimestamp'), 'Activity UI must format 12-hour millisecond timestamps');
+assert(devJs.includes('Activity Recording: Enabled'), 'Activity UI must show Recording Enabled/Disabled kill switch');
+assert(devJs.includes('groupEventsForDisplay'), 'Activity UI must support grouped logical operations');
+
+const apiJs = fs.readFileSync(path.join(rootDir, 'billsoft/src/main/webapp/js/api.js'), 'utf8');
+assert(apiJs.includes("!url.includes('/api/system/developer-access')"), '401 on Developer PIN must not trigger billsoft:unauthorized lock redirect');
+assert(apiJs.includes('withOperationGroup'), 'api.js must support explicit operation grouping');
+
+const healthMatrixBlock = indexHtml.slice(indexHtml.indexOf('function SystemHealthMatrix'), indexHtml.indexOf('function Login('));
+assert(!healthMatrixBlock.includes('setStep(2);'), 'SystemHealthMatrix must not use artificial 6-step setTimeout cascade');
+assert(healthMatrixBlock.includes('prefers-reduced-motion: reduce'), 'SystemHealthMatrix must respect reduced-motion preference');
+assert(healthMatrixBlock.includes('scaleX('), 'SystemHealthMatrix must use GPU-composited transform: scaleX');
+console.log('  ✓ [PASS] 4: Universal Developer Access, PIN handling, 12h timestamps, grouping, and 6-check animation optimizations verified');
 
 console.log('═══════════════════════════════════════════════════════════════════');
 console.log('ALL DEVELOPER ACCESS ACTIVITY CHECKS PASSED (4/4)');

@@ -30,6 +30,12 @@ class ActivityCentreIntegrationTest {
     @Autowired
     private DeveloperAccessController developerAccess;
 
+    @Autowired
+    private ActivityRecorderService liveRecorder;
+
+    @Autowired
+    private org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping handlerMapping;
+
     @Test
     void redactsSecretsMalformedJsonAndBinaryPayloads() {
         String rawJson = "{\"password\":\"Secret123\",\"pin\":\"4321\",\"licenseKey\":\"QKNG-1111\",\"pat\":\"ghp_abc1234567890\",\"productId\":42,\"qty\":5}";
@@ -62,7 +68,7 @@ class ActivityCentreIntegrationTest {
     }
 
     @Test
-    void recordsTraceHierarchyRotationRetentionAndQueueSaturation(@TempDir Path tempDir) {
+    void recordsTraceHierarchyRotationRetentionAndQueueSaturation(@TempDir Path tempDir) throws Exception {
         ActivityRecorderService recorder = new ActivityRecorderService(tempDir.toString(), 4096);
         recorder.setLimitsForTesting(tempDir, 1024, 3072);
         recorder.start();
@@ -91,7 +97,11 @@ class ActivityCentreIntegrationTest {
                 recorder.record(evt);
             }
             recorder.flushSync();
-            assertTrue(recorder.computeTotalStorageBytes() <= 4096 * 2);
+            long jsonlBytes = Files.list(tempDir)
+                    .filter(p -> p.getFileName().toString().endsWith(".jsonl"))
+                    .mapToLong(p -> { try { return Files.size(p); } catch (Exception e) { return 0L; } })
+                    .sum();
+            assertTrue(jsonlBytes <= 4096 * 2, "JSONL rotation cap exceeded: " + jsonlBytes);
         } finally {
             ActivityContext.clear();
             recorder.stop();
@@ -168,5 +178,146 @@ class ActivityCentreIntegrationTest {
         mockMvc.perform(post("/api/system/developer-access/lock")
                         .with(req -> { req.setRemoteAddr("127.0.0.1"); return req; }))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void persistsToDedicatedActivityDbSurvivesRestartAndHonorsKillSwitch(@TempDir Path tempDir) {
+        ActivityRecorderService rec1 = new ActivityRecorderService(tempDir.toString(), 10 * 1024 * 1024);
+        rec1.start();
+        assertTrue(rec1.isDatabaseAvailable());
+
+        long ts = System.currentTimeMillis();
+        ActivityEvent e1 = new ActivityEvent();
+        e1.setTraceId("same-ms-trace");
+        e1.setTimestampMs(ts);
+        e1.setComponent("CompA");
+        e1.setOperation("OpFirst");
+        e1.setStatus("SUCCESS");
+        rec1.record(e1);
+
+        ActivityEvent e2 = new ActivityEvent();
+        e2.setTraceId("same-ms-trace");
+        e2.setTimestampMs(ts);
+        e2.setComponent("CompB");
+        e2.setOperation("OpSecond");
+        e2.setStatus("FAILURE");
+        rec1.record(e2);
+        rec1.flushSync();
+
+        // Disable kill switch and stop
+        rec1.setRecordingEnabled(false);
+        assertFalse(rec1.isRecordingEnabled());
+        rec1.stop();
+
+        // Restart new instance pointing at same Activity DB
+        ActivityRecorderService rec2 = new ActivityRecorderService(tempDir.toString(), 10 * 1024 * 1024);
+        rec2.start();
+        try {
+            assertFalse(rec2.isRecordingEnabled(), "Kill switch must survive restart");
+            // Recording while disabled must be ignored and must NOT clear existing records
+            ActivityEvent ignored = new ActivityEvent();
+            ignored.setTraceId("ignored-while-disabled");
+            ignored.setOperation("ShouldNotRecord");
+            ignored.setStatus("SUCCESS");
+            rec2.record(ignored);
+            rec2.flushSync();
+            assertTrue(rec2.getTraceEvents("ignored-while-disabled").isEmpty());
+
+            Map<String, Object> loaded = rec2.queryEvents("ALL", "ALL", "same-ms-trace", null, null, 0, 20);
+            @SuppressWarnings("unchecked")
+            List<ActivityEvent> allEvts = (List<ActivityEvent>) loaded.get("events");
+            List<ActivityEvent> evts = allEvts.stream()
+                    .filter(e -> !"IncompleteTraceDetected".equals(e.getOperation()))
+                    .toList();
+            assertEquals(2, evts.size(), "Prior DB records must survive restart");
+            assertEquals("OpSecond", evts.get(0).getOperation(), "Newest-first deterministic tie-breaker by sequence");
+            assertEquals("OpFirst", evts.get(1).getOperation());
+
+            // Re-enable without restart -> records RecordingResumed
+            rec2.setRecordingEnabled(true);
+            rec2.flushSync();
+            Map<String, Object> resumed = rec2.queryEvents("ALL", "ALL", "RecordingResumed", null, null, 0, 10);
+            assertTrue(((Number) resumed.get("totalCount")).intValue() >= 1);
+        } finally {
+            rec2.stop();
+        }
+    }
+
+    @Test
+    void verifiesFilterCoverageAcrossRegisteredMappingsAndStatusCodes() throws Exception {
+        // 1. Enumerate registered /api/** mappings
+        long apiMappingCount = handlerMapping.getHandlerMethods().keySet().stream()
+                .flatMap(info -> info.getPatternValues().stream())
+                .filter(p -> p.startsWith("/api/"))
+                .distinct()
+                .count();
+        assertTrue(apiMappingCount >= 50, "Expected at least 50 /api/** mappings, found " + apiMappingCount);
+
+        // 2. Verify 401, 403, 400, 404 pass through ApiObservabilityFilter and are recorded
+        mockMvc.perform(post("/api/system/developer-access/lock")
+                        .with(req -> { req.setRemoteAddr("127.0.0.1"); return req; }))
+                .andExpect(status().isOk());
+
+        // 401 on locked activity endpoint
+        mockMvc.perform(get("/api/system/activity/events")
+                        .header("X-Request-Id", "cov-401")
+                        .with(req -> { req.setRemoteAddr("127.0.0.1"); return req; }))
+                .andExpect(status().isUnauthorized());
+
+        // 403 on non-loopback
+        mockMvc.perform(get("/api/system/activity/events")
+                        .header("X-Request-Id", "cov-403")
+                        .with(req -> { req.setRemoteAddr("10.0.0.5"); return req; }))
+                .andExpect(status().isForbidden());
+
+        // 400 validation error
+        mockMvc.perform(put("/api/products/bulk")
+                        .header("X-Request-Id", "cov-400")
+                        .header("X-Operation-Id", "grp_cov_1")
+                        .header("X-Operation-Group", "Coverage Group")
+                        .with(req -> { req.setRemoteAddr("127.0.0.1"); return req; })
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
+
+        // 404 not found
+        mockMvc.perform(get("/api/nonexistent-coverage-route")
+                        .header("X-Request-Id", "cov-404")
+                        .with(req -> { req.setRemoteAddr("127.0.0.1"); return req; }))
+                .andExpect(status().isNotFound());
+
+        liveRecorder.flushSync();
+        assertFalse(liveRecorder.getTraceEvents("cov-401").isEmpty(), "401 must be recorded");
+        assertFalse(liveRecorder.getTraceEvents("cov-403").isEmpty(), "403 must be recorded");
+        List<ActivityEvent> ev400 = liveRecorder.getTraceEvents("cov-400");
+        assertFalse(ev400.isEmpty(), "400 must be recorded");
+        assertTrue(ev400.stream().anyMatch(e -> "grp_cov_1".equals(e.getGroupId()) && "Coverage Group".equals(e.getOperationGroup())));
+        assertFalse(liveRecorder.getTraceEvents("cov-404").isEmpty(), "404 must be recorded");
+    }
+
+    @Test
+    void benchmarkBatchedActivityDatabaseThroughput(@TempDir Path tempDir) {
+        ActivityRecorderService bench = new ActivityRecorderService(tempDir.toString(), 50 * 1024 * 1024);
+        bench.start();
+        try {
+            long t0 = System.nanoTime();
+            for (int i = 0; i < 1000; i++) {
+                ActivityEvent evt = new ActivityEvent();
+                evt.setTraceId("bench-" + (i % 100));
+                evt.setComponent("BenchSvc");
+                evt.setOperation("BenchOp");
+                evt.setStatus("SUCCESS");
+                evt.setDurationMs(2L);
+                bench.record(evt);
+            }
+            long enqueueMs = (System.nanoTime() - t0) / 1_000_000L;
+            bench.flushSync();
+            long totalMs = (System.nanoTime() - t0) / 1_000_000L;
+            long bytes = bench.computeTotalStorageBytes();
+            System.out.println("ACTIVITY_BENCHMARK: 1000 events enqueue=" + enqueueMs + "ms, flushTotal=" + totalMs + "ms, storageBytes=" + bytes);
+            assertTrue(totalMs < 15_000L);
+        } finally {
+            bench.stop();
+        }
     }
 }

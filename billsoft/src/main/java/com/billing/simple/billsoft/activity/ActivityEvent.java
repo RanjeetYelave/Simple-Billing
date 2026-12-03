@@ -13,9 +13,12 @@ import java.util.Map;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class ActivityEvent {
 
+    private long sequence;
     private String eventId;
     private String traceId;
     private String parentEventId;
+    private String groupId;
+    private String operationGroup;
     private long timestampMs;
     private String timestampIso;
     private String source;      // BACKEND, FRONTEND, ELECTRON
@@ -43,6 +46,9 @@ public class ActivityEvent {
     public ActivityEvent() {
     }
 
+    public long getSequence() { return sequence; }
+    public void setSequence(long sequence) { this.sequence = sequence; }
+
     public String getEventId() { return eventId; }
     public void setEventId(String eventId) { this.eventId = eventId; }
 
@@ -51,6 +57,12 @@ public class ActivityEvent {
 
     public String getParentEventId() { return parentEventId; }
     public void setParentEventId(String parentEventId) { this.parentEventId = parentEventId; }
+
+    public String getGroupId() { return groupId; }
+    public void setGroupId(String groupId) { this.groupId = groupId; }
+
+    public String getOperationGroup() { return operationGroup; }
+    public void setOperationGroup(String operationGroup) { this.operationGroup = operationGroup; }
 
     public long getTimestampMs() { return timestampMs; }
     public void setTimestampMs(long timestampMs) { this.timestampMs = timestampMs; }

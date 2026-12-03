@@ -135,6 +135,7 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(org.springframework.web.method.annotation.MethodArgumentTypeMismatchException.class)
     public ResponseEntity<Map<String, String>> handleMethodArgumentTypeMismatch(
             org.springframework.web.method.annotation.MethodArgumentTypeMismatchException exc) {
+        recordException(exc, HttpStatus.BAD_REQUEST);
         Map<String, String> response = new HashMap<>();
         String name = exc.getName();
         Object value = exc.getValue();

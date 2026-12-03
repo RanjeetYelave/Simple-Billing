@@ -323,6 +323,9 @@ public class HealthController {
         return ResponseEntity.ok(response);
     }
 
+    private volatile ApiDiagnosticsResponse cachedApiSuite;
+    private volatile long cachedApiSuiteAtMs = 0L;
+
     private Map<String, Object> buildDiagnosticsData(Map<String, Object> backupStatus) {
         boolean dbHealthy = false;
         String dbProduct = "H2 Database Engine";
@@ -342,7 +345,13 @@ public class HealthController {
         boolean isToday = Boolean.TRUE.equals(backupStatus.get("isTodayBackup"));
         boolean autoBackupHealthy = isToday || hasBackup;
 
-        ApiDiagnosticsResponse apiSuite = apiDiagnosticsService != null ? apiDiagnosticsService.runFullApiSuite(null) : null;
+        long now = System.currentTimeMillis();
+        ApiDiagnosticsResponse apiSuite = cachedApiSuite;
+        if (apiDiagnosticsService != null && (apiSuite == null || (now - cachedApiSuiteAtMs) > 60_000L)) {
+            apiSuite = apiDiagnosticsService.runFullApiSuite(null);
+            cachedApiSuite = apiSuite;
+            cachedApiSuiteAtMs = now;
+        }
         boolean apisHealthy = apiSuite == null || apiSuite.getFailedEndpoints() == 0;
 
         Map<String, Object> result = new HashMap<>();

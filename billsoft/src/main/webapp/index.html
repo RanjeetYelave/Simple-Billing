@@ -48068,16 +48068,32 @@ function PartyDetailModal({
       const fileInputRef = useRef(null);
 
       const handleCheckAnnouncements = async () => {
+        if (checkingAnnouncements) return;
         setCheckingAnnouncements(true);
         try {
-          const list = await API.announcements.get(true);
+          const res = await API.announcements.refresh();
           window.dispatchEvent(new CustomEvent('billsoft:announcements-refresh'));
-          const count = Array.isArray(list) ? list.length : 0;
-          if (window.showToast) {
-            window.showToast(count > 0 ? `Synced ${count} active announcement(s)` : 'No active announcements found on GitHub', count > 0 ? 'success' : 'info');
+          window.dispatchEvent(new CustomEvent('billsoft:notifications-refresh'));
+          if (res && res.overallStatus === 'SUCCESS') {
+            const annCnt = res.announcementsCount || 0;
+            const msgCnt = res.customerMessagesCount || 0;
+            if (window.showToast) {
+              window.showToast(`Refreshed ${annCnt} announcement(s) and ${msgCnt} customer message(s)`, 'success');
+            }
+          } else if (res && res.overallStatus === 'PARTIAL') {
+            const parts = [];
+            parts.push(res.announcementsSuccess
+              ? `Announcements refreshed (${res.announcementsCount || 0})`
+              : `Announcements failed (${res.announcementsError || 'error'})`);
+            parts.push(res.customerMessagesSuccess
+              ? `Customer messages refreshed (${res.customerMessagesCount || 0})`
+              : `Customer messages failed (${res.customerMessagesError || 'error'})`);
+            if (window.showToast) window.showToast(parts.join(' · '), 'warning');
+          } else {
+            if (window.showToast) window.showToast('Failed to refresh announcements and customer messages', 'error');
           }
         } catch (e) {
-          if (window.showToast) window.showToast('Failed to check announcements', 'error');
+          if (window.showToast) window.showToast('Failed to refresh messages and announcements', 'error');
         } finally {
           setCheckingAnnouncements(false);
         }
@@ -48851,7 +48867,7 @@ function PartyDetailModal({
               onClick: handleCheckAnnouncements
             },
               React.createElement('span', { style: { animation: checkingAnnouncements ? 'spin 1s linear infinite' : 'none', display: 'flex' } }, '📢'),
-              checkingAnnouncements ? 'Checking Announcements...' : 'Check for Announcements'
+              checkingAnnouncements ? 'Refreshing Messages & Announcements...' : 'Refresh Messages & Announcements'
             ),
             React.createElement('button', {
               className: 'btn btn-ghost btn-sm',
@@ -55547,9 +55563,16 @@ function PartyDetailModal({
               )
             ),
             (() => {
-              const items = (notificationSummary && Array.isArray(notificationSummary.items) && notificationSummary.items.length > 0)
+              const nowMs = Date.now();
+              const rawItems = (notificationSummary && Array.isArray(notificationSummary.items) && notificationSummary.items.length > 0)
                 ? notificationSummary.items
                 : inboxMessages;
+              const items = (rawItems || []).filter(m => {
+                if (!m || m.active === false) return false;
+                if (m.publishAt && Date.parse(m.publishAt) > nowMs) return false;
+                if (m.expiresAt && Date.parse(m.expiresAt) <= nowMs) return false;
+                return true;
+              });
 
               if (!items || items.length === 0) {
                 return React.createElement('div', { style: { textAlign: 'center', padding: '36px 0', color: 'var(--text-secondary, #6b7280)' } },
@@ -55562,12 +55585,17 @@ function PartyDetailModal({
               return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
                 items.slice(0, 10).map(msg => {
                   const messageId = msg.messageId || msg.id;
-                  const isUnread = !msg.read && msg.status === 'UNREAD';
+                  const isUnread = !msg.read && (msg.status === 'UNREAD' || !msg.status);
+                  const rawPrio = String(msg.effectivePriority || msg.priority || 'NORMAL').toUpperCase();
+                  const displayPrio = (rawPrio === 'URGENT' || rawPrio === 'CRITICAL') ? 'URGENT'
+                    : ((rawPrio === 'IMPORTANT' || rawPrio === 'HIGH') ? 'IMPORTANT' : 'NORMAL');
                   const catIcons = {
                     BILLING: '🧾', INVENTORY: '📦', PURCHASE: '🛒',
                     PLANNER: '📅', HR: '👥', LICENSING: '🛡️', SYSTEM: '⚙️'
                   };
                   const icon = catIcons[msg.category] || '📢';
+                  const leftAccent = displayPrio === 'URGENT' ? '3px solid #dc2626'
+                    : (displayPrio === 'IMPORTANT' ? '3px solid #d97706' : undefined);
 
                   return React.createElement('div', {
                     key: messageId || Math.random(),
@@ -55575,6 +55603,7 @@ function PartyDetailModal({
                       padding: 12,
                       borderRadius: 8,
                       border: isUnread ? '1px solid var(--primary, #3b82f6)' : '1px solid var(--border, #e5e7eb)',
+                      borderLeft: leftAccent || (isUnread ? '1px solid var(--primary, #3b82f6)' : '1px solid var(--border, #e5e7eb)'),
                       background: isUnread ? 'var(--primary-light, #eff6ff)' : 'var(--bg-card, #f9fafb)',
                       display: 'flex',
                       flexDirection: 'column',
@@ -55582,9 +55611,19 @@ function PartyDetailModal({
                     }
                   },
                     React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 } },
-                      React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: '0.88rem' } },
+                      React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: '0.88rem', flexWrap: 'wrap' } },
                         React.createElement('span', null, icon),
-                        React.createElement('span', null, msg.title || 'Notification')
+                        React.createElement('span', null, msg.title || 'Notification'),
+                        displayPrio !== 'NORMAL' && React.createElement('span', {
+                          style: {
+                            fontSize: '0.68rem',
+                            fontWeight: 700,
+                            padding: '1px 6px',
+                            borderRadius: 4,
+                            background: displayPrio === 'URGENT' ? '#fee2e2' : '#fef3c7',
+                            color: displayPrio === 'URGENT' ? '#991b1b' : '#92400e'
+                          }
+                        }, displayPrio)
                       ),
                       React.createElement('span', { style: { fontSize: '0.72rem', color: 'var(--text-secondary, #9ca3af)', whiteSpace: 'nowrap' } },
                         msg.createdAt ? new Date(msg.createdAt).toLocaleDateString() : ''

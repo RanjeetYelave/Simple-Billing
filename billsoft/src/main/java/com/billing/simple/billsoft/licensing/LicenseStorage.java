@@ -132,26 +132,44 @@ public class LicenseStorage {
     }
 
     /**
-     * Loads saved customer inbox messages.
+     * Loads saved customer inbox envelope (including revision metadata).
      */
-    public synchronized List<CustomerMessage> loadInboxMessages() {
+    public synchronized CustomerMessageEnvelope loadInboxEnvelope() {
         if (!inboxFile.exists() || !inboxFile.isFile()) {
-            return new ArrayList<>();
+            return null;
         }
         try {
-            CustomerMessageEnvelope env = mapper.readValue(inboxFile, CustomerMessageEnvelope.class);
-            return env.getMessages() != null ? env.getMessages() : new ArrayList<>();
+            return mapper.readValue(inboxFile, CustomerMessageEnvelope.class);
         } catch (Exception e) {
-            return new ArrayList<>();
+            return null;
         }
     }
 
     /**
-     * Saves updated inbox messages.
+     * Loads saved customer inbox messages.
+     */
+    public synchronized List<CustomerMessage> loadInboxMessages() {
+        CustomerMessageEnvelope env = loadInboxEnvelope();
+        return env != null && env.getMessages() != null ? env.getMessages() : new ArrayList<>();
+    }
+
+    /**
+     * Saves updated inbox messages preserving optional envelope metadata.
      */
     public synchronized void saveInboxMessages(String machineId, List<CustomerMessage> messages) {
+        CustomerMessageEnvelope existing = loadInboxEnvelope();
+        CustomerMessageEnvelope env = new CustomerMessageEnvelope(machineId, messages);
+        if (existing != null) {
+            env.setRevision(existing.getRevision());
+            env.setSchemaVersion(existing.getSchemaVersion());
+            env.setGeneratedAt(existing.getGeneratedAt());
+        }
+        saveInboxEnvelope(env);
+    }
+
+    public synchronized void saveInboxEnvelope(CustomerMessageEnvelope env) {
+        if (env == null) return;
         try {
-            CustomerMessageEnvelope env = new CustomerMessageEnvelope(machineId, messages);
             mapper.writeValue(inboxFile, env);
         } catch (Exception ignored) {
         }

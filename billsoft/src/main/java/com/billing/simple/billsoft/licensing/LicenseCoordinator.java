@@ -313,55 +313,9 @@ public class LicenseCoordinator implements DataProtectionEntitlement {
             }
 
             // 2. Fetch customer inbox messages
-            try {
-                ClassifiedFetchResult msgResult = fetchWithClassification("messages/" + machineId + ".json", deadlineNanos);
-                if (msgResult.isTerminalNetworkFailure()) {
-                    terminalNetworkFailureEncountered = true;
-                }
-                String msgBody = msgResult.getBody();
-                if (msgBody != null && !msgBody.isBlank()) {
-                    CustomerMessageEnvelope env = mapper.readValue(msgBody, CustomerMessageEnvelope.class);
-                    if (env.getMessages() != null) {
-                        List<CustomerMessage> existingLocal = licenseStorage.loadInboxMessages();
-                        java.util.Set<String> readMessageIds = new java.util.HashSet<>();
-                        if (existingLocal != null) {
-                            for (CustomerMessage existing : existingLocal) {
-                                if (existing.isRead() && existing.getMessageId() != null) {
-                                    readMessageIds.add(existing.getMessageId().trim());
-                                }
-                            }
-                        }
-                        List<CustomerMessage> validMsgs = new ArrayList<>();
-                        for (CustomerMessage msg : env.getMessages()) {
-                            if (licenseVerifier.verifyMessage(machineId, msg)) {
-                                if (msg.getMessageId() != null && readMessageIds.contains(msg.getMessageId().trim())) {
-                                    msg.setRead(true);
-                                }
-                                validMsgs.add(msg);
-
-                                if (notificationService != null && msg.getMessageId() != null && !msg.getMessageId().isBlank()) {
-                                    try {
-                                        notificationService.createOrUpdate(com.billing.simple.billsoft.dto.NotificationRequest.builder()
-                                                .firmId(com.billing.simple.billsoft.entities.Notification.GLOBAL_FIRM_ID)
-                                                .eventKey("management:broadcast:" + msg.getMessageId().trim())
-                                                .category(com.billing.simple.billsoft.entities.NotificationCategory.LICENSING)
-                                                .priority(com.billing.simple.billsoft.entities.NotificationPriority.HIGH)
-                                                .title(msg.getTitle() != null ? msg.getTitle() : "Announcement")
-                                                .body(msg.getBody())
-                                                .sender("RupeeCRM Management")
-                                                .primaryActionLabel("Open System")
-                                                .primaryActionType(com.billing.simple.billsoft.entities.NotificationActionType.NAVIGATE)
-                                                .primaryActionTarget("settings")
-                                                .build());
-                                    } catch (Exception ignored) {
-                                    }
-                                }
-                            }
-                        }
-                        licenseStorage.saveInboxMessages(machineId, validMsgs);
-                    }
-                }
-            } catch (Exception ignored) {
+            CustomerMessageSyncResult msgSync = syncCustomerMessagesWithDeadline(machineId, deadlineNanos);
+            if (msgSync.isTerminalNetworkFailure()) {
+                terminalNetworkFailureEncountered = true;
             }
 
             if (terminalNetworkFailureEncountered || System.nanoTime() >= deadlineNanos) {
@@ -749,5 +703,179 @@ public class LicenseCoordinator implements DataProtectionEntitlement {
         } catch (Exception ignored) {
         }
         return trimmed;
+    }
+
+    public static record CustomerMessageSyncResult(
+            boolean success,
+            int activeCount,
+            String error,
+            boolean terminalNetworkFailure
+    ) {
+        public boolean isTerminalNetworkFailure() {
+            return terminalNetworkFailure;
+        }
+    }
+
+    /**
+     * Refreshes customer-specific messages for the current Machine ID from the public registry,
+     * preserving last-known-good cached messages on any failure.
+     */
+    public synchronized CustomerMessageSyncResult syncCustomerMessages() {
+        String machineId = machineIdentity.getMachineId();
+        long deadlineNanos = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        return syncCustomerMessagesWithDeadline(machineId, deadlineNanos);
+    }
+
+    private CustomerMessageSyncResult syncCustomerMessagesWithDeadline(String machineId, long deadlineNanos) {
+        if (machineId == null || machineId.isBlank()) {
+            return new CustomerMessageSyncResult(false, 0, "Machine ID unavailable", false);
+        }
+        try {
+            ClassifiedFetchResult msgResult = fetchWithClassification("messages/" + machineId + ".json", deadlineNanos);
+            if (msgResult.isTerminalNetworkFailure()) {
+                return new CustomerMessageSyncResult(false, countActiveCachedMessages(machineId),
+                        "Network error while fetching customer messages", true);
+            }
+            if (msgResult.getHttpStatusCode() == 404 || msgResult.getClassification() == FetchClassification.RESOURCE_NOT_FOUND) {
+                return new CustomerMessageSyncResult(true, countActiveCachedMessages(machineId), null, false);
+            }
+            if (!msgResult.isSuccess()) {
+                return new CustomerMessageSyncResult(false, countActiveCachedMessages(machineId),
+                        "Customer messages fetch failed (HTTP " + msgResult.getHttpStatusCode() + ")", false);
+            }
+            String msgBody = msgResult.getBody();
+            if (msgBody == null || msgBody.isBlank()) {
+                return new CustomerMessageSyncResult(false, countActiveCachedMessages(machineId),
+                        "Empty customer messages response", false);
+            }
+            CustomerMessageEnvelope env = mapper.readValue(msgBody, CustomerMessageEnvelope.class);
+            if (env == null || env.getMessages() == null) {
+                return new CustomerMessageSyncResult(false, countActiveCachedMessages(machineId),
+                        "Invalid customer messages schema", false);
+            }
+            if (env.getMachineId() != null && !env.getMachineId().isBlank()
+                    && !env.getMachineId().trim().equalsIgnoreCase(machineId.trim())) {
+                return new CustomerMessageSyncResult(false, countActiveCachedMessages(machineId),
+                        "Machine ID mismatch in customer messages envelope", false);
+            }
+            CustomerMessageEnvelope existingEnv = licenseStorage.loadInboxEnvelope();
+            if (env.getRevision() != null && existingEnv != null && existingEnv.getRevision() != null
+                    && env.getRevision() < existingEnv.getRevision()) {
+                return new CustomerMessageSyncResult(false, countActiveCachedMessages(machineId),
+                        "Stale customer messages revision rejected", false);
+            }
+
+            List<CustomerMessage> existingLocal = existingEnv != null && existingEnv.getMessages() != null
+                    ? existingEnv.getMessages() : new ArrayList<>();
+            java.util.Set<String> readMessageIds = new java.util.HashSet<>();
+            java.util.Set<String> previousIds = new java.util.HashSet<>();
+            for (CustomerMessage existing : existingLocal) {
+                if (existing.getMessageId() != null && !existing.getMessageId().isBlank()) {
+                    String id = existing.getMessageId().trim();
+                    previousIds.add(id);
+                    if (existing.isRead()) {
+                        readMessageIds.add(id);
+                    }
+                }
+            }
+
+            Instant now = Instant.now();
+            List<CustomerMessage> verifiedMsgs = new ArrayList<>();
+            java.util.Set<String> activeEligibleIds = new java.util.HashSet<>();
+            int activeCount = 0;
+
+            for (CustomerMessage msg : env.getMessages()) {
+                if (licenseVerifier.verifyMessage(machineId, msg)) {
+                    if (msg.getMessageId() != null && readMessageIds.contains(msg.getMessageId().trim())) {
+                        msg.setRead(true);
+                    }
+                    verifiedMsgs.add(msg);
+                    if (msg.isCurrentlyEligible(now)) {
+                        activeCount++;
+                        if (msg.getMessageId() != null && !msg.getMessageId().isBlank()) {
+                            String id = msg.getMessageId().trim();
+                            activeEligibleIds.add(id);
+                            if (notificationService != null) {
+                                try {
+                                    notificationService.createOrUpdate(com.billing.simple.billsoft.dto.NotificationRequest.builder()
+                                            .firmId(com.billing.simple.billsoft.entities.Notification.GLOBAL_FIRM_ID)
+                                            .eventKey("management:broadcast:" + id)
+                                            .category(com.billing.simple.billsoft.entities.NotificationCategory.LICENSING)
+                                            .priority(mapNotificationPriority(msg.getEffectivePriority()))
+                                            .title(msg.getTitle() != null ? msg.getTitle() : "Announcement")
+                                            .body(msg.getBody())
+                                            .sender("RupeeCRM Management")
+                                            .primaryActionLabel("Open System")
+                                            .primaryActionType(com.billing.simple.billsoft.entities.NotificationActionType.NAVIGATE)
+                                            .primaryActionTarget("settings")
+                                            .build());
+                                } catch (Exception ignored) {
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (notificationService != null) {
+                for (String prevId : previousIds) {
+                    if (!activeEligibleIds.contains(prevId)) {
+                        try {
+                            notificationService.resolveByEventKey(
+                                    com.billing.simple.billsoft.entities.Notification.GLOBAL_FIRM_ID,
+                                    "management:broadcast:" + prevId,
+                                    com.billing.simple.billsoft.entities.NotificationStatus.DISMISSED);
+                        } catch (Exception ignored) {
+                        }
+                    }
+                }
+            }
+
+            CustomerMessageEnvelope toSave = new CustomerMessageEnvelope(machineId, verifiedMsgs);
+            toSave.setSchemaVersion(env.getSchemaVersion());
+            toSave.setRevision(env.getRevision());
+            toSave.setGeneratedAt(env.getGeneratedAt());
+            licenseStorage.saveInboxEnvelope(toSave);
+
+            return new CustomerMessageSyncResult(true, activeCount, null, false);
+        } catch (Exception e) {
+            return new CustomerMessageSyncResult(false, countActiveCachedMessages(machineId),
+                    e.getMessage() != null ? e.getMessage() : "Customer messages sync failed", false);
+        }
+    }
+
+    public List<CustomerMessage> getActiveInboxMessages() {
+        String machineId = machineIdentity.getMachineId();
+        CustomerMessageEnvelope env = licenseStorage.loadInboxEnvelope();
+        if (env == null || env.getMessages() == null) {
+            return new ArrayList<>();
+        }
+        if (env.getMachineId() != null && !env.getMachineId().isBlank()
+                && machineId != null && !env.getMachineId().trim().equalsIgnoreCase(machineId.trim())) {
+            return new ArrayList<>();
+        }
+        Instant now = Instant.now();
+        List<CustomerMessage> active = new ArrayList<>();
+        for (CustomerMessage msg : env.getMessages()) {
+            if (msg != null && msg.isCurrentlyEligible(now)
+                    && (machineId == null || licenseVerifier.verifyMessage(machineId, msg))) {
+                active.add(msg);
+            }
+        }
+        return active;
+    }
+
+    private int countActiveCachedMessages(String machineId) {
+        return getActiveInboxMessages().size();
+    }
+
+    private static com.billing.simple.billsoft.entities.NotificationPriority mapNotificationPriority(String priority) {
+        if ("URGENT".equalsIgnoreCase(priority)) {
+            return com.billing.simple.billsoft.entities.NotificationPriority.CRITICAL;
+        }
+        if ("IMPORTANT".equalsIgnoreCase(priority) || "HIGH".equalsIgnoreCase(priority)) {
+            return com.billing.simple.billsoft.entities.NotificationPriority.HIGH;
+        }
+        return com.billing.simple.billsoft.entities.NotificationPriority.NORMAL;
     }
 }

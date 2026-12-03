@@ -40,6 +40,11 @@ public class AnnouncementController {
         return ResponseEntity.ok().eTag(etag).body(list);
     }
 
+    @PostMapping("/refresh")
+    public ResponseEntity<AnnouncementService.UnifiedRefreshResult> refreshMessagesAndAnnouncements() {
+        return ResponseEntity.ok(announcementService.refreshAll(true));
+    }
+
     @PostMapping("/acknowledge")
     public ResponseEntity<Map<String, Object>> acknowledgeAnnouncement(@RequestBody(required = false) Map<String, String> body) {
         String key = body != null ? body.get("key") : null;

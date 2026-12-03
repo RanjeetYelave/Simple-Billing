@@ -181,7 +181,7 @@ public class LicensingController {
             resp.put("showDpPopup", false);
         }
 
-        List<CustomerMessage> msgs = coordinator.getLicenseStorage().loadInboxMessages();
+        List<CustomerMessage> msgs = coordinator.getActiveInboxMessages();
         long unreadCount = msgs.stream().filter(m -> !m.isRead()).count();
         resp.put("inboxUnreadCount", unreadCount);
         if (!msgs.isEmpty()) {
@@ -303,13 +303,13 @@ public class LicensingController {
 
     @GetMapping("/messages")
     public ResponseEntity<List<CustomerMessage>> getMessages() {
-        return ResponseEntity.ok(coordinator.getLicenseStorage().loadInboxMessages());
+        return ResponseEntity.ok(coordinator.getActiveInboxMessages());
     }
 
     @PostMapping("/messages/{messageId}/read")
     public ResponseEntity<Map<String, Object>> markMessageRead(@PathVariable String messageId) {
         String machineId = coordinator.getMachineIdentity().getMachineId();
-        List<CustomerMessage> msgs = coordinator.getLicenseStorage().loadInboxMessages();
+        List<CustomerMessage> msgs = coordinator.getActiveInboxMessages();
         for (CustomerMessage msg : msgs) {
             if (messageId.equalsIgnoreCase(msg.getMessageId())) {
                 msg.setRead(true);

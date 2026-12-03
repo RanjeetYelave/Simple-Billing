@@ -15,7 +15,12 @@ public class CustomerMessage {
     private String messageId;
     private String title;
     private String body;
+    private String priority;
     private Instant createdAt;
+    private Instant publishAt;
+    private Instant expiresAt;
+    private Integer schemaVersion;
+    private Boolean active;
     private String signature;
     private boolean read;
 
@@ -29,6 +34,62 @@ public class CustomerMessage {
         this.createdAt = createdAt;
         this.signature = signature;
         this.read = false;
+    }
+
+    public String getPriority() {
+        return priority;
+    }
+
+    public void setPriority(String priority) {
+        this.priority = priority;
+    }
+
+    public Instant getPublishAt() {
+        return publishAt;
+    }
+
+    public void setPublishAt(Instant publishAt) {
+        this.publishAt = publishAt;
+    }
+
+    public Instant getExpiresAt() {
+        return expiresAt;
+    }
+
+    public void setExpiresAt(Instant expiresAt) {
+        this.expiresAt = expiresAt;
+    }
+
+    public Integer getSchemaVersion() {
+        return schemaVersion;
+    }
+
+    public void setSchemaVersion(Integer schemaVersion) {
+        this.schemaVersion = schemaVersion;
+    }
+
+    public Boolean getActive() {
+        return active;
+    }
+
+    public void setActive(Boolean active) {
+        this.active = active;
+    }
+
+    public String getEffectivePriority() {
+        if (priority == null || priority.isBlank()) return "NORMAL";
+        String up = priority.trim().toUpperCase(java.util.Locale.ROOT);
+        if ("URGENT".equals(up) || "CRITICAL".equals(up)) return "URGENT";
+        if ("IMPORTANT".equals(up) || "HIGH".equals(up) || "WARNING".equals(up)) return "IMPORTANT";
+        return "NORMAL";
+    }
+
+    public boolean isCurrentlyEligible(Instant now) {
+        Instant checkAt = now != null ? now : Instant.now();
+        if (Boolean.FALSE.equals(active)) return false;
+        if (publishAt != null && publishAt.isAfter(checkAt)) return false;
+        if (expiresAt != null && !expiresAt.isAfter(checkAt)) return false;
+        return true;
     }
 
     public String getMessageId() {

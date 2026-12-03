@@ -1789,6 +1789,7 @@ const API = {
   // ─── Global Announcements ───
   announcements: {
     get: (force = false) => API._json(force ? '/api/announcements?force=true' : '/api/announcements'),
+    refresh: () => API._json('/api/announcements/refresh', { method: 'POST' }),
     acknowledge: (key) => API._json('/api/announcements/acknowledge', { method: 'POST', body: { key } }),
     getAcknowledged: () => API._json('/api/announcements/acknowledged')
   },

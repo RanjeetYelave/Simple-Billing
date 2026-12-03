@@ -57,14 +57,19 @@ public class AnnouncementService {
     @Autowired(required = false)
     private MachineIdentity machineIdentity;
 
+    @Autowired(required = false)
+    private com.billing.simple.billsoft.licensing.LicenseCoordinator licenseCoordinator;
+
     private com.billing.simple.billsoft.service.scheduler.GitCheckSchedulerService schedulerService;
 
     private String machineIdOverride = null;
 
     private final AtomicReference<List<String>> memoryCache = new AtomicReference<>(null);
     private final AtomicReference<List<AnnouncementItem>> itemCache = new AtomicReference<>(null);
+    private final java.util.concurrent.atomic.AtomicBoolean refreshInProgress = new java.util.concurrent.atomic.AtomicBoolean(false);
     private volatile Instant lastFetchTime = null;
     private volatile Instant lastFailureTime = null;
+    private volatile UnifiedRefreshResult lastRefreshResult = null;
 
     public AnnouncementService() {
         this(new File(LicensingConfig.getStorageDirectory(), CACHE_FILE_NAME),
@@ -150,23 +155,99 @@ public class AnnouncementService {
         return getCachedOrEmpty();
     }
 
-    public synchronized com.billing.simple.billsoft.service.scheduler.GitCheckExecutionResult refreshFromRemote(String etag) {
-        try {
-            String rawContent = fetchRemoteContent();
-            if (rawContent != null) {
-                List<AnnouncementItem> allItems = parseAnnouncementItems(rawContent);
-                List<String> parsed = filterEligibleAnnouncements(allItems, Instant.now(), getMachineId());
-                updateCache(parsed, allItems);
-                this.lastFailureTime = null;
-                return com.billing.simple.billsoft.service.scheduler.GitCheckExecutionResult.success(null);
-            } else {
-                this.lastFailureTime = Instant.now();
-                return com.billing.simple.billsoft.service.scheduler.GitCheckExecutionResult.networkError("Announcements remote fetch returned empty/null body");
+    public static record UnifiedRefreshResult(
+            String overallStatus,
+            boolean announcementsSuccess,
+            int announcementsCount,
+            String announcementsError,
+            boolean customerMessagesSuccess,
+            int customerMessagesCount,
+            String customerMessagesError,
+            List<String> announcements,
+            boolean deduplicated
+    ) {}
+
+    public synchronized UnifiedRefreshResult refreshAll(boolean force) {
+        if (!refreshInProgress.compareAndSet(false, true)) {
+            if (lastRefreshResult != null) {
+                return new UnifiedRefreshResult(
+                        lastRefreshResult.overallStatus(),
+                        lastRefreshResult.announcementsSuccess(),
+                        lastRefreshResult.announcementsCount(),
+                        lastRefreshResult.announcementsError(),
+                        lastRefreshResult.customerMessagesSuccess(),
+                        lastRefreshResult.customerMessagesCount(),
+                        lastRefreshResult.customerMessagesError(),
+                        getCachedOrEmpty(),
+                        true
+                );
             }
-        } catch (Exception e) {
-            this.lastFailureTime = Instant.now();
-            return com.billing.simple.billsoft.service.scheduler.GitCheckExecutionResult.networkError(e.getMessage());
         }
+        try {
+            boolean annSuccess = false;
+            String annError = null;
+            List<String> announcements = getCachedOrEmpty();
+            try {
+                String rawContent = fetchRemoteContent();
+                if (rawContent != null) {
+                    List<AnnouncementItem> allItems = parseAnnouncementItems(rawContent);
+                    List<String> parsed = filterEligibleAnnouncements(allItems, Instant.now(), getMachineId());
+                    updateCache(parsed, allItems);
+                    this.lastFailureTime = null;
+                    annSuccess = true;
+                    announcements = parsed;
+                } else {
+                    this.lastFailureTime = Instant.now();
+                    annError = "Announcements remote fetch returned empty/null body";
+                }
+            } catch (Exception e) {
+                this.lastFailureTime = Instant.now();
+                annError = e.getMessage() != null ? e.getMessage() : "Failed to fetch announcements";
+            }
+
+            boolean msgSuccess = true;
+            int msgCount = 0;
+            String msgError = null;
+            if (licenseCoordinator != null) {
+                com.billing.simple.billsoft.licensing.LicenseCoordinator.CustomerMessageSyncResult msgRes =
+                        licenseCoordinator.syncCustomerMessages();
+                msgSuccess = msgRes.success();
+                msgCount = msgRes.activeCount();
+                msgError = msgRes.error();
+            }
+
+            String overall = (annSuccess && msgSuccess) ? "SUCCESS"
+                    : (annSuccess || msgSuccess ? "PARTIAL" : "FAILED");
+
+            UnifiedRefreshResult result = new UnifiedRefreshResult(
+                    overall,
+                    annSuccess,
+                    announcements != null ? announcements.size() : 0,
+                    annError,
+                    msgSuccess,
+                    msgCount,
+                    msgError,
+                    announcements != null ? announcements : Collections.emptyList(),
+                    false
+            );
+            this.lastRefreshResult = result;
+            return result;
+        } finally {
+            refreshInProgress.set(false);
+        }
+    }
+
+    public synchronized com.billing.simple.billsoft.service.scheduler.GitCheckExecutionResult refreshFromRemote(String etag) {
+        UnifiedRefreshResult res = refreshAll(true);
+        if (res.announcementsSuccess()) {
+            return com.billing.simple.billsoft.service.scheduler.GitCheckExecutionResult.success(null);
+        }
+        if (res.customerMessagesSuccess() && licenseCoordinator != null) {
+            return com.billing.simple.billsoft.service.scheduler.GitCheckExecutionResult.networkError(
+                    res.announcementsError() != null ? res.announcementsError() : "Announcements refresh failed");
+        }
+        return com.billing.simple.billsoft.service.scheduler.GitCheckExecutionResult.networkError(
+                res.announcementsError() != null ? res.announcementsError() : "Refresh failed");
     }
 
     /**

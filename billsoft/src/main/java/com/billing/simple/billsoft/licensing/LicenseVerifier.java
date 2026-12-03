@@ -136,10 +136,22 @@ public class LicenseVerifier {
 
     /**
      * Builds the canonical string for a customer notification message.
+     * Supports v1 (legacy) and v2 (priority + publishAt + expiresAt).
      */
     public static String buildMessageCanonicalString(String machineId, CustomerMessage msg) {
         if (msg == null) {
             return "";
+        }
+        if (msg.getSchemaVersion() != null && msg.getSchemaVersion() >= 2) {
+            return "2\n" +
+                    sanitize(msg.getMessageId()) + "\n" +
+                    sanitize(machineId) + "\n" +
+                    sanitize(msg.getTitle()) + "\n" +
+                    sanitize(msg.getBody()) + "\n" +
+                    (msg.getCreatedAt() != null ? msg.getCreatedAt().toString() : "") + "\n" +
+                    sanitize(msg.getEffectivePriority()) + "\n" +
+                    (msg.getPublishAt() != null ? msg.getPublishAt().toString() : "") + "\n" +
+                    (msg.getExpiresAt() != null ? msg.getExpiresAt().toString() : "");
         }
         return "1\n" +
                 sanitize(msg.getMessageId()) + "\n" +

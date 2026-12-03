@@ -17,6 +17,7 @@ public class GitCheckState {
     private String lastResult; // e.g. "SUCCESS", "NOT_MODIFIED", "FAILURE", "RATE_LIMITED"
     private int consecutiveFailures;
     private String lastErrorMessage;
+    private String lastSuccessLocalDate; // YYYY-MM-DD in Asia/Kolkata
 
     public GitCheckState() {
     }
@@ -87,6 +88,14 @@ public class GitCheckState {
 
     public void setLastErrorMessage(String lastErrorMessage) {
         this.lastErrorMessage = lastErrorMessage;
+    }
+
+    public String getLastSuccessLocalDate() {
+        return lastSuccessLocalDate;
+    }
+
+    public void setLastSuccessLocalDate(String lastSuccessLocalDate) {
+        this.lastSuccessLocalDate = lastSuccessLocalDate;
     }
 
     public boolean isDue(Instant now) {

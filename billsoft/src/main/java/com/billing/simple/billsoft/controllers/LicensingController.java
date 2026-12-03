@@ -33,6 +33,9 @@ public class LicensingController {
     @Autowired(required = false)
     private com.billing.simple.billsoft.service.scheduler.GitCheckSchedulerService schedulerService;
 
+    @Autowired(required = false)
+    private com.billing.simple.billsoft.licensing.LicenseAccessService licenseAccessService;
+
     public LicensingController() {
         this(new LicenseCoordinator(), null, null);
     }
@@ -190,6 +193,27 @@ public class LicensingController {
             resp.put("latestMessageTitle", null);
             resp.put("latestMessageBody", null);
             resp.put("latestMessageDate", null);
+        }
+
+        if (licenseAccessService != null) {
+            var access = licenseAccessService.evaluate();
+            resp.put("accessState", access.accessState().name());
+            resp.put("businessAccessPermitted", access.businessAccessPermitted());
+            resp.put("supportAccessPermitted", access.supportAccessPermitted());
+            resp.put("recoveryAccessPermitted", access.recoveryAccessPermitted());
+            resp.put("inWarningPeriod", access.inWarningPeriod());
+            resp.put("inGracePeriod", access.inGracePeriod());
+            resp.put("reasonCode", access.reasonCode());
+            resp.put("customerMessage", access.customerMessage());
+            resp.put("actionHint", access.actionHint());
+            resp.put("warningLevel", access.warningLevel().name());
+            resp.put("emiDueDate", access.emiDueDate());
+            resp.put("emiDaysToDue", access.emiDaysToDue());
+            resp.put("trialEndDate", access.trialEndDate() != null ? access.trialEndDate().toString() : null);
+            resp.put("clockRollbackSuspected", access.clockRollbackSuspected());
+            if (access.trialDaysRemaining() != null) {
+                resp.put("trialDaysRemaining", access.trialDaysRemaining());
+            }
         }
 
         return ResponseEntity.ok(resp);

@@ -244,8 +244,8 @@ class LicenseLifecycleSyncAndRecoveryTest {
         LicensePayload goldSuspended = buildSignedPayload(MembershipPlan.GOLD, LicenseStatus.SUSPENDED, 2,
                 "Suspended", "ACTIVE", "RESTRICTED", null);
         Duration suspendedInterval = scheduler.calculateLicenseInterval(goldSuspended);
-        assertTrue(suspendedInterval.toMinutes() <= 15,
-                "Suspended license must poll within 15 minutes, not 30 days");
+        assertTrue(suspendedInterval.toMinutes() <= 60,
+                "Suspended license must escalate to <= 60 minutes, not 30 days");
 
         LicensePayload goldEmiOverdue = buildSignedPayload(MembershipPlan.GOLD, LicenseStatus.ACTIVE, 3,
                 "Overdue EMI", "OVERDUE", "RESTRICTED", null);

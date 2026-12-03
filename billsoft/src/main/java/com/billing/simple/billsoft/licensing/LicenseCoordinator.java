@@ -141,14 +141,11 @@ public class LicenseCoordinator implements DataProtectionEntitlement {
     }
 
     /**
-     * Schedules opportunistic low-traffic background synchronization.
+     * Legacy hook retained for compatibility; periodic registry synchronization is
+     * consolidated in {@link com.billing.simple.billsoft.service.scheduler.GitCheckSchedulerService}.
      */
     public synchronized void scheduleDailySync() {
-        if (dailySyncScheduled) {
-            return;
-        }
         dailySyncScheduled = true;
-        scheduler.scheduleWithFixedDelay(this::performOpportunisticDailySync, 10, 3600, TimeUnit.SECONDS);
     }
 
     public void performOpportunisticDailySync() {

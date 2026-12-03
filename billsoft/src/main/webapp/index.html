@@ -14958,18 +14958,11 @@ if (typeof window !== 'undefined') {
         window.addEventListener('billsoft:silent-data-refresh', handleSilentRefresh);
         window.addEventListener('billsoft:app-refresh', loadAnnouncements);
         window.addEventListener('billsoft:announcements-refresh', loadAnnouncements);
-        window.addEventListener('focus', loadAnnouncements);
-        // Bounded background check every 10 minutes (600,000 ms) instead of aggressive 60s polling
-        const announcementsTimer = setInterval(() => {
-          loadAnnouncements();
-        }, 600000);
         return () => {
-          clearInterval(announcementsTimer);
           window.removeEventListener('billsoft:app-refresh', loadDashboardData);
           window.removeEventListener('billsoft:silent-data-refresh', handleSilentRefresh);
           window.removeEventListener('billsoft:app-refresh', loadAnnouncements);
           window.removeEventListener('billsoft:announcements-refresh', loadAnnouncements);
-          window.removeEventListener('focus', loadAnnouncements);
         };
       }, [loadDashboardData, loadAnnouncements]);
 
@@ -42918,17 +42911,21 @@ function PartyDetailModal({
         try {
           const res = await API.license.checkOnline();
           setLicenseInfo(res);
-          if (res && res.isValid && res.status === 'ACTIVE') {
+          if (res && res.businessAccessPermitted !== false && res.isValid && res.status === 'ACTIVE') {
             window.showToast && window.showToast(`Software activated! Tier: ${res.plan}`, 'success');
             onComplete();
+          } else if (res && (res.accessState === 'EMI_RESTRICTED' || res.validationResult === 'EMI_RESTRICTED' || res.isEmiRestricted)) {
+            setError(res.customerMessage || `Access restricted due to overdue EMI installment${res.emiDueDate ? ' (due ' + res.emiDueDate + ')' : ''}.`);
           } else if (res && res.status === 'SUSPENDED') {
-            setError(`License is SUSPENDED: ${res.statusReason || 'Administrative hold'}`);
+            setError(`License is SUSPENDED: ${res.statusReason || res.customerMessage || 'Administrative hold'}`);
           } else if (res && res.status === 'REVOKED') {
-            setError(`License is REVOKED: ${res.statusReason || 'Administrative action'}`);
-          } else if (res && (res.status === 'EXPIRED' || res.isExpired)) {
-            setError(`License is EXPIRED. ${res.statusReason ? 'Note: ' + res.statusReason : 'Please contact your salesman for renewal.'}`);
+            setError(`License is REVOKED: ${res.statusReason || res.customerMessage || 'Administrative action'}`);
+          } else if (res && (res.accessState === 'INVALID_SIGNATURE' || res.accessState === 'CORRUPT_PAYLOAD' || res.accessState === 'MACHINE_MISMATCH' || res.accessState === 'PRODUCT_MISMATCH' || res.accessState === 'CLOCK_ROLLBACK_SUSPECTED')) {
+            setError(res.customerMessage || 'License verification failed. Please contact RupeeCRM Support.');
+          } else if (res && (res.status === 'EXPIRED' || res.isExpired || res.accessState === 'TRIAL_EXPIRED' || res.accessState === 'PAID_EXPIRED')) {
+            setError(res.customerMessage || `License is EXPIRED. ${res.statusReason ? 'Note: ' + res.statusReason : 'Please contact your salesman for renewal.'}`);
           } else {
-            setError('No active online license found for this Machine ID yet. Please verify with your salesman.');
+            setError(res && res.customerMessage ? res.customerMessage : 'No active online license found for this Machine ID yet. Please verify with your salesman.');
           }
         } catch (err) {
           setError('Could not connect to online registry. Please check your internet connection.');
@@ -42937,30 +42934,49 @@ function PartyDetailModal({
         }
       };
 
-      const isSuspended = licenseInfo && licenseInfo.status === 'SUSPENDED';
-      const isRevoked = licenseInfo && licenseInfo.status === 'REVOKED';
-      const isPaidExpired = licenseInfo && (licenseInfo.status === 'EXPIRED' || (licenseInfo.isExpired && !licenseInfo.isTrial));
+      const accessState = licenseInfo && licenseInfo.accessState ? licenseInfo.accessState : null;
+      const isSuspended = accessState === 'SUSPENDED' || (licenseInfo && licenseInfo.status === 'SUSPENDED');
+      const isRevoked = accessState === 'REVOKED' || (licenseInfo && licenseInfo.status === 'REVOKED');
+      const isEmiRestricted = accessState === 'EMI_RESTRICTED' || (licenseInfo && (licenseInfo.validationResult === 'EMI_RESTRICTED' || licenseInfo.isEmiRestricted));
+      const isInvalidIntegrity = ['INVALID_SIGNATURE', 'CORRUPT_PAYLOAD', 'MACHINE_MISMATCH', 'PRODUCT_MISMATCH'].includes(accessState);
+      const isClockRollback = accessState === 'CLOCK_ROLLBACK_SUSPECTED' || (licenseInfo && licenseInfo.clockRollbackSuspected && licenseInfo.businessAccessPermitted === false);
+      const isPaidExpired = accessState === 'PAID_EXPIRED' || (licenseInfo && (licenseInfo.status === 'EXPIRED' || (licenseInfo.isExpired && !licenseInfo.isTrial)));
 
       let icon = '⏳';
       let title = '30-Day Evaluation Trial Expired';
       let titleColor = '#f59e0b';
-      let description = 'Your free evaluation period has concluded. To continue using RupeeCRM, share your Machine ID or QR Code with your salesman for activation.';
+      let description = (licenseInfo && licenseInfo.customerMessage) || 'Your free evaluation period has concluded. To continue using RupeeCRM, share your Machine ID or QR Code with your salesman for activation.';
 
-      if (isSuspended) {
-        icon = '🚫';
-        title = 'Software License Suspended';
-        titleColor = '#ef4444';
-        description = 'Access to RupeeCRM for this machine has been temporarily suspended by administration.';
-      } else if (isRevoked) {
+      if (isRevoked) {
         icon = '🛑';
         title = 'Software License Revoked';
         titleColor = '#dc2626';
-        description = 'This software license has been permanently revoked by administration.';
+        description = (licenseInfo && licenseInfo.customerMessage) || 'This software license has been permanently revoked by administration. Your local business data remains safe.';
+      } else if (isSuspended) {
+        icon = '🚫';
+        title = 'Software License Suspended';
+        titleColor = '#ef4444';
+        description = (licenseInfo && licenseInfo.customerMessage) || 'Access to RupeeCRM for this machine has been temporarily suspended by the developer. Your local business data remains safe.';
+      } else if (isEmiRestricted) {
+        icon = '💳';
+        title = 'EMI Payment Overdue — Access Restricted';
+        titleColor = '#dc2626';
+        description = (licenseInfo && licenseInfo.customerMessage) || 'Your EMI installment grace period has expired. Complete your payment and click Check Online Activation, or contact RupeeCRM Support.';
+      } else if (isClockRollback) {
+        icon = '🕒';
+        title = 'System Clock Rollback Detected';
+        titleColor = '#dc2626';
+        description = (licenseInfo && licenseInfo.customerMessage) || 'Your device clock appears to have moved backward. Please restore accurate date and time, then click Check Online Activation.';
+      } else if (isInvalidIntegrity) {
+        icon = '🔐';
+        title = 'License Verification Failed';
+        titleColor = '#dc2626';
+        description = (licenseInfo && licenseInfo.customerMessage) || 'The local license file could not be verified for this machine. Click Check Online Activation or contact RupeeCRM Support.';
       } else if (isPaidExpired) {
         icon = '⏰';
         title = 'RupeeCRM License Expired';
         titleColor = '#f59e0b';
-        description = `Your ${licenseInfo.plan || ''} membership has concluded. Please contact your salesman for license renewal.`;
+        description = (licenseInfo && licenseInfo.customerMessage) || `Your ${licenseInfo.plan || ''} membership has concluded. Please contact your salesman for license renewal.`;
       }
 
       const adminReason = licenseInfo && licenseInfo.statusReason ? licenseInfo.statusReason.trim() : null;
@@ -53002,10 +53018,18 @@ function PartyDetailModal({
           const validList = Array.isArray(list) ? list : [];
           const hasFirmInDb = validList.length > 0 || (lic && lic.hasFirm === true);
 
-          if (lic) {
+          const applyResolvedLicenseState = (lic) => {
             setLicenseInfo(lic);
-            if (lic.isValid && lic.status === 'ACTIVE') {
+            const aState = lic.accessState || null;
+            const restrictedStates = ['TRIAL_EXPIRED', 'PAID_EXPIRED', 'EMI_RESTRICTED', 'SUSPENDED', 'REVOKED', 'INVALID_SIGNATURE', 'CORRUPT_PAYLOAD', 'MACHINE_MISMATCH', 'PRODUCT_MISMATCH', 'CLOCK_ROLLBACK_SUSPECTED', 'UNKNOWN_RESTRICTED'];
+            if (lic.businessAccessPermitted === false || restrictedStates.includes(aState)) {
+              setLicenseStatus(aState || lic.validationResult || lic.status || 'UNKNOWN_RESTRICTED');
+              if (lic.plan) setMembershipPlan(lic.plan);
+            } else if (lic.isValid && lic.status === 'ACTIVE') {
               setLicenseStatus('ACTIVE');
+              setMembershipPlan(lic.plan);
+            } else if (lic.validationResult === 'EMI_RESTRICTED' || lic.isEmiRestricted) {
+              setLicenseStatus('EMI_RESTRICTED');
               setMembershipPlan(lic.plan);
             } else if (lic.status === 'SUSPENDED' || lic.status === 'REVOKED') {
               setLicenseStatus(lic.status);
@@ -53015,10 +53039,16 @@ function PartyDetailModal({
             } else if (lic.isTrial) {
               setLicenseStatus(lic.trialDaysRemaining <= 0 ? 'expired' : 'trial');
               setTrialDaysRemaining(lic.trialDaysRemaining != null ? lic.trialDaysRemaining : 30);
+            } else if (lic.validationResult && lic.validationResult !== 'VALID') {
+              setLicenseStatus(lic.validationResult);
             } else {
-              setLicenseStatus(lic.status || 'trial');
+              setLicenseStatus('UNKNOWN_RESTRICTED');
               setTrialDaysRemaining(lic.trialDaysRemaining != null ? lic.trialDaysRemaining : 30);
             }
+          };
+
+          if (lic) {
+            applyResolvedLicenseState(lic);
 
             // Trigger 7-Day Expiry Modal Popup if un-snoozed
             if (lic.showLicensePopup) {
@@ -53464,8 +53494,16 @@ function PartyDetailModal({
             (API.license && typeof API.license.status === 'function' ? API.license.status().then(lic => {
               if (lic) {
                 setLicenseInfo(lic);
-                if (lic.isValid && lic.status === 'ACTIVE') {
+                const aState = lic.accessState || null;
+                const restrictedStates = ['TRIAL_EXPIRED', 'PAID_EXPIRED', 'EMI_RESTRICTED', 'SUSPENDED', 'REVOKED', 'INVALID_SIGNATURE', 'CORRUPT_PAYLOAD', 'MACHINE_MISMATCH', 'PRODUCT_MISMATCH', 'CLOCK_ROLLBACK_SUSPECTED', 'UNKNOWN_RESTRICTED'];
+                if (lic.businessAccessPermitted === false || restrictedStates.includes(aState)) {
+                  setLicenseStatus(aState || lic.validationResult || lic.status || 'UNKNOWN_RESTRICTED');
+                  if (lic.plan) setMembershipPlan(lic.plan);
+                } else if (lic.isValid && lic.status === 'ACTIVE') {
                   setLicenseStatus('ACTIVE');
+                  setMembershipPlan(lic.plan);
+                } else if (lic.validationResult === 'EMI_RESTRICTED' || lic.isEmiRestricted) {
+                  setLicenseStatus('EMI_RESTRICTED');
                   setMembershipPlan(lic.plan);
                 } else if (lic.status === 'SUSPENDED' || lic.status === 'REVOKED') {
                   setLicenseStatus(lic.status);
@@ -53476,7 +53514,7 @@ function PartyDetailModal({
                   setLicenseStatus(lic.trialDaysRemaining <= 0 ? 'expired' : 'trial');
                   setTrialDaysRemaining(lic.trialDaysRemaining != null ? lic.trialDaysRemaining : 30);
                 } else {
-                  setLicenseStatus(lic.status || 'trial');
+                  setLicenseStatus('UNKNOWN_RESTRICTED');
                   setTrialDaysRemaining(lic.trialDaysRemaining != null ? lic.trialDaysRemaining : 30);
                 }
               }
@@ -54983,7 +55021,8 @@ function PartyDetailModal({
       if (!isEulaAccepted) return React.createElement('div', { id: 'eula-gate-root', style: { minHeight: '100vh', width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center' } }, React.createElement(EulaGateModal, { isOpen: true, isRevoked: eulaStatus.status === 'REVOKED', licenseInfo: licenseInfo, onAccept: () => { if (typeof EulaService !== 'undefined') { EulaService.accept(); setEulaStatus(EulaService.getStatus()); } } }), React.createElement(Toast, { toasts, removeToast }));
       if (!appLoaded) return React.createElement(RupeeCRMLoader, { message: 'Initializing RupeeCRM...', size: 72, fullScreen: true });
       if (firstTimeSetup) return React.createElement(Fragment, null, React.createElement(FirstTimeSetupComponent, { onComplete: () => { setFirstTimeSetup(false); setFirmLoadKey(k => k + 1); } }), React.createElement(Toast, { toasts, removeToast }));
-      if (licenseStatus === 'expired' || licenseStatus === 'EXPIRED' || licenseStatus === 'SUSPENDED' || licenseStatus === 'REVOKED') return React.createElement(Fragment, null, React.createElement(TrialExpiredComponent, { onComplete: () => { API.license.status().then(lic => { setLicenseInfo(lic); setLicenseStatus(lic.isValid && lic.status === 'ACTIVE' ? 'ACTIVE' : lic.status); }); } }), React.createElement(Toast, { toasts, removeToast }));
+      const isRestrictedGate = ['expired', 'EXPIRED', 'PAID_EXPIRED', 'TRIAL_EXPIRED', 'SUSPENDED', 'REVOKED', 'EMI_RESTRICTED', 'INVALID_SIGNATURE', 'CORRUPT_PAYLOAD', 'MACHINE_MISMATCH', 'PRODUCT_MISMATCH', 'CLOCK_ROLLBACK_SUSPECTED', 'UNKNOWN_RESTRICTED'].includes(licenseStatus) || (licenseInfo && licenseInfo.businessAccessPermitted === false);
+      if (isRestrictedGate) return React.createElement(Fragment, null, React.createElement(TrialExpiredComponent, { onComplete: () => { API.license.status().then(lic => { setLicenseInfo(lic); const blocked = lic && (lic.businessAccessPermitted === false || ['TRIAL_EXPIRED', 'PAID_EXPIRED', 'EMI_RESTRICTED', 'SUSPENDED', 'REVOKED', 'INVALID_SIGNATURE', 'CORRUPT_PAYLOAD', 'MACHINE_MISMATCH', 'PRODUCT_MISMATCH', 'CLOCK_ROLLBACK_SUSPECTED', 'UNKNOWN_RESTRICTED'].includes(lic.accessState)); setLicenseStatus(blocked ? (lic.accessState || lic.validationResult || lic.status) : (lic.isValid && lic.status === 'ACTIVE' ? 'ACTIVE' : (lic.isTrial ? 'trial' : lic.status))); }); } }), React.createElement(Toast, { toasts, removeToast }));
       if (!isAuthenticated) return React.createElement(Fragment, null, React.createElement(Login, { onLogin: handleLogin }), React.createElement(Toast, { toasts, removeToast }));
 
       const appLayoutClasses = `app-layout${isFocusedActive ? ' focused-workspace' : ''}` + (isAutoHideSidebar ? ' auto-hide-sidebar' : '');
@@ -55317,53 +55356,78 @@ function PartyDetailModal({
               )
             )
           ),
-          // ─── 15-DAY LICENSE EXPIRY NOTIFICATION BANNER ───
-          licenseInfo && licenseInfo.showLicenseWarning && React.createElement('div', {
-            style: {
-              background: 'linear-gradient(90deg, #fffbeb, #fef3c7)',
-              borderBottom: '1px solid #fde68a',
-              padding: '6px 16px',
-              fontSize: '0.82rem',
-              color: '#92400e',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 12,
-              flexWrap: 'wrap'
+          // ─── UNIFIED ADVANCE LICENCE / TRIAL / EMI WARNING BANNER ───
+          (() => {
+            if (!licenseInfo) return null;
+            const showWarn = Boolean(licenseInfo.inWarningPeriod || licenseInfo.showLicenseWarning);
+            if (!showWarn || licenseInfo.businessAccessPermitted === false) return null;
+            const dismissKey = `rcrm_warn_dismissed_${licenseInfo.reasonCode || 'WARN'}_${licenseInfo.warningLevel || 'INFO'}`;
+            if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(dismissKey) === '1' && licenseInfo.warningLevel !== 'URGENT' && licenseInfo.warningLevel !== 'CRITICAL') {
+              return null;
             }
-          },
-            React.createElement('span', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
-              React.createElement('strong', null, '⚠️ License Expiry Notice:'),
-              `Your ${licenseInfo.plan || 'RupeeCRM'} license expires in ${licenseInfo.daysRemaining} days (${licenseInfo.expiresAt}). Offsite operations and features may be limited upon expiration.`
-            ),
-            React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
-              React.createElement('button', {
-                className: 'btn btn-sm btn-ghost',
-                style: { padding: '2px 8px', fontSize: '0.75rem', color: '#b45309', border: '1px solid #fcd34d', borderRadius: 4, background: '#fff' },
-                onClick: () => {
-                  API.licensing.snoozeLicense('1d').then(res => {
-                    if (res && res.status === 'ok') {
-                      setLicenseInfo(prev => ({ ...prev, showLicenseWarning: false, showLicensePopup: false }));
-                      if (window.showToast) window.showToast(`License alert snoozed for ${res.duration || '1 day'}`, 'info');
-                    }
-                  });
-                }
-              }, '💤 Snooze 1 Day'),
-              React.createElement('button', {
-                className: 'btn btn-sm btn-primary',
-                style: { padding: '2px 10px', fontSize: '0.75rem', background: '#d97706', borderColor: '#b45309' },
-                onClick: () => {
-                  API.license.checkOnline().then(r => {
-                    if (r && r.status) {
-                      setLicenseInfo(r);
-                      setLicenseStatus(r.isValid && r.status === 'ACTIVE' ? 'ACTIVE' : r.status);
-                      if (window.showToast) window.showToast('License status checked online', 'info');
-                    }
-                  });
-                }
-              }, '🔄 Check Renewal')
-            )
-          ),
+            const isUrgent = licenseInfo.warningLevel === 'URGENT' || licenseInfo.warningLevel === 'CRITICAL';
+            const titleLabel = licenseInfo.accessState === 'EMI_OVERDUE_GRACE' ? '⚠️ EMI Overdue (Grace Period):'
+              : (licenseInfo.accessState === 'EMI_DUE_SOON' ? '💳 EMI Payment Reminder:'
+                : (licenseInfo.accessState === 'TRIAL_NEARING_EXPIRY' ? '⏳ Evaluation Trial Notice:' : '⚠️ Licence Expiry Notice:'));
+            const msgText = licenseInfo.customerMessage
+              || `Your ${licenseInfo.plan || 'RupeeCRM'} license expires in ${licenseInfo.daysRemaining} days (${licenseInfo.expiresAt}).`;
+
+            return React.createElement('div', {
+              style: {
+                background: isUrgent ? 'linear-gradient(90deg, #fef2f2, #fee2e2)' : 'linear-gradient(90deg, #fffbeb, #fef3c7)',
+                borderBottom: isUrgent ? '1px solid #fecaca' : '1px solid #fde68a',
+                padding: '6px 16px',
+                fontSize: '0.82rem',
+                color: isUrgent ? '#991b1b' : '#92400e',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                flexWrap: 'wrap'
+              }
+            },
+              React.createElement('span', { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+                React.createElement('strong', null, titleLabel),
+                msgText,
+                licenseInfo.actionHint && React.createElement('span', { style: { opacity: 0.85 } }, `(${licenseInfo.actionHint})`)
+              ),
+              React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
+                !isUrgent && React.createElement('button', {
+                  type: 'button',
+                  className: 'btn btn-sm btn-ghost',
+                  style: { padding: '2px 8px', fontSize: '0.75rem', color: '#b45309', border: '1px solid #fcd34d', borderRadius: 4, background: '#fff' },
+                  onClick: () => {
+                    if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(dismissKey, '1');
+                    setLicenseInfo(prev => ({ ...prev, showLicenseWarning: false, inWarningPeriod: false }));
+                  }
+                }, 'Dismiss'),
+                React.createElement('button', {
+                  type: 'button',
+                  className: 'btn btn-sm btn-ghost',
+                  style: { padding: '2px 8px', fontSize: '0.75rem', color: isUrgent ? '#991b1b' : '#b45309', border: isUrgent ? '1px solid #fca5a5' : '1px solid #fcd34d', borderRadius: 4, background: '#fff' },
+                  onClick: () => window.openRupeeSupportCentre && window.openRupeeSupportCentre({
+                    defaultCategory: licenseInfo.emiStatus && licenseInfo.emiStatus !== 'NONE' ? 'EMI or payment' : 'Licence renewal',
+                    initialContext: licenseInfo
+                  })
+                }, '🎧 Support'),
+                React.createElement('button', {
+                  type: 'button',
+                  className: 'btn btn-sm btn-primary',
+                  style: { padding: '2px 10px', fontSize: '0.75rem', background: isUrgent ? '#dc2626' : '#d97706', borderColor: isUrgent ? '#b91c1c' : '#b45309' },
+                  onClick: () => {
+                    API.license.checkOnline().then(r => {
+                      if (r) {
+                        setLicenseInfo(r);
+                        const blocked = r.businessAccessPermitted === false || ['TRIAL_EXPIRED', 'PAID_EXPIRED', 'EMI_RESTRICTED', 'SUSPENDED', 'REVOKED', 'INVALID_SIGNATURE', 'CORRUPT_PAYLOAD', 'MACHINE_MISMATCH', 'PRODUCT_MISMATCH', 'CLOCK_ROLLBACK_SUSPECTED', 'UNKNOWN_RESTRICTED'].includes(r.accessState);
+                        setLicenseStatus(blocked ? (r.accessState || r.validationResult || r.status) : (r.isValid && r.status === 'ACTIVE' ? 'ACTIVE' : (r.isTrial ? 'trial' : r.status)));
+                        if (window.showToast) window.showToast('License status refreshed online', 'info');
+                      }
+                    });
+                  }
+                }, '🔄 Refresh Status')
+              )
+            );
+          })(),
           React.createElement('div', { className: 'page-content' },
             hasInvoicesEverMounted && React.createElement('div', {
               key: 'invoices-persistent-wrapper',

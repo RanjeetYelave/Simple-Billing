@@ -110,14 +110,14 @@ public class GitCheckSchedulerServiceTest {
     }
 
     @Test
-    void testLifetimeLicense_Enforces30DaysInterval() {
+    void testLifetimeLicense_EnforcesDailyCalendarInterval() {
         LicensePayload lifetimeLic = new LicensePayload();
         lifetimeLic.setPlan(MembershipPlan.GOLD);
         lifetimeLic.setStatus(LicenseStatus.ACTIVE);
         scheduler.setLicenseSupplier(() -> lifetimeLic);
 
         Duration interval = scheduler.calculateLicenseInterval(lifetimeLic);
-        assertEquals(Duration.ofDays(30), interval, "Lifetime license must check every 30 days");
+        assertEquals(Duration.ofDays(1), interval, "Normal lifetime license must use daily 24h policy");
 
         AtomicInteger callCount = new AtomicInteger(0);
         scheduler.registerHandler(CheckType.LICENSE, (type, etag) -> {
@@ -128,17 +128,17 @@ public class GitCheckSchedulerServiceTest {
         scheduler.triggerCheck(CheckType.LICENSE, false);
         assertEquals(1, callCount.get());
 
-        // Day 29: not due
-        testClock.advance(Duration.ofDays(29));
-        assertFalse(scheduler.isCheckDue(CheckType.LICENSE), "Lifetime license should NOT be due at 29 days");
+        // Same day 3 hours later (20:30 IST): not due
+        testClock.advance(Duration.ofHours(3));
+        assertFalse(scheduler.isCheckDue(CheckType.LICENSE), "Daily license should NOT be due again on same calendar day");
 
-        // Day 30: due
-        testClock.advance(Duration.ofDays(1));
-        assertTrue(scheduler.isCheckDue(CheckType.LICENSE), "Lifetime license MUST be due at 30 days");
+        // Next calendar day (+21 hours): due
+        testClock.advance(Duration.ofHours(21));
+        assertTrue(scheduler.isCheckDue(CheckType.LICENSE), "Daily license MUST be due on next calendar day");
     }
 
     @Test
-    void testSubscriptionLicense_Enforces15DaysInterval() {
+    void testSubscriptionLicense_EnforcesDailyInterval() {
         LicensePayload subLic = new LicensePayload();
         subLic.setPlan(MembershipPlan.SILVER);
         subLic.setStatus(LicenseStatus.ACTIVE);
@@ -146,11 +146,11 @@ public class GitCheckSchedulerServiceTest {
         subLic.setExpiresAt(testClock.instant().plus(Duration.ofDays(60)));
 
         Duration interval = scheduler.calculateLicenseInterval(subLic);
-        assertEquals(Duration.ofDays(15), interval, "Normal subscription license must check every 15 days");
+        assertEquals(Duration.ofDays(1), interval, "Normal subscription license must check daily");
     }
 
     @Test
-    void testSubscriptionLicense_ApproachingExpiry_ShortensTo1Day() {
+    void testSubscriptionLicense_ApproachingExpiry_EscalatesToHourly() {
         LicensePayload subLic = new LicensePayload();
         subLic.setPlan(MembershipPlan.SILVER);
         subLic.setStatus(LicenseStatus.ACTIVE);
@@ -158,11 +158,11 @@ public class GitCheckSchedulerServiceTest {
         subLic.setExpiresAt(testClock.instant().plus(Duration.ofDays(5)));
 
         Duration interval = scheduler.calculateLicenseInterval(subLic);
-        assertEquals(Duration.ofDays(1), interval, "Approaching expiry must shorten check interval to 1 day");
+        assertEquals(Duration.ofHours(1), interval, "Approaching expiry must escalate check interval to 1 hour");
     }
 
     @Test
-    void testSubscriptionLicense_OverdueOrApproachingEmi_ShortensTo1Day() {
+    void testSubscriptionLicense_OverdueOrApproachingEmi_EscalatesToHourly() {
         LicensePayload subLic = new LicensePayload();
         subLic.setPlan(MembershipPlan.SILVER);
         subLic.setStatus(LicenseStatus.ACTIVE);
@@ -177,26 +177,26 @@ public class GitCheckSchedulerServiceTest {
         subLic.setEmi(emi);
 
         Duration interval = scheduler.calculateLicenseInterval(subLic);
-        assertEquals(Duration.ofDays(1), interval, "Overdue EMI must shorten check interval to 1 day");
+        assertEquals(Duration.ofHours(1), interval, "Overdue EMI must escalate check interval to 1 hour");
     }
 
     @Test
-    void testAppUpdates_Enforces72HoursInterval() {
+    void testAppUpdates_EnforcesDailyCalendarInterval() {
         Duration interval = scheduler.calculateInterval(CheckType.APP_UPDATES);
-        assertEquals(Duration.ofHours(72), interval, "App updates interval must be 72 hours");
+        assertEquals(Duration.ofHours(24), interval, "App updates interval must be daily (24 hours)");
 
         scheduler.registerHandler(CheckType.APP_UPDATES, (type, etag) -> GitCheckExecutionResult.success("update-manifest-etag"));
         scheduler.triggerCheck(CheckType.APP_UPDATES, false);
 
         assertFalse(scheduler.isCheckDue(CheckType.APP_UPDATES));
 
-        // 71 hours later: still not due
-        testClock.advance(Duration.ofHours(71));
-        assertFalse(scheduler.isCheckDue(CheckType.APP_UPDATES), "Updates should not be due at 71 hours");
+        // 3 hours later (20:30 IST, same calendar day): still not due
+        testClock.advance(Duration.ofHours(3));
+        assertFalse(scheduler.isCheckDue(CheckType.APP_UPDATES), "Updates should not be due again on same calendar day");
 
-        // 72 hours later: due
-        testClock.advance(Duration.ofHours(1));
-        assertTrue(scheduler.isCheckDue(CheckType.APP_UPDATES), "Updates must be due at 72 hours");
+        // Next calendar day (+21 hours): due
+        testClock.advance(Duration.ofHours(21));
+        assertTrue(scheduler.isCheckDue(CheckType.APP_UPDATES), "Updates must be due on next calendar day");
     }
 
     @Test

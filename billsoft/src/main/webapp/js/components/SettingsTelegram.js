@@ -10,8 +10,38 @@
 
   const { useState, useEffect, useRef } = React;
 
+  function getTelegramBridge() {
+    if (typeof window !== 'undefined' && window.rupeeDesktop && window.rupeeDesktop.telegram) {
+      return window.rupeeDesktop.telegram;
+    }
+    const callApi = async (path, method, body) => {
+      if (typeof window !== 'undefined' && window.API && typeof window.API._json === 'function') {
+        const opts = method === 'POST' ? { method: 'POST', body: body || {} } : undefined;
+        return window.API._json('/api/internal/telegram' + path, opts);
+      }
+      const res = await fetch('/api/internal/telegram' + path, {
+        method: method || 'GET',
+        headers: method === 'POST' ? { 'Content-Type': 'application/json' } : undefined,
+        body: method === 'POST' ? JSON.stringify(body || {}) : undefined
+      });
+      return res.json();
+    };
+    return {
+      configure: (payload) => callApi('/configure', 'POST', payload),
+      getStatus: () => callApi('/status', 'GET'),
+      toggle: (payload) => callApi('/toggle', 'POST', payload),
+      generateChallenge: (payload) => callApi('/generate-challenge', 'POST', payload),
+      getUsers: () => callApi('/users', 'GET'),
+      approveUser: (payload) => callApi('/approve-user', 'POST', payload),
+      sendTestMessage: (payload) => callApi('/send-test-message', 'POST', payload),
+      revokeUser: (payload) => callApi('/revoke-user', 'POST', payload),
+      resumePoller: () => callApi('/resume-poller', 'POST'),
+      disconnect: () => callApi('/disconnect', 'POST')
+    };
+  }
+
   function SettingsTelegram() {
-    const isDesktop = typeof window !== 'undefined' && window.rupeeDesktop && window.rupeeDesktop.telegram;
+    const bridge = getTelegramBridge();
 
     const [status, setStatus] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -35,14 +65,10 @@
 
     // Refresh status and users
     const refreshData = async () => {
-      if (!isDesktop) {
-        if (mountedRef.current) setLoading(false);
-        return;
-      }
       try {
         const [statRes, userRes] = await Promise.all([
-          window.rupeeDesktop.telegram.getStatus(),
-          window.rupeeDesktop.telegram.getUsers()
+          bridge.getStatus(),
+          bridge.getUsers()
         ]);
         if (!mountedRef.current) return;
         if (statRes && statRes.success) {
@@ -76,7 +102,7 @@
         mountedRef.current = false;
         clearInterval(interval);
       };
-    }, [isDesktop, challengeExpiry]);
+    }, [challengeExpiry]);
 
     // Challenge countdown timer
     useEffect(() => {
@@ -100,7 +126,7 @@
       setTokenError(null);
 
       try {
-        const res = await window.rupeeDesktop.telegram.configure({ token: tokenInput.trim() });
+        const res = await bridge.configure({ token: tokenInput.trim() });
         if (res && res.success) {
           setTokenInput('');
           await refreshData();
@@ -116,7 +142,7 @@
 
     const handleToggleEnabled = async (enabled) => {
       try {
-        await window.rupeeDesktop.telegram.toggle({ enabled });
+        await bridge.toggle({ enabled });
         await refreshData();
       } catch (err) {
         console.error('Toggle error:', err);
@@ -130,7 +156,7 @@
         if (targetUserIdInput && targetUserIdInput.trim()) {
           payload.targetUserId = targetUserIdInput.trim();
         }
-        const res = await window.rupeeDesktop.telegram.generateChallenge(payload);
+        const res = await bridge.generateChallenge(payload);
         if (res && res.success && res.challengeCode) {
           setChallengeCode(res.challengeCode);
           setChallengeExpiry(Date.now() + ((res.expiresInSeconds || 600) * 1000));
@@ -146,7 +172,7 @@
 
     const handleApproveUser = async (userId) => {
       try {
-        const res = await window.rupeeDesktop.telegram.approveUser({ userId });
+        const res = await bridge.approveUser({ userId });
         if (res && res.success) {
           await refreshData();
         } else {
@@ -165,7 +191,7 @@
       setTestSending(true);
       setTestResult(null);
       try {
-        const res = await window.rupeeDesktop.telegram.sendTestMessage({
+        const res = await bridge.sendTestMessage({
           chatId: testChatIdInput.trim(),
           text: '🧪 *RupeeCRM Diagnostic Test Message*\nBot communication is fully operational!'
         });
@@ -186,7 +212,7 @@
         return;
       }
       try {
-        await window.rupeeDesktop.telegram.revokeUser({ userId });
+        await bridge.revokeUser({ userId });
         await refreshData();
       } catch (err) {
         alert('Revocation failed: ' + err.message);
@@ -195,7 +221,7 @@
 
     const handleResumePoller = async () => {
       try {
-        await window.rupeeDesktop.telegram.resumePoller();
+        await bridge.resumePoller();
         await refreshData();
       } catch (err) {
         alert('Resume failed: ' + err.message);
@@ -207,22 +233,12 @@
         return;
       }
       try {
-        await window.rupeeDesktop.telegram.disconnect();
+        await bridge.disconnect();
         await refreshData();
       } catch (err) {
         alert('Disconnect failed: ' + err.message);
       }
     };
-
-    if (!isDesktop) {
-      return React.createElement('div', { className: 'rcrm-card', style: { padding: 24, textAlign: 'center' } },
-        React.createElement('div', { style: { fontSize: '2rem', marginBottom: 12 } }, '📱'),
-        React.createElement('h3', { style: { margin: '0 0 8px 0', fontWeight: 700 } }, 'Telegram Assistant'),
-        React.createElement('p', { style: { color: 'var(--text-muted, #64748b)', maxWidth: 500, margin: '0 auto' } },
-          'The Telegram Remote Assistant operates inside the RupeeCRM desktop application with bot configuration persisted in your local database.'
-        )
-      );
-    }
 
     if (loading && !status && !fetchError) {
       return React.createElement('div', { style: { padding: 40, textAlign: 'center', color: 'var(--text-muted)' } },

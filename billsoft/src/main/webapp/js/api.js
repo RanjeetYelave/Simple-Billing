@@ -624,6 +624,24 @@ const API = {
         body: { productIds: productIds || [] }
       }));
     },
+    archiveConflicts: (productIds, firmIdOverride) => {
+      const fid = firmIdOverride || API.firmId;
+      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
+      return API._ensureFirmReady().then(() => API._json(API._qs('/api/products/archive-conflicts', { firmId: fid }), {
+        method: 'POST',
+        headers,
+        body: { productIds: productIds || [] }
+      }));
+    },
+    resolveArchiveConflicts: (resolutions, firmIdOverride) => {
+      const fid = firmIdOverride || API.firmId;
+      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
+      return API._ensureFirmReady().then(() => API._json(API._qs('/api/products/resolve-archive-conflicts', { firmId: fid }), {
+        method: 'POST',
+        headers,
+        body: { resolutions: resolutions || [] }
+      }));
+    },
     getEffectivePrices: (profileId, firmIdOverride) => {
       const fid = firmIdOverride || API.firmId;
       const headers = fid ? { 'X-Firm-Id': String(fid) } : {};

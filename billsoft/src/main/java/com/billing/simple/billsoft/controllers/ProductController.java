@@ -137,6 +137,33 @@ public class ProductController {
 		return ResponseEntity.ok(service.previewBulkDeletion(productIds, firmId));
 	}
 
+	@PostMapping("/archive-conflicts")
+	public ResponseEntity<Map<String, Object>> inspectArchiveConflicts(
+			@RequestBody Map<String, Object> body,
+			@RequestParam(required = false) Long firmId) {
+		List<Long> productIds = new java.util.ArrayList<>();
+		Object rawIds = body != null ? body.get("productIds") : null;
+		if (rawIds instanceof List<?>) {
+			for (Object item : (List<?>) rawIds) {
+				if (item != null) {
+					productIds.add(Long.valueOf(item.toString()));
+				}
+			}
+		}
+		return ResponseEntity.ok(service.inspectArchiveConflicts(productIds, firmId));
+	}
+
+	@PostMapping("/resolve-archive-conflicts")
+	@SuppressWarnings("unchecked")
+	public ResponseEntity<Map<String, Object>> resolveArchiveConflicts(
+			@RequestBody Map<String, Object> body,
+			@RequestParam(required = false) Long firmId) {
+		List<Map<String, Object>> resolutions = body != null && body.get("resolutions") instanceof List<?>
+				? (List<Map<String, Object>>) body.get("resolutions")
+				: java.util.Collections.emptyList();
+		return ResponseEntity.ok(service.resolveArchiveConflicts(resolutions, firmId));
+	}
+
 	@PutMapping("/bulk")
 	public ResponseEntity<com.billing.simple.billsoft.dtos.ProductBulkUpdateResponseDto> updateBulk(
 			@RequestBody com.fasterxml.jackson.databind.JsonNode body,

@@ -54,6 +54,9 @@ public class ProductService {
 	private com.billing.simple.billsoft.repositories.PurchaseOrderItemRepository purchaseOrderItemRepo;
 
 	@org.springframework.beans.factory.annotation.Autowired(required = false)
+	private com.billing.simple.billsoft.repositories.PurchaseOrderRepository purchaseOrderRepo;
+
+	@org.springframework.beans.factory.annotation.Autowired(required = false)
 	private com.billing.simple.billsoft.repositories.PurchaseOrderReceiptItemRepository purchaseOrderReceiptItemRepo;
 
 	@org.springframework.beans.factory.annotation.Autowired(required = false)
@@ -1071,6 +1074,262 @@ public class ProductService {
 		result.put("blocked", blocked);
 		result.put("notFoundIds", notFoundIds);
 		return result;
+	}
+
+	/**
+	 * Structured archive conflict detection across active operational references (draft/open POs)
+	 * and historical references (completed invoices, received/cancelled POs, stock movements, sales returns).
+	 */
+	@Transactional(readOnly = true)
+	public Map<String, Object> inspectArchiveConflicts(List<Long> productIds, Long clientFirmId) {
+		Long authoritativeFirmId = com.billing.simple.billsoft.security.TenantContext.getCurrentFirmId();
+		if (authoritativeFirmId != null && clientFirmId != null && !authoritativeFirmId.equals(clientFirmId)) {
+			throw new com.billing.simple.billsoft.security.TenantSecurityException(
+					"Cross-firm archive conflict inspection prohibited");
+		}
+		Long targetFirmId = authoritativeFirmId != null ? authoritativeFirmId : clientFirmId;
+		if (targetFirmId == null) {
+			throw new com.billing.simple.billsoft.security.TenantSecurityException(
+					"Active firm context is required for archive conflict inspection");
+		}
+
+		Set<Long> uniqueIds = new LinkedHashSet<>();
+		if (productIds != null) {
+			for (Long id : productIds) {
+				if (id != null) uniqueIds.add(id);
+			}
+		}
+
+		List<Map<String, Object>> productsOut = new ArrayList<>();
+		int totalEligibleConflicts = 0;
+		int totalBlockingConflicts = 0;
+		int totalHistoricalRefs = 0;
+		int archivableCount = 0;
+
+		for (Long id : uniqueIds) {
+			Optional<Product> opt = repo.findByIdAndFirmId(id, targetFirmId);
+			if (opt.isEmpty()) continue;
+			Product p = opt.get();
+
+			List<Map<String, Object>> activeConflicts = new ArrayList<>();
+			List<Map<String, Object>> historicalReferences = new ArrayList<>();
+
+			if (purchaseOrderItemRepo != null) {
+				List<com.billing.simple.billsoft.entities.PurchaseOrderItem> poItems =
+						purchaseOrderItemRepo.findByProductIdWithPurchaseOrder(p.getId());
+				Map<Long, com.billing.simple.billsoft.entities.PurchaseOrder> seenPo = new LinkedHashMap<>();
+				for (var poi : poItems) {
+					if (poi.getPurchaseOrder() != null) {
+						seenPo.putIfAbsent(poi.getPurchaseOrder().getId(), poi.getPurchaseOrder());
+					}
+				}
+				for (var po : seenPo.values()) {
+					var st = po.getStatus();
+					if (st == com.billing.simple.billsoft.entities.PurchaseOrderStatus.DRAFT
+							|| st == com.billing.simple.billsoft.entities.PurchaseOrderStatus.ISSUED
+							|| st == com.billing.simple.billsoft.entities.PurchaseOrderStatus.PARTIALLY_RECEIVED) {
+						boolean isDraft = st == com.billing.simple.billsoft.entities.PurchaseOrderStatus.DRAFT;
+						Map<String, Object> c = new LinkedHashMap<>();
+						c.put("type", "PURCHASE_ORDER");
+						c.put("referenceId", po.getId());
+						c.put("reference", po.getPoNumber() != null ? po.getPoNumber() : ("PO-" + po.getId()));
+						c.put("status", st.name());
+						c.put("canResolve", isDraft);
+						c.put("action", isDraft ? "REMOVE_FROM_PO" : "PRESERVE_OR_CANCEL_IN_PO");
+						c.put("actionLabel", isDraft ? "Remove product from PO" : "Complete or cancel PO first");
+						if (!isDraft) {
+							c.put("reason", "Issued or partially received Purchase Orders cannot be silently modified.");
+						}
+						activeConflicts.add(c);
+					} else {
+						Map<String, Object> h = new LinkedHashMap<>();
+						h.put("type", "PURCHASE_ORDER");
+						h.put("referenceId", po.getId());
+						h.put("reference", po.getPoNumber() != null ? po.getPoNumber() : ("PO-" + po.getId()));
+						h.put("status", st != null ? st.name() : "HISTORICAL");
+						h.put("action", "PRESERVE_HISTORICAL");
+						h.put("actionLabel", "Preserve historical record");
+						historicalReferences.add(h);
+					}
+				}
+			}
+
+			if (entityManager != null) {
+				long invCount = countEntityRefs("SELECT COUNT(ii) FROM InvoiceItem ii WHERE ii.product.id = :pid", p.getId());
+				if (invCount > 0) {
+					historicalReferences.add(Map.of(
+							"type", "INVOICE",
+							"reference", invCount + " Invoice item(s)",
+							"status", "Completed / Historical",
+							"count", invCount,
+							"action", "PRESERVE_HISTORICAL",
+							"actionLabel", "Preserve historical record"));
+				}
+				long smCount = countEntityRefs("SELECT COUNT(sm) FROM StockMovement sm WHERE sm.product.id = :pid", p.getId());
+				if (smCount > 0) {
+					historicalReferences.add(Map.of(
+							"type", "STOCK_MOVEMENT",
+							"reference", smCount + " Stock movement(s)",
+							"status", "Historical",
+							"count", smCount,
+							"action", "PRESERVE_HISTORICAL",
+							"actionLabel", "Preserve historical record"));
+				}
+				long srCount = countEntityRefs("SELECT COUNT(sri) FROM SalesReturnItem sri WHERE sri.product.id = :pid", p.getId());
+				if (srCount > 0) {
+					historicalReferences.add(Map.of(
+							"type", "SALES_RETURN",
+							"reference", srCount + " Sales return item(s)",
+							"status", "Historical",
+							"count", srCount,
+							"action", "PRESERVE_HISTORICAL",
+							"actionLabel", "Preserve historical record"));
+				}
+			}
+
+			int eligibleCount = (int) activeConflicts.stream().filter(c -> Boolean.TRUE.equals(c.get("canResolve"))).count();
+			int blockingCount = activeConflicts.size() - eligibleCount;
+			boolean canArchiveImmediately = activeConflicts.isEmpty();
+			if (canArchiveImmediately) archivableCount++;
+			totalEligibleConflicts += eligibleCount;
+			totalBlockingConflicts += blockingCount;
+			totalHistoricalRefs += historicalReferences.size();
+
+			Map<String, Object> item = new LinkedHashMap<>();
+			item.put("productId", p.getId());
+			item.put("name", p.getName());
+			item.put("sku", p.getSku());
+			item.put("isArchived", Boolean.TRUE.equals(p.getIsArchived()));
+			item.put("canArchiveImmediately", canArchiveImmediately);
+			item.put("canResolveAll", !activeConflicts.isEmpty() && blockingCount == 0);
+			item.put("eligibleConflictCount", eligibleCount);
+			item.put("blockingConflictCount", blockingCount);
+			item.put("historicalCount", historicalReferences.size());
+			item.put("activeConflicts", activeConflicts);
+			item.put("historicalReferences", historicalReferences);
+			item.put("summaryMessage", buildConflictSummaryMessage(eligibleCount, blockingCount, historicalReferences.size()));
+			productsOut.add(item);
+		}
+
+		Map<String, Object> out = new LinkedHashMap<>();
+		out.put("products", productsOut);
+		out.put("archivableCount", archivableCount);
+		out.put("totalEligibleConflicts", totalEligibleConflicts);
+		out.put("totalBlockingConflicts", totalBlockingConflicts);
+		out.put("totalHistoricalReferences", totalHistoricalRefs);
+		return out;
+	}
+
+	private long countEntityRefs(String jpql, Long productId) {
+		try {
+			Long cnt = entityManager.createQuery(jpql, Long.class)
+					.setParameter("pid", productId)
+					.getSingleResult();
+			return cnt != null ? cnt : 0L;
+		} catch (Exception e) {
+			return 0L;
+		}
+	}
+
+	private static String buildConflictSummaryMessage(int eligible, int blocking, int historical) {
+		List<String> parts = new ArrayList<>();
+		if (eligible > 0) {
+			parts.add("Used in " + eligible + " draft Purchase Order(s). Remove it from the eligible Purchase Order(s) to continue.");
+		}
+		if (blocking > 0) {
+			parts.add(blocking + " issued or partially received Purchase Order(s) must be completed or cancelled first.");
+		}
+		if (historical > 0) {
+			parts.add(historical + " historical reference group(s) will remain unchanged as historical data.");
+		}
+		return parts.isEmpty() ? "Ready to archive with no active conflicts." : String.join(" ", parts);
+	}
+
+	/**
+	 * Safely resolves eligible archive conflicts (e.g. removing a product from DRAFT Purchase Orders)
+	 * with firm-scoped revalidation, PO total recalculation, and idempotency.
+	 */
+	@Transactional(rollbackFor = Exception.class)
+	public Map<String, Object> resolveArchiveConflicts(List<Map<String, Object>> resolutions, Long clientFirmId) {
+		Long authoritativeFirmId = com.billing.simple.billsoft.security.TenantContext.getCurrentFirmId();
+		if (authoritativeFirmId != null && clientFirmId != null && !authoritativeFirmId.equals(clientFirmId)) {
+			throw new com.billing.simple.billsoft.security.TenantSecurityException(
+					"Cross-firm archive conflict resolution prohibited");
+		}
+		Long targetFirmId = authoritativeFirmId != null ? authoritativeFirmId : clientFirmId;
+		if (targetFirmId == null) {
+			throw new com.billing.simple.billsoft.security.TenantSecurityException(
+					"Active firm context is required for archive conflict resolution");
+		}
+
+		List<Map<String, Object>> resolved = new ArrayList<>();
+		List<Map<String, Object>> failed = new ArrayList<>();
+		Set<Long> touchedProductIds = new LinkedHashSet<>();
+
+		if (resolutions != null && purchaseOrderRepo != null && purchaseOrderItemRepo != null) {
+			for (Map<String, Object> res : resolutions) {
+				if (res == null) continue;
+				Long productId = res.get("productId") != null ? Long.valueOf(res.get("productId").toString()) : null;
+				Long poId = res.get("poId") != null ? Long.valueOf(res.get("poId").toString()) : null;
+				String action = res.get("action") != null ? res.get("action").toString() : "REMOVE_FROM_PO";
+				if (productId == null || poId == null) continue;
+				touchedProductIds.add(productId);
+
+				if (!"REMOVE_FROM_PO".equalsIgnoreCase(action)) {
+					failed.add(Map.of("productId", productId, "poId", poId, "reason", "Unsupported resolution action: " + action));
+					continue;
+				}
+
+				Optional<com.billing.simple.billsoft.entities.PurchaseOrder> poOpt =
+						purchaseOrderRepo.findByIdAndFirmId(poId, targetFirmId);
+				if (poOpt.isEmpty()) {
+					failed.add(Map.of("productId", productId, "poId", poId, "reason", "Purchase Order not found or unauthorized."));
+					continue;
+				}
+				var po = poOpt.get();
+				if (po.getStatus() != com.billing.simple.billsoft.entities.PurchaseOrderStatus.DRAFT) {
+					failed.add(Map.of(
+							"productId", productId,
+							"poId", poId,
+							"reference", po.getPoNumber() != null ? po.getPoNumber() : ("PO-" + poId),
+							"reason", "Purchase Order status changed to " + po.getStatus() + " and can no longer be modified."));
+					continue;
+				}
+
+				List<com.billing.simple.billsoft.entities.PurchaseOrderItem> items = po.getItems();
+				if (items != null) {
+					items.removeIf(item -> productId.equals(item.getProductId()));
+					java.math.BigDecimal subtotal = java.math.BigDecimal.ZERO;
+					java.math.BigDecimal taxTotal = java.math.BigDecimal.ZERO;
+					java.math.BigDecimal grandTotal = java.math.BigDecimal.ZERO;
+					for (var item : items) {
+						java.math.BigDecimal lineTax = item.getGstAmount() != null ? item.getGstAmount() : java.math.BigDecimal.ZERO;
+						java.math.BigDecimal lineTotal = item.getTotalAmount() != null ? item.getTotalAmount() : java.math.BigDecimal.ZERO;
+						java.math.BigDecimal lineBase = lineTotal.subtract(lineTax);
+						subtotal = subtotal.add(lineBase);
+						taxTotal = taxTotal.add(lineTax);
+						grandTotal = grandTotal.add(lineTotal);
+					}
+					po.setSubtotalWithoutTax(subtotal);
+					po.setTotalGstAmount(taxTotal);
+					po.setTotalAmount(grandTotal);
+					purchaseOrderRepo.save(po);
+				}
+
+				resolved.add(Map.of(
+						"productId", productId,
+						"poId", poId,
+						"reference", po.getPoNumber() != null ? po.getPoNumber() : ("PO-" + poId),
+						"action", "REMOVE_FROM_PO"));
+			}
+		}
+
+		Map<String, Object> refreshed = inspectArchiveConflicts(new ArrayList<>(touchedProductIds), targetFirmId);
+		Map<String, Object> out = new LinkedHashMap<>();
+		out.put("resolved", resolved);
+		out.put("failed", failed);
+		out.put("conflicts", refreshed);
+		return out;
 	}
 
 	@Transactional(rollbackFor = Exception.class)

@@ -4036,13 +4036,41 @@
   // 5B. INVENTORY BULK EDIT MODAL (Reconciliation & Attribute Update)
   // ═══════════════════════════════════════════════════════════════════
   // Shared Archive Summary Renderer for Bulk Edit Review Modals
-  function renderBulkDeletionSummarySection({ deletionPreview }) {
+  function renderBulkDeletionSummarySection({
+    deletionPreview,
+    archiveConflicts,
+    resolvingConflicts,
+    resolveConflictResult,
+    onResolveConflict,
+    onResolveAllConflicts
+  }) {
     if (!deletionPreview) return null;
     const archivable = deletionPreview.archivable || deletionPreview.deletable || [];
     const blocked = deletionPreview.blocked || [];
     if (archivable.length === 0 && blocked.length === 0) return null;
 
+    const conflictProducts = (archiveConflicts && Array.isArray(archiveConflicts.products)) ? archiveConflicts.products : [];
+    const totalEligible = archiveConflicts ? (archiveConflicts.totalEligibleConflicts || 0) : 0;
+    const totalHistorical = archiveConflicts ? (archiveConflicts.totalHistoricalReferences || 0) : 0;
+
     return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 12 } },
+      resolveConflictResult && (resolveConflictResult.resolved?.length > 0 || resolveConflictResult.failed?.length > 0) && React.createElement('div', {
+        style: {
+          padding: '10px 12px',
+          borderRadius: 8,
+          background: resolveConflictResult.failed?.length > 0 ? 'rgba(245, 158, 11, 0.1)' : 'rgba(16, 185, 129, 0.1)',
+          border: resolveConflictResult.failed?.length > 0 ? '1px solid rgba(245, 158, 11, 0.35)' : '1px solid rgba(16, 185, 129, 0.35)',
+          fontSize: '0.78rem'
+        }
+      },
+        resolveConflictResult.resolved?.length > 0 && React.createElement('div', { style: { color: '#047857', fontWeight: 600 } },
+          `✓ Resolved ${resolveConflictResult.resolved.length} draft Purchase Order reference(s).`
+        ),
+        resolveConflictResult.failed?.length > 0 && React.createElement('div', { style: { color: '#b91c1c', marginTop: 4 } },
+          resolveConflictResult.failed.map((f, idx) => React.createElement('div', { key: idx }, `⚠️ ${f.reference || ('PO-' + f.poId)}: ${f.reason}`))
+        )
+      ),
+
       archivable.length > 0 && React.createElement('div', {
         style: {
           padding: '12px 14px',
@@ -4052,10 +4080,10 @@
         }
       },
         React.createElement('h5', { style: { margin: '0 0 6px', fontSize: '0.88rem', fontWeight: 700, color: '#b45309' } },
-          `📁 Products Marked for Archiving (${archivable.length})`
+          `📁 Ready to Archive (${archivable.length})`
         ),
         React.createElement('p', { style: { margin: '0 0 8px', fontSize: '0.78rem', color: 'var(--text-secondary)' } },
-          'These products will be archived and hidden from active billing/inventory selection. Historical invoices, quotations, purchase orders, and stock reports remain intact, and you can restore them anytime.'
+          `These products will be archived (not physically deleted). ${totalHistorical > 0 ? `${totalHistorical} historical reference group(s) will be preserved intact.` : 'Historical invoices, purchase orders, and stock reports remain intact.'}`
         ),
         React.createElement('ul', { style: { margin: 0, paddingLeft: 18, fontSize: '0.8rem', color: 'var(--text-primary)' } },
           archivable.map(item => React.createElement('li', { key: item.productId, style: { marginBottom: 3 } },
@@ -4070,34 +4098,76 @@
         style: {
           padding: '12px 14px',
           borderRadius: 10,
-          background: 'rgba(239, 68, 68, 0.08)',
+          background: 'rgba(239, 68, 68, 0.06)',
           border: '1px solid rgba(239, 68, 68, 0.3)'
         }
       },
-        React.createElement('h5', { style: { margin: '0 0 6px', fontSize: '0.88rem', fontWeight: 700, color: '#b91c1c' } },
-          `⚠️ Products Blocked from Archiving (${blocked.length})`
+        React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 } },
+          React.createElement('h5', { style: { margin: 0, fontSize: '0.88rem', fontWeight: 700, color: '#b91c1c' } },
+            `⚠️ Archive Conflicts Detected (${blocked.length} product(s))`
+          ),
+          totalEligible > 0 && typeof onResolveAllConflicts === 'function' && React.createElement('button', {
+            type: 'button',
+            className: 'btn btn-primary btn-xs',
+            disabled: resolvingConflicts,
+            onClick: onResolveAllConflicts,
+            style: { fontWeight: 600 }
+          }, resolvingConflicts ? 'Resolving...' : `⚡ Resolve All Eligible Conflicts (${totalEligible})`)
         ),
-        React.createElement('p', { style: { margin: '0 0 10px', fontSize: '0.78rem', color: 'var(--text-secondary)', lineHeight: 1.45 } },
-          'Unresolved pending transactions (such as open purchase orders) prevent archiving these products. Complete or cancel those pending transactions first.'
-        ),
-        React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 8 } },
-          blocked.map(item => React.createElement('div', {
-            key: item.productId,
-            style: {
-              display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10,
-              padding: '8px 10px', borderRadius: 8, background: 'var(--bg-card)', border: '1px solid var(--border)'
-            }
-          },
-            React.createElement('div', null,
-              React.createElement('div', { style: { fontWeight: 700, fontSize: '0.82rem' } },
-                item.name,
-                item.sku ? React.createElement('span', { style: { fontWeight: 400, color: 'var(--text-secondary)' } }, ` (${item.sku})`) : null
+        React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 10 } },
+          blocked.map(item => {
+            const detail = conflictProducts.find(cp => cp.productId === item.productId);
+            const activeList = detail ? (detail.activeConflicts || []) : [];
+            const histList = detail ? (detail.historicalReferences || []) : [];
+            return React.createElement('div', {
+              key: item.productId,
+              style: {
+                padding: '10px 12px',
+                borderRadius: 8,
+                background: 'var(--bg-card, #fff)',
+                border: '1px solid var(--border, #e2e8f0)',
+                fontSize: '0.78rem'
+              }
+            },
+              React.createElement('div', { style: { fontWeight: 700, marginBottom: 4 } },
+                `${item.name}${item.sku ? ` (SKU: ${item.sku})` : ''}`
               ),
-              React.createElement('div', { style: { fontSize: '0.75rem', color: '#b91c1c' } },
-                item.reasonSummary || 'Unresolved pending transactions exist.'
+              detail && detail.summaryMessage && React.createElement('div', { style: { color: 'var(--text-secondary)', marginBottom: 8 } }, detail.summaryMessage),
+              (activeList.length > 0 || histList.length > 0) && React.createElement('table', {
+                style: { width: '100%', borderCollapse: 'collapse', fontSize: '0.75rem' }
+              },
+                React.createElement('thead', null,
+                  React.createElement('tr', { style: { borderBottom: '1px solid var(--border, #e2e8f0)', textAlign: 'left', color: 'var(--text-secondary)' } },
+                    React.createElement('th', { style: { padding: '4px 6px' } }, 'Reference'),
+                    React.createElement('th', { style: { padding: '4px 6px' } }, 'Status'),
+                    React.createElement('th', { style: { padding: '4px 6px', textAlign: 'right' } }, 'Available Action')
+                  )
+                ),
+                React.createElement('tbody', null,
+                  activeList.map((c, idx) => React.createElement('tr', { key: 'a-' + idx, style: { borderBottom: '1px solid var(--border, #f1f5f9)' } },
+                    React.createElement('td', { style: { padding: '5px 6px', fontWeight: 600 } }, c.reference),
+                    React.createElement('td', { style: { padding: '5px 6px', color: c.canResolve ? '#b45309' : '#b91c1c', fontWeight: 600 } }, c.status),
+                    React.createElement('td', { style: { padding: '5px 6px', textAlign: 'right' } },
+                      c.canResolve && typeof onResolveConflict === 'function'
+                        ? React.createElement('button', {
+                            type: 'button',
+                            className: 'btn btn-outline btn-xs',
+                            disabled: resolvingConflicts,
+                            onClick: () => onResolveConflict(item.productId, c.referenceId),
+                            style: { fontSize: '0.72rem' }
+                          }, c.actionLabel || 'Remove from PO')
+                        : React.createElement('span', { style: { color: '#b91c1c' } }, c.actionLabel || 'Complete or cancel PO first')
+                    )
+                  )),
+                  histList.map((h, idx) => React.createElement('tr', { key: 'h-' + idx, style: { borderBottom: '1px solid var(--border, #f1f5f9)' } },
+                    React.createElement('td', { style: { padding: '5px 6px' } }, h.reference),
+                    React.createElement('td', { style: { padding: '5px 6px', color: '#047857' } }, h.status),
+                    React.createElement('td', { style: { padding: '5px 6px', textAlign: 'right', color: 'var(--text-secondary)' } }, h.actionLabel || 'Preserve historical record')
+                  ))
+                )
               )
-            )
-          ))
+            );
+          })
         )
       )
     );
@@ -4110,6 +4180,9 @@
     const [draftChanges, setDraftChanges] = useState({}); // { [productId]: { field: val } }
     const [markedDeleteIds, setMarkedDeleteIds] = useState([]);
     const [deletionPreview, setDeletionPreview] = useState(null);
+    const [archiveConflicts, setArchiveConflicts] = useState(null);
+    const [resolvingConflicts, setResolvingConflicts] = useState(false);
+    const [resolveConflictResult, setResolveConflictResult] = useState(null);
     const [archiveConfirmedIds, setArchiveConfirmedIds] = useState([]);
     const [saving, setSaving] = useState(false);
     const [errorMsg, setErrorMsg] = useState(null);
@@ -4307,12 +4380,17 @@
 
       if (markedDeleteIds.length > 0) {
         setSaving(true);
+        setResolveConflictResult(null);
         try {
-          const preview = await API.products.previewBulkDeletion(markedDeleteIds);
+          const [preview, conflicts] = await Promise.all([
+            API.products.previewBulkDeletion(markedDeleteIds),
+            API.products.archiveConflicts ? API.products.archiveConflicts(markedDeleteIds) : Promise.resolve(null)
+          ]);
           setDeletionPreview(preview || { deletable: [], blocked: [] });
+          setArchiveConflicts(conflicts);
           setArchiveConfirmedIds([]);
         } catch (err) {
-          setErrorMsg(err.message || 'Failed to validate product deletions.');
+          setErrorMsg(err.message || 'Failed to validate product archiving.');
           setSaving(false);
           return;
         } finally {
@@ -4320,6 +4398,7 @@
         }
       } else {
         setDeletionPreview(null);
+        setArchiveConflicts(null);
         setArchiveConfirmedIds([]);
       }
 
@@ -4595,8 +4674,48 @@
               ),
               renderBulkDeletionSummarySection({
                 deletionPreview,
-                archiveConfirmedIds,
-                onToggleArchiveId: toggleArchiveFallbackId
+                archiveConflicts,
+                resolvingConflicts,
+                resolveConflictResult,
+                onResolveConflict: (productId, poId) => {
+                  if (!API.products.resolveArchiveConflicts) return;
+                  setResolvingConflicts(true);
+                  API.products.resolveArchiveConflicts([{ productId, poId, action: 'REMOVE_FROM_PO' }])
+                    .then(async (res) => {
+                      setResolveConflictResult(res);
+                      const [preview, conflicts] = await Promise.all([
+                        API.products.previewBulkDeletion(markedDeleteIds),
+                        API.products.archiveConflicts(markedDeleteIds)
+                      ]);
+                      setDeletionPreview(preview || { deletable: [], blocked: [] });
+                      setArchiveConflicts(conflicts);
+                    })
+                    .catch(err => setErrorMsg(err.message || 'Failed to resolve archive conflict.'))
+                    .finally(() => setResolvingConflicts(false));
+                },
+                onResolveAllConflicts: () => {
+                  if (!API.products.resolveArchiveConflicts) return;
+                  const list = [];
+                  ((archiveConflicts && archiveConflicts.products) || []).forEach(p => {
+                    (p.activeConflicts || []).forEach(c => {
+                      if (c.canResolve) list.push({ productId: p.productId, poId: c.referenceId, action: c.action || 'REMOVE_FROM_PO' });
+                    });
+                  });
+                  if (list.length === 0) return;
+                  setResolvingConflicts(true);
+                  API.products.resolveArchiveConflicts(list)
+                    .then(async (res) => {
+                      setResolveConflictResult(res);
+                      const [preview, conflicts] = await Promise.all([
+                        API.products.previewBulkDeletion(markedDeleteIds),
+                        API.products.archiveConflicts(markedDeleteIds)
+                      ]);
+                      setDeletionPreview(preview || { deletable: [], blocked: [] });
+                      setArchiveConflicts(conflicts);
+                    })
+                    .catch(err => setErrorMsg(err.message || 'Failed to resolve archive conflicts.'))
+                    .finally(() => setResolvingConflicts(false));
+                }
               })
             ),
             React.createElement('div', {
@@ -4635,6 +4754,9 @@
     const [draftChanges, setDraftChanges] = useState({}); // { [productId]: { field: val, ... } }
     const [markedDeleteIds, setMarkedDeleteIds] = useState([]);
     const [deletionPreview, setDeletionPreview] = useState(null);
+    const [archiveConflicts, setArchiveConflicts] = useState(null);
+    const [resolvingConflicts, setResolvingConflicts] = useState(false);
+    const [resolveConflictResult, setResolveConflictResult] = useState(null);
     const [archiveConfirmedIds, setArchiveConfirmedIds] = useState([]);
     const [saving, setSaving] = useState(false);
     const [errorMsg, setErrorMsg] = useState(null);
@@ -4941,12 +5063,17 @@
 
       if (markedDeleteIds.length > 0) {
         setSaving(true);
+        setResolveConflictResult(null);
         try {
-          const preview = await API.products.previewBulkDeletion(markedDeleteIds);
+          const [preview, conflicts] = await Promise.all([
+            API.products.previewBulkDeletion(markedDeleteIds),
+            API.products.archiveConflicts ? API.products.archiveConflicts(markedDeleteIds) : Promise.resolve(null)
+          ]);
           setDeletionPreview(preview || { deletable: [], blocked: [] });
+          setArchiveConflicts(conflicts);
           setArchiveConfirmedIds([]);
         } catch (err) {
-          setErrorMsg(err.message || 'Failed to validate product deletions.');
+          setErrorMsg(err.message || 'Failed to validate product archiving.');
           setSaving(false);
           return;
         } finally {
@@ -4954,6 +5081,7 @@
         }
       } else {
         setDeletionPreview(null);
+        setArchiveConflicts(null);
         setArchiveConfirmedIds([]);
       }
 
@@ -5265,8 +5393,48 @@
               ),
               renderBulkDeletionSummarySection({
                 deletionPreview,
-                archiveConfirmedIds,
-                onToggleArchiveId: toggleArchiveFallbackId
+                archiveConflicts,
+                resolvingConflicts,
+                resolveConflictResult,
+                onResolveConflict: (productId, poId) => {
+                  if (!API.products.resolveArchiveConflicts) return;
+                  setResolvingConflicts(true);
+                  API.products.resolveArchiveConflicts([{ productId, poId, action: 'REMOVE_FROM_PO' }])
+                    .then(async (res) => {
+                      setResolveConflictResult(res);
+                      const [preview, conflicts] = await Promise.all([
+                        API.products.previewBulkDeletion(markedDeleteIds),
+                        API.products.archiveConflicts(markedDeleteIds)
+                      ]);
+                      setDeletionPreview(preview || { deletable: [], blocked: [] });
+                      setArchiveConflicts(conflicts);
+                    })
+                    .catch(err => setErrorMsg(err.message || 'Failed to resolve archive conflict.'))
+                    .finally(() => setResolvingConflicts(false));
+                },
+                onResolveAllConflicts: () => {
+                  if (!API.products.resolveArchiveConflicts) return;
+                  const list = [];
+                  ((archiveConflicts && archiveConflicts.products) || []).forEach(p => {
+                    (p.activeConflicts || []).forEach(c => {
+                      if (c.canResolve) list.push({ productId: p.productId, poId: c.referenceId, action: c.action || 'REMOVE_FROM_PO' });
+                    });
+                  });
+                  if (list.length === 0) return;
+                  setResolvingConflicts(true);
+                  API.products.resolveArchiveConflicts(list)
+                    .then(async (res) => {
+                      setResolveConflictResult(res);
+                      const [preview, conflicts] = await Promise.all([
+                        API.products.previewBulkDeletion(markedDeleteIds),
+                        API.products.archiveConflicts(markedDeleteIds)
+                      ]);
+                      setDeletionPreview(preview || { deletable: [], blocked: [] });
+                      setArchiveConflicts(conflicts);
+                    })
+                    .catch(err => setErrorMsg(err.message || 'Failed to resolve archive conflicts.'))
+                    .finally(() => setResolvingConflicts(false));
+                }
               })
             ),
             React.createElement('div', {

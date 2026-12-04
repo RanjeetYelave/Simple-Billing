@@ -977,11 +977,21 @@
 
     useEffect(() => {
       if (!isOpen) return;
+      // Always require fresh Developer Access PIN verification on open
+      setUnlocked(false);
+      setPin('');
       setError('');
-      ActivityApi.getDevStatus()
-        .then(res => setUnlocked(Boolean(res && res.unlocked)))
-        .catch(() => setUnlocked(false));
     }, [isOpen]);
+
+    const handleClose = async () => {
+      try {
+        await ActivityApi.lockDev();
+      } catch (_) {}
+      setUnlocked(false);
+      setPin('');
+      setError('');
+      if (onClose) onClose();
+    };
 
     if (!isOpen) return null;
 
@@ -1021,7 +1031,7 @@
         position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.72)', backdropFilter: 'blur(4px)',
         display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 20000, padding: 16
       },
-      onClick: (e) => { if (e.target === e.currentTarget && onClose) onClose(); }
+      onClick: (e) => { if (e.target === e.currentTarget) handleClose(); }
     },
       React.createElement('div', {
         className: 'card',
@@ -1043,7 +1053,7 @@
           ),
           React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
             unlocked && React.createElement('button', { type: 'button', className: 'btn btn-outline btn-sm', onClick: handleLock }, '🔒 Lock'),
-            React.createElement('button', { type: 'button', className: 'btn btn-ghost btn-sm', onClick: onClose }, 'Close ✕')
+            React.createElement('button', { type: 'button', className: 'btn btn-ghost btn-sm', onClick: handleClose }, 'Close ✕')
           )
         ),
         React.createElement('div', { style: { padding: 20, overflowY: 'auto', flex: 1 } },

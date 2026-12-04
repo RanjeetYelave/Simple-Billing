@@ -43139,9 +43139,29 @@ function PartyDetailModal({
             })
           }, '🎧 Contact RupeeCRM Support Centre'),
 
-          window.DeveloperAccessTriggerButton && React.createElement('div', { style: { marginTop: 12, display: 'flex', justifyContent: 'center' } },
-            React.createElement(window.DeveloperAccessTriggerButton, { style: { width: '100%', justifyContent: 'center' } })
-          )
+          window.openDeveloperAccessModal && React.createElement('button', {
+            type: 'button',
+            'data-testid': 'developer-access-btn',
+            onClick: () => window.openDeveloperAccessModal && window.openDeveloperAccessModal(),
+            style: {
+              position: 'fixed',
+              bottom: 16,
+              right: 20,
+              zIndex: 100,
+              background: 'transparent',
+              border: 'none',
+              padding: '4px 6px',
+              fontSize: '0.75rem',
+              fontWeight: 500,
+              color: 'var(--text-secondary)',
+              opacity: 0.72,
+              cursor: 'pointer',
+              textDecoration: 'none',
+              transition: 'opacity 0.15s ease'
+            },
+            onMouseEnter: (e) => { e.currentTarget.style.opacity = '1'; e.currentTarget.style.textDecoration = 'underline'; },
+            onMouseLeave: (e) => { e.currentTarget.style.opacity = '0.72'; e.currentTarget.style.textDecoration = 'none'; }
+          }, 'Developer Access')
         )
       );
     }

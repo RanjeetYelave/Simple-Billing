@@ -361,6 +361,57 @@
   }
 
   // ── 3. Main Activity UI Component ──
+  function deriveFunctionalTags(evt) {
+    const tags = [];
+    const text = `${evt.component || ''} ${evt.operation || ''} ${evt.endpoint || ''} ${evt.source || ''}`.toLowerCase();
+    if (text.includes('telegram')) tags.push('Telegram');
+    if (text.includes('whatsapp') || text.includes('wa.me')) tags.push('WhatsApp');
+    if (text.includes('invoice') || text.includes('billing')) tags.push('Invoices');
+    if (text.includes('product')) tags.push('Products');
+    if (text.includes('inventory') || text.includes('stock')) tags.push('Inventory');
+    if (text.includes('purchase') || text.includes('po')) tags.push('Purchases');
+    if (text.includes('employee') || text.includes('payroll') || text.includes('hr')) tags.push('HR');
+    if (text.includes('backup') || text.includes('restore')) tags.push('Backup');
+    if (text.includes('licens') || text.includes('licenc')) tags.push('Licence');
+    if (text.includes('update') || text.includes('handoff')) tags.push('Updates');
+    if (text.includes('auth') || text.includes('pin') || text.includes('login')) tags.push('Authentication');
+    if (text.includes('recovery') || text.includes('lifecycle') || text.includes('system')) tags.push('System');
+    if (tags.length === 0) tags.push('System');
+    return tags;
+  }
+
+  function computeIssuesFromEvents(events) {
+    const map = {};
+    (events || []).forEach(e => {
+      const st = String(e.status || '').toUpperCase();
+      if (st !== 'FAILURE' && st !== 'ERROR' && st !== 'WARNING' && st !== 'INCOMPLETE') return;
+      const fp = `${e.exceptionType || st}::${e.operation || e.endpoint || 'Unknown'}::${(e.rootCause || e.exceptionMessage || '').slice(0, 80)}`;
+      if (!map[fp]) {
+        map[fp] = {
+          fingerprint: fp,
+          title: e.exceptionType ? `${e.exceptionType}: ${e.operation || e.endpoint || ''}` : `${e.operation || e.endpoint || 'Operation'} (${st})`,
+          severity: st === 'WARNING' ? 'Warning' : (e.exceptionType ? 'Critical' : 'Error'),
+          tags: deriveFunctionalTags(e),
+          count: 0,
+          traces: new Set(),
+          firstSeenMs: e.timestampMs || 0,
+          lastSeenMs: e.timestampMs || 0,
+          rootCause: e.rootCause || e.exceptionMessage || e.summary || '',
+          sampleEvent: e
+        };
+      }
+      const item = map[fp];
+      item.count += 1;
+      if (e.traceId) item.traces.add(e.traceId);
+      if ((e.timestampMs || 0) < item.firstSeenMs) item.firstSeenMs = e.timestampMs || 0;
+      if ((e.timestampMs || 0) > item.lastSeenMs) {
+        item.lastSeenMs = e.timestampMs || 0;
+        item.sampleEvent = e;
+      }
+    });
+    return Object.values(map).map(x => ({ ...x, affectedTraces: x.traces.size })).sort((a, b) => b.count - a.count || b.lastSeenMs - a.lastSeenMs);
+  }
+
   function DeveloperAccessActivityView() {
     const [events, setEvents] = useState([]);
     const [totalCount, setTotalCount] = useState(0);
@@ -393,6 +444,8 @@
     const [expandedNodes, setExpandedNodes] = useState({});
     const [detailTab, setDetailTab] = useState('overview');
     const [showClearConfirm, setShowClearConfirm] = useState(false);
+    const [activeSection, setActiveSection] = useState('overview'); // 'overview' | 'explore' | 'groups' | 'execution-flow' | 'issues'
+    const [tagFilter, setTagFilter] = useState('ALL');
 
     const computeSinceMs = useCallback(() => {
       const now = Date.now();
@@ -671,6 +724,89 @@
         )
       ),
 
+      // 5-Section Observability Navigation
+      React.createElement('div', {
+        'data-testid': 'activity-section-nav',
+        style: {
+          display: 'flex', gap: 6, flexWrap: 'wrap', padding: '6px 8px',
+          background: 'var(--bg-card)', borderRadius: 10, border: '1px solid var(--border)'
+        }
+      },
+        [
+          { id: 'overview', label: 'Overview' },
+          { id: 'explore', label: 'Explore' },
+          { id: 'groups', label: 'Groups' },
+          { id: 'execution-flow', label: 'Execution Flow' },
+          { id: 'issues', label: `Issues & Diagnostics (${computeIssuesFromEvents(events).length})` }
+        ].map(sec => React.createElement('button', {
+          key: sec.id,
+          type: 'button',
+          'data-testid': `activity-nav-${sec.id}`,
+          className: `btn btn-sm ${activeSection === sec.id ? 'btn-primary' : 'btn-ghost'}`,
+          style: { fontWeight: 600, fontSize: '0.8rem' },
+          onClick: () => {
+            setActiveSection(sec.id);
+            if (sec.id === 'groups') setViewMode('grouped');
+            if (sec.id === 'explore') setViewMode('raw');
+          }
+        }, sec.label))
+      ),
+
+      // Issues & Diagnostics Section
+      activeSection === 'issues' && React.createElement('div', {
+        className: 'card',
+        'data-testid': 'activity-issues-section',
+        style: { padding: '14px 16px', borderRadius: 10, display: 'flex', flexDirection: 'column', gap: 10 }
+      },
+        React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
+          React.createElement('strong', { style: { fontSize: '0.95rem' } }, 'Issues & Diagnostics'),
+          React.createElement('span', { style: { fontSize: '0.78rem', color: 'var(--text-secondary)' } }, 'Grouped by error fingerprint & root cause')
+        ),
+        (() => {
+          const issues = computeIssuesFromEvents(events);
+          if (issues.length === 0) {
+            return React.createElement('div', { style: { padding: 16, textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.84rem' } },
+              'No recurring errors or warnings detected in the current time range.'
+            );
+          }
+          return issues.map(iss => React.createElement('div', {
+            key: iss.fingerprint,
+            onClick: () => {
+              if (iss.sampleEvent) {
+                openEventDetail(iss.sampleEvent);
+                setActiveSection('execution-flow');
+              }
+            },
+            style: {
+              padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)',
+              background: 'var(--bg-secondary, rgba(0,0,0,0.02))', cursor: 'pointer',
+              display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap'
+            }
+          },
+            React.createElement('div', { style: { minWidth: 0, flex: 1 } },
+              React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+                React.createElement('span', {
+                  style: {
+                    ...statusBadgeStyle(iss.severity === 'Warning' ? 'WARNING' : 'FAILURE'),
+                    padding: '1px 7px', borderRadius: 10, fontSize: '0.7rem', fontWeight: 700
+                  }
+                }, iss.severity),
+                React.createElement('strong', { style: { fontSize: '0.85rem' } }, iss.title),
+                iss.tags.map(t => React.createElement('span', {
+                  key: t,
+                  style: { fontSize: '0.68rem', padding: '1px 6px', borderRadius: 8, background: 'rgba(16,185,129,0.12)', color: '#059669', fontWeight: 600 }
+                }, t))
+              ),
+              iss.rootCause && React.createElement('div', { style: { fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: 4 } }, iss.rootCause)
+            ),
+            React.createElement('div', { style: { textAlign: 'right', fontSize: '0.74rem', color: 'var(--text-secondary)', flexShrink: 0 } },
+              React.createElement('div', { style: { fontWeight: 700, color: 'var(--text-primary)' } }, `${iss.count}x (${iss.affectedTraces} traces)`),
+              React.createElement('div', null, `Last: ${formatActivityTimestamp(iss.lastSeenMs)}`)
+            )
+          ));
+        })()
+      ),
+
       // Summary Metrics
       React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: 10 } },
         [
@@ -752,6 +888,89 @@
             style: { fontSize: '0.76rem', padding: '4px 10px' }
           }, fb.label))
         )
+      ),
+
+      // 5-Section Observability Navigation
+      React.createElement('div', {
+        'data-testid': 'activity-section-nav',
+        style: {
+          display: 'flex', gap: 6, flexWrap: 'wrap', padding: '6px 8px',
+          background: 'var(--bg-card)', borderRadius: 10, border: '1px solid var(--border)'
+        }
+      },
+        [
+          { id: 'overview', label: 'Overview' },
+          { id: 'explore', label: 'Explore' },
+          { id: 'groups', label: 'Groups' },
+          { id: 'execution-flow', label: 'Execution Flow' },
+          { id: 'issues', label: `Issues & Diagnostics (${computeIssuesFromEvents(events).length})` }
+        ].map(sec => React.createElement('button', {
+          key: sec.id,
+          type: 'button',
+          'data-testid': `activity-nav-${sec.id}`,
+          className: `btn btn-sm ${activeSection === sec.id ? 'btn-primary' : 'btn-ghost'}`,
+          style: { fontWeight: 600, fontSize: '0.8rem' },
+          onClick: () => {
+            setActiveSection(sec.id);
+            if (sec.id === 'groups') setViewMode('grouped');
+            if (sec.id === 'explore') setViewMode('raw');
+          }
+        }, sec.label))
+      ),
+
+      // Issues & Diagnostics Section
+      activeSection === 'issues' && React.createElement('div', {
+        className: 'card',
+        'data-testid': 'activity-issues-section',
+        style: { padding: '14px 16px', borderRadius: 10, display: 'flex', flexDirection: 'column', gap: 10 }
+      },
+        React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
+          React.createElement('strong', { style: { fontSize: '0.95rem' } }, 'Issues & Diagnostics'),
+          React.createElement('span', { style: { fontSize: '0.78rem', color: 'var(--text-secondary)' } }, 'Grouped by error fingerprint & root cause')
+        ),
+        (() => {
+          const issues = computeIssuesFromEvents(events);
+          if (issues.length === 0) {
+            return React.createElement('div', { style: { padding: 16, textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.84rem' } },
+              'No recurring errors or warnings detected in the current time range.'
+            );
+          }
+          return issues.map(iss => React.createElement('div', {
+            key: iss.fingerprint,
+            onClick: () => {
+              if (iss.sampleEvent) {
+                openEventDetail(iss.sampleEvent);
+                setActiveSection('execution-flow');
+              }
+            },
+            style: {
+              padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)',
+              background: 'var(--bg-secondary, rgba(0,0,0,0.02))', cursor: 'pointer',
+              display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap'
+            }
+          },
+            React.createElement('div', { style: { minWidth: 0, flex: 1 } },
+              React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+                React.createElement('span', {
+                  style: {
+                    ...statusBadgeStyle(iss.severity === 'Warning' ? 'WARNING' : 'FAILURE'),
+                    padding: '1px 7px', borderRadius: 10, fontSize: '0.7rem', fontWeight: 700
+                  }
+                }, iss.severity),
+                React.createElement('strong', { style: { fontSize: '0.85rem' } }, iss.title),
+                iss.tags.map(t => React.createElement('span', {
+                  key: t,
+                  style: { fontSize: '0.68rem', padding: '1px 6px', borderRadius: 8, background: 'rgba(16,185,129,0.12)', color: '#059669', fontWeight: 600 }
+                }, t))
+              ),
+              iss.rootCause && React.createElement('div', { style: { fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: 4 } }, iss.rootCause)
+            ),
+            React.createElement('div', { style: { textAlign: 'right', fontSize: '0.74rem', color: 'var(--text-secondary)', flexShrink: 0 } },
+              React.createElement('div', { style: { fontWeight: 700, color: 'var(--text-primary)' } }, `${iss.count}x (${iss.affectedTraces} traces)`),
+              React.createElement('div', null, `Last: ${formatActivityTimestamp(iss.lastSeenMs)}`)
+            )
+          ));
+        })()
       ),
 
       loadError && React.createElement('div', {
@@ -947,6 +1166,89 @@
             )
           )
         )
+      ),
+
+      // 5-Section Observability Navigation
+      React.createElement('div', {
+        'data-testid': 'activity-section-nav',
+        style: {
+          display: 'flex', gap: 6, flexWrap: 'wrap', padding: '6px 8px',
+          background: 'var(--bg-card)', borderRadius: 10, border: '1px solid var(--border)'
+        }
+      },
+        [
+          { id: 'overview', label: 'Overview' },
+          { id: 'explore', label: 'Explore' },
+          { id: 'groups', label: 'Groups' },
+          { id: 'execution-flow', label: 'Execution Flow' },
+          { id: 'issues', label: `Issues & Diagnostics (${computeIssuesFromEvents(events).length})` }
+        ].map(sec => React.createElement('button', {
+          key: sec.id,
+          type: 'button',
+          'data-testid': `activity-nav-${sec.id}`,
+          className: `btn btn-sm ${activeSection === sec.id ? 'btn-primary' : 'btn-ghost'}`,
+          style: { fontWeight: 600, fontSize: '0.8rem' },
+          onClick: () => {
+            setActiveSection(sec.id);
+            if (sec.id === 'groups') setViewMode('grouped');
+            if (sec.id === 'explore') setViewMode('raw');
+          }
+        }, sec.label))
+      ),
+
+      // Issues & Diagnostics Section
+      activeSection === 'issues' && React.createElement('div', {
+        className: 'card',
+        'data-testid': 'activity-issues-section',
+        style: { padding: '14px 16px', borderRadius: 10, display: 'flex', flexDirection: 'column', gap: 10 }
+      },
+        React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
+          React.createElement('strong', { style: { fontSize: '0.95rem' } }, 'Issues & Diagnostics'),
+          React.createElement('span', { style: { fontSize: '0.78rem', color: 'var(--text-secondary)' } }, 'Grouped by error fingerprint & root cause')
+        ),
+        (() => {
+          const issues = computeIssuesFromEvents(events);
+          if (issues.length === 0) {
+            return React.createElement('div', { style: { padding: 16, textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.84rem' } },
+              'No recurring errors or warnings detected in the current time range.'
+            );
+          }
+          return issues.map(iss => React.createElement('div', {
+            key: iss.fingerprint,
+            onClick: () => {
+              if (iss.sampleEvent) {
+                openEventDetail(iss.sampleEvent);
+                setActiveSection('execution-flow');
+              }
+            },
+            style: {
+              padding: '10px 12px', borderRadius: 8, border: '1px solid var(--border)',
+              background: 'var(--bg-secondary, rgba(0,0,0,0.02))', cursor: 'pointer',
+              display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap'
+            }
+          },
+            React.createElement('div', { style: { minWidth: 0, flex: 1 } },
+              React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+                React.createElement('span', {
+                  style: {
+                    ...statusBadgeStyle(iss.severity === 'Warning' ? 'WARNING' : 'FAILURE'),
+                    padding: '1px 7px', borderRadius: 10, fontSize: '0.7rem', fontWeight: 700
+                  }
+                }, iss.severity),
+                React.createElement('strong', { style: { fontSize: '0.85rem' } }, iss.title),
+                iss.tags.map(t => React.createElement('span', {
+                  key: t,
+                  style: { fontSize: '0.68rem', padding: '1px 6px', borderRadius: 8, background: 'rgba(16,185,129,0.12)', color: '#059669', fontWeight: 600 }
+                }, t))
+              ),
+              iss.rootCause && React.createElement('div', { style: { fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: 4 } }, iss.rootCause)
+            ),
+            React.createElement('div', { style: { textAlign: 'right', fontSize: '0.74rem', color: 'var(--text-secondary)', flexShrink: 0 } },
+              React.createElement('div', { style: { fontWeight: 700, color: 'var(--text-primary)' } }, `${iss.count}x (${iss.affectedTraces} traces)`),
+              React.createElement('div', null, `Last: ${formatActivityTimestamp(iss.lastSeenMs)}`)
+            )
+          ));
+        })()
       ),
 
       // Clear Confirmation Modal

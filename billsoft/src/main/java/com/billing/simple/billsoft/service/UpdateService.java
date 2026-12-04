@@ -56,6 +56,9 @@ public class UpdateService {
 
     private static final Logger log = LoggerFactory.getLogger(UpdateService.class);
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.billing.simple.billsoft.activity.ActivityRecorderService activityRecorder;
+
     public static final String DEFAULT_PUBLIC_KEY = "MCowBQYDK2VwAyEAtdG8eJgrX0L7jtx13wOGnqSeeID2B/aRv1+OZQ7v3C8=";
     public static final long MIN_FREE_DISK_SPACE_BYTES = 250L * 1024 * 1024; // 250 MB free space required
 
@@ -1333,6 +1336,13 @@ public class UpdateService {
                     }
                     progressEmitters.clear();
                     log.info("Requesting supervisor update restart via Exit Code 10");
+                    if (activityRecorder != null) {
+                        try {
+                            activityRecorder.recordEvent("LIFECYCLE", "ApplicationShutdown", "SUCCESS",
+                                    "Intentional update handoff shutdown for version " + state.getTargetVersion(), null);
+                        } catch (Exception ignored) {
+                        }
+                    }
                     if (exitOnInstall && !Boolean.getBoolean("rupeecrm.prevent.exit")) {
                         System.exit(10);
                     }

@@ -798,10 +798,48 @@ async function startJavaSupervisor() {
       logMessage(`Supervisor process error: ${err.message}`);
     });
 
+    function consumeUpdateHandoff() {
+      try {
+        const stagingDir = dirs && dirs.stagingDir;
+        if (!stagingDir) return;
+        const handoffPath = path.join(stagingDir, 'update.handoff');
+        if (!fs.existsSync(handoffPath)) return;
+
+        const stagedWar = fs.existsSync(path.join(stagingDir, 'rupeecrm-update.war'))
+          ? path.join(stagingDir, 'rupeecrm-update.war')
+          : path.join(stagingDir, 'rupeecrm.war');
+        const activeWar = path.join(dirs.appDir || path.dirname(stagingDir), 'rupeecrm.war');
+        const backupWar = `${activeWar}.bak`;
+
+        if (fs.existsSync(stagedWar) && fs.statSync(stagedWar).size > 0 && fs.existsSync(path.dirname(activeWar))) {
+          if (fs.existsSync(activeWar)) {
+            fs.copyFileSync(activeWar, backupWar);
+          }
+          try {
+            fs.copyFileSync(stagedWar, activeWar);
+            fs.unlinkSync(stagedWar);
+            logMessage(`Update handoff consumed: activated staged WAR at ${activeWar}`);
+          } catch (swapErr) {
+            logMessage(`Update handoff swap failed (${swapErr.message}); restoring backup WAR`);
+            if (fs.existsSync(backupWar)) {
+              fs.copyFileSync(backupWar, activeWar);
+            }
+          }
+        } else {
+          logMessage('Update handoff file present but staged WAR missing or empty; clearing stale handoff');
+        }
+
+        try { fs.unlinkSync(handoffPath); } catch (_) {}
+      } catch (err) {
+        logMessage(`Error consuming update handoff: ${err.message}`);
+      }
+    }
+
     supervisorProcess.on('exit', (code, signal) => {
       logMessage(`Supervisor process exited with code ${code}, signal ${signal}`);
       if (code === 10) {
-        logMessage('Supervisor process exited with code 10 (Update Restart requested). Restarting supervisor...');
+        logMessage('Supervisor process exited with code 10 (Update Restart requested). Consuming handoff and restarting supervisor...');
+        consumeUpdateHandoff();
         supervisorProcess = null;
         backendHealthy = false;
         setTimeout(() => startSupervisor(), 1000);

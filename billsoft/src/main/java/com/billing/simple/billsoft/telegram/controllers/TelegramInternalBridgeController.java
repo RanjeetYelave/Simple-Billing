@@ -1,5 +1,6 @@
 package com.billing.simple.billsoft.telegram.controllers;
 
+import com.billing.simple.billsoft.activity.ActivityRecorderService;
 import com.billing.simple.billsoft.telegram.client.TelegramApiClient;
 import com.billing.simple.billsoft.telegram.entities.TelegramAuthorizedUser;
 import com.billing.simple.billsoft.telegram.entities.TelegramConfig;
@@ -10,6 +11,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -31,6 +33,17 @@ public class TelegramInternalBridgeController {
     private final TelegramSecurityManager securityManager;
     private final TelegramApiClient apiClient;
     private final TelegramConfigRepository configRepo;
+
+    @Autowired(required = false)
+    private ActivityRecorderService activityRecorder;
+
+    private void recordTelegramActivity(String operation, String status, String summary) {
+        if (activityRecorder == null) return;
+        try {
+            activityRecorder.recordEvent("TELEGRAM", operation, status, summary, null);
+        } catch (Exception ignored) {
+        }
+    }
 
     public TelegramInternalBridgeController(TelegramPollerService pollerService,
             TelegramSecurityManager securityManager,
@@ -71,9 +84,10 @@ public class TelegramInternalBridgeController {
             return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Access denied"));
         }
 
-        String botToken = payload.get("botToken");
+        String botToken = payload.get("botToken") != null ? payload.get("botToken") : payload.get("token");
         if (botToken == null || !botToken.trim().matches("^[0-9]+:[a-zA-Z0-9_-]+$")) {
-            return ResponseEntity.badRequest().body(Map.of("error", "Invalid Telegram Bot Token format."));
+            recordTelegramActivity("TelegramConfigure", "FAILED", "Invalid Telegram Bot Token format");
+            return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Invalid Telegram Bot Token format."));
         }
 
         try {
@@ -129,12 +143,14 @@ public class TelegramInternalBridgeController {
             resp.put("isEnabled", true);
             resp.put("hasStoredToken", true);
             resp.put("maskedToken", pollerService.getMaskedToken());
+            recordTelegramActivity("TelegramConfigure", "SUCCESS", "Configured bot @" + username);
             return ResponseEntity.ok(resp);
 
         } catch (Exception e) {
             log.error("Failed configuring bot: {}", e.getMessage());
+            recordTelegramActivity("TelegramConfigure", "FAILED", "Telegram API error: " + e.getMessage());
             return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
-                    .body(Map.of("error", "Telegram error: " + e.getMessage()));
+                    .body(Map.of("success", false, "error", "Telegram error: " + e.getMessage()));
         }
     }
 
@@ -146,6 +162,7 @@ public class TelegramInternalBridgeController {
 
         TelegramConfig config = pollerService.getConfig();
         Map<String, Object> res = new java.util.LinkedHashMap<>();
+        res.put("success", true);
         res.put("isEnabled", config.getIsEnabled());
         res.put("isRunning", pollerService.isRunning());
         res.put("botUsername", config.getBotUsername() != null ? config.getBotUsername() : "");
@@ -180,7 +197,8 @@ public class TelegramInternalBridgeController {
             pollerService.stopPoller();
         }
 
-        return ResponseEntity.ok(Map.of("isEnabled", config.getIsEnabled(), "isRunning", pollerService.isRunning()));
+        recordTelegramActivity("TelegramToggle", "SUCCESS", "Telegram poller enabled=" + config.getIsEnabled());
+        return ResponseEntity.ok(Map.of("success", true, "isEnabled", config.getIsEnabled(), "isRunning", pollerService.isRunning()));
     }
 
     @PostMapping("/generate-challenge")
@@ -202,7 +220,9 @@ public class TelegramInternalBridgeController {
         }
 
         String code = securityManager.generateLinkChallenge(targetUserId);
+        recordTelegramActivity("TelegramGenerateChallenge", "SUCCESS", "Generated pairing challenge");
         return ResponseEntity.ok(Map.of(
+                "success", true,
                 "challengeCode", code,
                 "expiresInSeconds", 600,
                 "targetUserId", targetUserId != null ? targetUserId.toString() : ""));
@@ -215,7 +235,7 @@ public class TelegramInternalBridgeController {
         }
 
         List<TelegramAuthorizedUser> users = securityManager.listAuthorizedUsers();
-        return ResponseEntity.ok(users);
+        return ResponseEntity.ok(Map.of("success", true, "users", users));
     }
 
     @PostMapping("/approve-user")

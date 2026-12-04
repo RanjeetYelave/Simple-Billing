@@ -40,7 +40,7 @@ public class TelegramInternalBridgeController {
     private void recordTelegramActivity(String operation, String status, String summary) {
         if (activityRecorder == null) return;
         try {
-            activityRecorder.recordEvent("TELEGRAM", operation, status, summary, null);
+            activityRecorder.recordLifecycle(operation, status, summary);
         } catch (Exception ignored) {
         }
     }

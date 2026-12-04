@@ -1338,8 +1338,8 @@ public class UpdateService {
                     log.info("Requesting supervisor update restart via Exit Code 10");
                     if (activityRecorder != null) {
                         try {
-                            activityRecorder.recordEvent("LIFECYCLE", "ApplicationShutdown", "SUCCESS",
-                                    "Intentional update handoff shutdown for version " + state.getTargetVersion(), null);
+                            activityRecorder.recordLifecycle("ApplicationShutdown", "SUCCESS",
+                                    "Intentional update handoff shutdown for version " + state.getTargetVersion());
                         } catch (Exception ignored) {
                         }
                     }

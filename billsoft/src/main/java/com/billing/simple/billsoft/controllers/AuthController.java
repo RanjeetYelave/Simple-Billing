@@ -321,4 +321,187 @@ public class AuthController {
             return false;
         }
     }
+
+    @PostMapping("/remote-recovery/verify")
+    public ResponseEntity<Map<String, Object>> verifyRemoteRecovery(
+            @RequestBody Map<String, Object> payload,
+            jakarta.servlet.http.HttpServletRequest request) {
+        String remoteAddr = request != null ? request.getRemoteAddr() : "";
+        if (!"127.0.0.1".equals(remoteAddr) && !"0:0:0:0:0:0:0:1".equals(remoteAddr) && !"::1".equals(remoteAddr)) {
+            return ResponseEntity.status(org.springframework.http.HttpStatus.FORBIDDEN)
+                    .body(Map.of("success", false, "error", "Loopback access required."));
+        }
+
+        String lockoutStr = appConfigRepository.findById("recovery_lockout_until").map(AppConfig::getConfigValue).orElse(null);
+        if (lockoutStr != null && !lockoutStr.isBlank()) {
+            try {
+                if (java.time.Instant.parse(lockoutStr).isAfter(java.time.Instant.now())) {
+                    return ResponseEntity.status(429)
+                            .body(Map.of("success", false, "error", "Too many failed attempts. Try again later."));
+                }
+            } catch (Exception ignored) {}
+        }
+
+        String tempCode = payload != null && payload.get("recoveryCode") != null ? payload.get("recoveryCode").toString().trim() : "";
+        String requestId = payload != null && payload.get("requestId") != null ? payload.get("requestId").toString().trim() : "";
+        String licenseId = payload != null && payload.get("licenseId") != null ? payload.get("licenseId").toString().trim() : "";
+        String machineId = payload != null && payload.get("machineId") != null ? payload.get("machineId").toString().trim() : "";
+        String scope = payload != null && payload.get("scope") != null ? payload.get("scope").toString().trim() : "";
+        String issuedAt = payload != null && payload.get("issuedAt") != null ? payload.get("issuedAt").toString().trim() : "";
+        String expiresAt = payload != null && payload.get("expiresAt") != null ? payload.get("expiresAt").toString().trim() : "";
+        String codeVerifier = payload != null && payload.get("codeVerifier") != null ? payload.get("codeVerifier").toString().trim() : "";
+        String signature = payload != null && payload.get("signature") != null ? payload.get("signature").toString().trim() : "";
+
+        if (!List.of("APP_PASSWORD", "FEATURE_PIN", "BOTH").contains(scope)) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Unsupported recovery scope."));
+        }
+        if (expiresAt.isEmpty() || java.time.Instant.parse(expiresAt).isBefore(java.time.Instant.now())) {
+            return ResponseEntity.status(org.springframework.http.HttpStatus.GONE)
+                    .body(Map.of("success", false, "error", "Recovery authorization expired."));
+        }
+        // Verify Ed25519 signature against trusted LicensingConfig public key
+        try {
+            String canonical = String.join("\n", requestId, licenseId, machineId, scope, issuedAt, expiresAt, codeVerifier);
+            byte[] pubBytes = java.util.Base64.getDecoder().decode(
+                    com.billing.simple.billsoft.licensing.LicensingConfig.MASTER_PUBLIC_KEY_X509_BASE64);
+            java.security.PublicKey pubKey = java.security.KeyFactory.getInstance("Ed25519")
+                    .generatePublic(new java.security.spec.X509EncodedKeySpec(pubBytes));
+            java.security.Signature sig = java.security.Signature.getInstance("Ed25519");
+            sig.initVerify(pubKey);
+            sig.update(canonical.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            if (signature.isEmpty() || !sig.verify(java.util.Base64.getDecoder().decode(signature))) {
+                return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED)
+                        .body(Map.of("success", false, "error", "Invalid recovery authorization signature."));
+            }
+        } catch (Exception e) {
+            return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("success", false, "error", "Signature verification failed."));
+        }
+
+        if (!PasswordUtil.verifyPinPbkdf2(tempCode, codeVerifier)) {
+            int attempts = 1;
+            try {
+                attempts = Integer.parseInt(appConfigRepository.findById("recovery_failed_attempts")
+                        .map(AppConfig::getConfigValue).orElse("0")) + 1;
+            } catch (Exception ignored) {}
+            appConfigRepository.save(new AppConfig("recovery_failed_attempts", String.valueOf(attempts)));
+            if (attempts >= 5) {
+                appConfigRepository.save(new AppConfig("recovery_lockout_until",
+                        java.time.Instant.now().plusSeconds(900).toString()));
+            }
+            return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("success", false, "error", "Invalid recovery code."));
+        }
+
+        appConfigRepository.deleteById("recovery_failed_attempts");
+        appConfigRepository.deleteById("recovery_lockout_until");
+
+        try {
+            javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
+            mac.init(new javax.crypto.spec.SecretKeySpec(tempCode.getBytes(java.nio.charset.StandardCharsets.UTF_8), "HmacSHA256"));
+            String ackProof = java.util.Base64.getEncoder().encodeToString(
+                    mac.doFinal((requestId + ":" + licenseId + ":" + machineId).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+
+            appConfigRepository.save(new AppConfig("recovery_pending_scope", scope));
+            appConfigRepository.save(new AppConfig("recovery_pending_context",
+                    new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(Map.of(
+                            "requestId", requestId,
+                            "licenseId", licenseId,
+                            "machineId", machineId,
+                            "scope", scope,
+                            "ackProof", ackProof,
+                            "stage", "RECOVERY_PENDING"))));
+            return ResponseEntity.ok(Map.of("success", true, "scope", scope, "stage", "RECOVERY_PENDING"));
+        } catch (Exception e) {
+            return ResponseEntity.status(org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of("success", false, "error", "Failed to persist pending recovery context."));
+        }
+    }
+
+    @PostMapping("/remote-recovery/complete")
+    @SuppressWarnings("unchecked")
+    public ResponseEntity<Map<String, Object>> completeRemoteRecovery(@RequestBody Map<String, String> payload) {
+        String ctxRaw = appConfigRepository.findById("recovery_pending_context").map(AppConfig::getConfigValue).orElse(null);
+        if (ctxRaw == null || ctxRaw.isBlank()) {
+            return ResponseEntity.status(org.springframework.http.HttpStatus.BAD_REQUEST)
+                    .body(Map.of("success", false, "error", "No pending recovery context."));
+        }
+        try {
+            com.fasterxml.jackson.databind.ObjectMapper om = new com.fasterxml.jackson.databind.ObjectMapper();
+            Map<String, String> ctx = om.readValue(ctxRaw, Map.class);
+            String scope = ctx.get("scope");
+            String newPassword = payload.get("newPassword");
+            String newPin = payload.get("newPin");
+
+            if ("APP_PASSWORD".equals(scope) || "BOTH".equals(scope)) {
+                if (newPassword == null || newPassword.trim().isEmpty()) {
+                    return ResponseEntity.badRequest().body(Map.of("success", false, "error", "New App Password required."));
+                }
+            }
+            if ("FEATURE_PIN".equals(scope) || "BOTH".equals(scope)) {
+                if (newPin == null || !newPin.trim().matches("^\\d{4,6}$") || "0000".equals(newPin.trim())) {
+                    return ResponseEntity.badRequest().body(Map.of("success", false, "error", "New Feature Lock PIN must be 4-6 digits and not 0000."));
+                }
+            }
+            if ("APP_PASSWORD".equals(scope) || "BOTH".equals(scope)) {
+                appConfigRepository.save(new AppConfig("global_password", PasswordUtil.hashPassword(newPassword.trim())));
+                appConfigRepository.save(new AppConfig("auth_enabled", "true"));
+                invalidateAllSessions();
+            }
+            if ("FEATURE_PIN".equals(scope) || "BOTH".equals(scope)) {
+                appConfigRepository.save(new AppConfig(FeatureLockController.KEY_PIN_HASH, PasswordUtil.hashPinPbkdf2(newPin.trim())));
+                appConfigRepository.save(new AppConfig(FeatureLockController.KEY_ENABLED, "true"));
+                appConfigRepository.save(new AppConfig(FeatureLockController.KEY_SETUP_STATE, "COMPLETE"));
+            }
+
+            java.nio.file.Path dir = java.nio.file.Paths.get(System.getProperty("user.home"), ".rupeecrm");
+            java.nio.file.Files.createDirectories(dir);
+            java.nio.file.Path marker = dir.resolve("consumed-recovery.json");
+            java.nio.file.Path bak = dir.resolve("consumed-recovery.json.bak");
+            if (java.nio.file.Files.exists(marker)) {
+                java.nio.file.Files.copy(marker, bak, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+            Map<String, Object> root = java.nio.file.Files.exists(marker)
+                    ? om.readValue(marker.toFile(), Map.class)
+                    : new java.util.LinkedHashMap<>();
+            Map<String, Object> consumed = root.get("consumed") instanceof Map
+                    ? (Map<String, Object>) root.get("consumed")
+                    : new java.util.LinkedHashMap<>();
+            String reqId = ctx.get("requestId");
+            String completedAt = java.time.Instant.now().toString();
+            consumed.put(reqId, Map.of(
+                    "requestId", reqId,
+                    "licenseId", ctx.get("licenseId"),
+                    "machineId", ctx.get("machineId"),
+                    "scope", scope,
+                    "completionStatus", "CREDENTIAL_REPLACED",
+                    "completedAt", completedAt,
+                    "ackProof", ctx.get("ackProof")));
+            root.put("consumed", consumed);
+
+            java.nio.file.Path tmp = dir.resolve("consumed-recovery.json.tmp." + System.currentTimeMillis());
+            java.nio.file.Files.writeString(tmp, om.writeValueAsString(root), java.nio.charset.StandardCharsets.UTF_8);
+            try {
+                java.nio.file.Files.move(tmp, marker, java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            } catch (Exception e) {
+                java.nio.file.Files.move(tmp, marker, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+
+            appConfigRepository.save(new AppConfig("consumed_recovery_ids", om.writeValueAsString(consumed.keySet())));
+            appConfigRepository.save(new AppConfig("pending_recovery_acks", om.writeValueAsString(List.of(Map.of(
+                    "requestId", reqId,
+                    "licenseId", ctx.get("licenseId"),
+                    "machineId", ctx.get("machineId"),
+                    "ackProof", ctx.get("ackProof"),
+                    "completionStatus", "CREDENTIAL_REPLACED",
+                    "completedAt", completedAt)))));
+            appConfigRepository.deleteById("recovery_pending_scope");
+            appConfigRepository.deleteById("recovery_pending_context");
+
+            return ResponseEntity.ok(Map.of("success", true, "stage", "LOCAL_COMPLETION_COMMITTED"));
+        } catch (Exception e) {
+            return ResponseEntity.status(org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(Map.of("success", false, "error", "Failed to complete remote recovery: " + e.getMessage()));
+        }
+    }
 }

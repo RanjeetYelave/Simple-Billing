@@ -13,6 +13,9 @@
     'Licence renewal',
     'EMI or payment',
     'Forgot password/PIN',
+    'Forgot System App Password',
+    'Forgot Feature Lock PIN',
+    'Forgot Both Credentials',
     'Licence expired, suspended or revoked',
     'Activation issue',
     'Installation or update issue',
@@ -131,6 +134,8 @@
       ISSUE_CATEGORIES.includes(defaultCategory) ? defaultCategory : 'Other'
     );
     const [description, setDescription] = useState('');
+    const [previewChannel, setPreviewChannel] = useState(null);
+    const [previewMessage, setPreviewMessage] = useState('');
 
     useEffect(() => {
       let active = true;
@@ -148,8 +153,19 @@
       return () => { active = false; };
     }, []);
 
-    const handleDirectOpen = (channel) => {
+    const openPreview = (channel) => {
       const generated = buildSupportMessage({
+        category,
+        description,
+        channel,
+        context: contextData
+      });
+      setPreviewMessage(generated);
+      setPreviewChannel(channel);
+    };
+
+    const handleDirectOpen = (channel, customMessage) => {
+      const generated = customMessage || buildSupportMessage({
         category,
         description,
         channel,
@@ -215,20 +231,60 @@
           type: 'button',
           className: 'btn btn-primary',
           'data-testid': 'support-email-choice-btn',
-          onClick: () => handleDirectOpen('email'),
+          onClick: () => openPreview('email'),
           style: { padding: '11px 16px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }
         }, '✉️ Email Support'),
         ReactRef.createElement('button', {
           type: 'button',
           className: 'btn btn-primary',
           'data-testid': 'support-whatsapp-choice-btn',
-          onClick: () => handleDirectOpen('whatsapp'),
+          onClick: () => openPreview('whatsapp'),
           style: { padding: '11px 16px', fontWeight: 700, background: '#15803d', borderColor: '#15803d', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }
         }, '💬 WhatsApp Support')
       ),
       ReactRef.createElement('p', {
         style: { margin: 0, fontSize: '0.76rem', color: 'var(--text-secondary, #6b7280)', lineHeight: 1.4 }
-      }, 'Opens your default email client or WhatsApp with your support details prefilled so you can send your message directly.')
+      }, 'Opens your default email client or WhatsApp with your support details prefilled so you can send your message directly.'),
+      previewChannel && ReactRef.createElement('div', {
+        'data-testid': 'support-preview-modal',
+        style: {
+          position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.65)', backdropFilter: 'blur(3px)',
+          display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 20500, padding: 16
+        }
+      },
+        ReactRef.createElement('div', {
+          className: 'card',
+          style: { width: 'min(620px, 95vw)', padding: 20, borderRadius: 12, background: 'var(--bg-card, #fff)', display: 'flex', flexDirection: 'column', gap: 12 }
+        },
+          ReactRef.createElement('h4', { style: { margin: 0, fontSize: '1rem', fontWeight: 700 } },
+            previewChannel === 'email' ? 'Review Email Support Message' : 'Review WhatsApp Support Message'
+          ),
+          ReactRef.createElement('textarea', {
+            className: 'form-control',
+            rows: 10,
+            value: previewMessage,
+            onChange: (e) => setPreviewMessage(e.target.value),
+            style: { fontFamily: 'monospace', fontSize: '0.78rem' }
+          }),
+          ReactRef.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8 } },
+            ReactRef.createElement('button', {
+              type: 'button',
+              className: 'btn btn-ghost btn-sm',
+              onClick: () => setPreviewChannel(null)
+            }, 'Cancel'),
+            ReactRef.createElement('button', {
+              type: 'button',
+              className: 'btn btn-primary btn-sm',
+              onClick: () => {
+                const ch = previewChannel;
+                const msg = previewMessage;
+                setPreviewChannel(null);
+                handleDirectOpen(ch, msg);
+              }
+            }, previewChannel === 'email' ? 'Open Email Client' : 'Open WhatsApp')
+          )
+        )
+      )
     );
   }
 

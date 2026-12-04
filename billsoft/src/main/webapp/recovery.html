@@ -2122,15 +2122,27 @@
       });
     }
 
-    function resetLocalFeatureLockPin() {
+    async function resetLocalFeatureLockPin() {
+      const confirmation = prompt('Type CONFIRM to reset App-Based Feature Lock PIN (keeps Feature Lock enabled & HR protected):');
+      if (!confirmation || confirmation.trim().toUpperCase() !== 'CONFIRM') {
+        alert('Feature Lock reset cancelled. CONFIRM is required.');
+        return;
+      }
       try {
-        localStorage.removeItem('billsoft_feature_lock_v1');
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('billsoft:feature-lock-changed', { detail: { enabled: false, pin: '' } }));
+        const resp = await apiFetch('/api/recovery/auth/reset-feature-lock', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ confirmation: confirmation.trim() })
+        });
+        const data = await resp.json();
+        if (resp.ok && data.success) {
+          try { localStorage.removeItem('billsoft_feature_lock_v1'); } catch (_) {}
+          alert('App-Based Feature Lock PIN has been reset.\nFeature Lock remains enabled and HR remains protected. User will be prompted to set a new PIN.');
+        } else {
+          alert('Feature Lock reset failed: ' + (data.message || data.error || 'Unknown error'));
         }
-        alert('Local Feature Lock PIN has been cleared on this browser.\nProtected modules will no longer require a PIN on this device.');
       } catch (err) {
-        alert('Failed to clear local storage: ' + (err.message || 'Storage access error'));
+        alert('Error during Feature Lock reset: ' + (err.message || 'Network error'));
       }
     }
 

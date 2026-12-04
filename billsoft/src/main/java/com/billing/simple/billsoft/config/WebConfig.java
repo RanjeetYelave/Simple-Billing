@@ -11,11 +11,14 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 public class WebConfig implements WebMvcConfigurer {
 
     private final TenantInterceptor tenantInterceptor;
+    private final com.billing.simple.billsoft.security.FeatureLockInterceptor featureLockInterceptor;
     private final com.billing.simple.billsoft.security.EmployeeSecurityInterceptor employeeSecurityInterceptor;
 
     public WebConfig(TenantInterceptor tenantInterceptor,
+                     com.billing.simple.billsoft.security.FeatureLockInterceptor featureLockInterceptor,
                      com.billing.simple.billsoft.security.EmployeeSecurityInterceptor employeeSecurityInterceptor) {
         this.tenantInterceptor = tenantInterceptor;
+        this.featureLockInterceptor = featureLockInterceptor;
         this.employeeSecurityInterceptor = employeeSecurityInterceptor;
     }
 
@@ -25,9 +28,14 @@ public class WebConfig implements WebMvcConfigurer {
                 .addPathPatterns("/api/**")
                 .excludePathPatterns("/api/recovery/**");
 
+        registry.addInterceptor(featureLockInterceptor)
+                .addPathPatterns("/api/employees/**", "/api/notifications/**", "/api/invoices/**", "/api/firm/**")
+                .order(1);
+
         registry.addInterceptor(employeeSecurityInterceptor)
                 .addPathPatterns("/api/employees/**")
-                .excludePathPatterns("/api/employees/verify-pin", "/api/employees/change-pin");
+                .excludePathPatterns("/api/employees/verify-pin", "/api/employees/change-pin")
+                .order(2);
     }
 
     @Override

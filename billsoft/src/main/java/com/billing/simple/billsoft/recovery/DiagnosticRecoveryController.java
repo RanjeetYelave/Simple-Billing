@@ -409,6 +409,38 @@ public class DiagnosticRecoveryController {
     }
 
     // 9. Password Reset (Sets new application password or disables auth)
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.billing.simple.billsoft.repo.AppConfigRepository appConfigRepo;
+
+    @PostMapping("/auth/reset-feature-lock")
+    public ResponseEntity<?> resetFeatureLock(HttpServletRequest request,
+                                              @RequestBody(required = false) Map<String, String> body) {
+        if (!isAuthorized(request)) {
+            return unauthorizedResponse();
+        }
+        String confirmation = body != null ? body.get("confirmation") : null;
+        if (!"CONFIRM".equalsIgnoreCase(confirmation != null ? confirmation.trim() : "")) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "success", false,
+                    "code", "CONFIRMATION_REQUIRED",
+                    "message", "Feature Lock reset requires typing CONFIRM explicitly."));
+        }
+        if (appConfigRepo != null) {
+            appConfigRepo.deleteById(com.billing.simple.billsoft.controllers.FeatureLockController.KEY_PIN_HASH);
+            appConfigRepo.save(new com.billing.simple.billsoft.entities.AppConfig(
+                    com.billing.simple.billsoft.controllers.FeatureLockController.KEY_ENABLED, "true"));
+            appConfigRepo.save(new com.billing.simple.billsoft.entities.AppConfig(
+                    com.billing.simple.billsoft.controllers.FeatureLockController.KEY_SETUP_STATE, "FEATURE_PIN_REQUIRED"));
+            for (com.billing.simple.billsoft.entities.AppConfig cfg : appConfigRepo.findAll()) {
+                if (cfg.getConfigKey() != null && cfg.getConfigKey().startsWith(
+                        com.billing.simple.billsoft.controllers.FeatureLockController.SESSION_PREFIX)) {
+                    appConfigRepo.deleteById(cfg.getConfigKey());
+                }
+            }
+        }
+        return ResponseEntity.ok(Map.of("success", true, "setupState", "FEATURE_PIN_REQUIRED"));
+    }
+
     @PostMapping("/auth/reset-password")
     public ResponseEntity<?> resetPassword(HttpServletRequest request,
                                            @RequestBody Map<String, String> body) {

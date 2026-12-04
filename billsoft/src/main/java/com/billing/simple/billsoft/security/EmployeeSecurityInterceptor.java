@@ -70,31 +70,8 @@ public class EmployeeSecurityInterceptor implements HandlerInterceptor {
             } catch (NumberFormatException ignored) {}
         }
 
-        // Allow PIN verification and PIN changing endpoints to bypass the X-Employee-Pin header check
-        if (uri.endsWith("/verify-pin") || uri.endsWith("/change-pin")) {
-            return true;
-        }
-
-        // 2. Validate X-Employee-Pin header (strictly required)
-        String clientPin = request.getHeader("X-Employee-Pin");
-        if (clientPin == null || clientPin.trim().isEmpty()) {
-            sendErrorResponse(response, HttpStatus.FORBIDDEN, "Missing Employee Module PIN header (X-Employee-Pin)");
-            return false;
-        }
-
         if (firmId == null) {
             sendErrorResponse(response, HttpStatus.FORBIDDEN, "Active firm context is required for employee operations");
-            return false;
-        }
-
-        // 3. Compare against current firm-scoped PIN configuration (default "0000")
-        String configKey = "EMPLOYEE_MODULE_PIN_" + firmId;
-        String configuredPin = appConfigRepo.findById(configKey)
-                .map(AppConfig::getConfigValue)
-                .orElse("0000");
-
-        if (!configuredPin.equals(clientPin.trim())) {
-            sendErrorResponse(response, HttpStatus.FORBIDDEN, "Invalid Employee Module PIN");
             return false;
         }
 

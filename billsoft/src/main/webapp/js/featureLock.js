@@ -1532,6 +1532,42 @@
     );
   }
 
+  let inMemoryFeatureToken = null;
+
+  FeatureLockService.getSessionToken = function () {
+    return inMemoryFeatureToken;
+  };
+
+  FeatureLockService.setSessionToken = function (token) {
+    inMemoryFeatureToken = token || null;
+  };
+
+  FeatureLockService.clearSessionToken = function () {
+    inMemoryFeatureToken = null;
+  };
+
+  FeatureLockService.migrateLocalToBackend = async function () {
+    if (typeof window === 'undefined' || !window.API || typeof window.API._json !== 'function') return null;
+    let raw = null;
+    try {
+      raw = window.localStorage ? JSON.parse(window.localStorage.getItem('billsoft_feature_lock_v1') || 'null') : null;
+    } catch (_) {
+      raw = null;
+    }
+    try {
+      const res = await window.API._json('/api/security/feature-lock/migrate-local', {
+        method: 'POST',
+        body: JSON.stringify(raw || {})
+      });
+      if (res && res.success && res.setupState === 'COMPLETE' && window.localStorage) {
+        try { window.localStorage.removeItem('billsoft_feature_lock_v1'); } catch (_) {}
+      }
+      return res;
+    } catch (_) {
+      return null;
+    }
+  };
+
   // Attach components to service
   FeatureLockService.LockScreen = FeatureLockScreen;
   FeatureLockService.SettingsCard = FeatureLockSettings;

@@ -80,7 +80,10 @@ const API = {
     const defaultHeaders = isFormData ? {} : { 'Content-Type': 'application/json' };
     const authHeader = this.token ? { 'X-Auth-Token': this.token, 'Authorization': 'Bearer ' + this.token } : {};
     const firmHeader = this.firmId ? { 'X-Firm-Id': String(this.firmId) } : {};
-    const pinHeader = (this.employeePin && url.includes('/api/employees')) ? { 'X-Employee-Pin': this.employeePin } : {};
+    const featureToken = (typeof window !== 'undefined' && window.FeatureLock && typeof window.FeatureLock.getSessionToken === 'function')
+      ? window.FeatureLock.getSessionToken()
+      : null;
+    const pinHeader = featureToken ? { 'X-Feature-Lock-Token': featureToken } : {};
     const traceId = (typeof window !== 'undefined' && window.__rupeeActivityRecorder)
       ? window.__rupeeActivityRecorder.newTraceId()
       : undefined;

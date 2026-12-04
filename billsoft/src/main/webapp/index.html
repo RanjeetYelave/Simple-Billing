@@ -417,6 +417,48 @@
     }
 
     window.RupeeCRMModuleNav = RupeeCRMModuleNav;
+
+    function SettingsSwitch({ checked, disabled, onChange, ariaLabel, id }) {
+      const isChecked = Boolean(checked);
+      const isDisabled = Boolean(disabled);
+      return React.createElement('button', {
+        id: id,
+        type: 'button',
+        role: 'switch',
+        'aria-checked': isChecked,
+        'aria-label': ariaLabel || 'Toggle setting',
+        disabled: isDisabled,
+        onClick: () => { if (!isDisabled && typeof onChange === 'function') onChange(!isChecked); },
+        style: {
+          position: 'relative',
+          display: 'inline-flex',
+          alignItems: 'center',
+          width: 44,
+          height: 24,
+          padding: 0,
+          borderRadius: 999,
+          border: 'none',
+          background: isChecked ? '#059669' : 'var(--border, #cbd5e1)',
+          opacity: isDisabled ? 0.55 : 1,
+          cursor: isDisabled ? 'not-allowed' : 'pointer',
+          transition: 'background 0.18s ease',
+          flexShrink: 0
+        }
+      },
+        React.createElement('span', {
+          style: {
+            width: 18,
+            height: 18,
+            borderRadius: '50%',
+            background: '#ffffff',
+            boxShadow: '0 1px 2px rgba(0, 0, 0, 0.2)',
+            transform: isChecked ? 'translateX(23px)' : 'translateX(3px)',
+            transition: 'transform 0.18s ease'
+          }
+        })
+      );
+    }
+    window.SettingsSwitch = SettingsSwitch;
     window.RupeeCRMNavTabs = RupeeCRMNavTabs;
     window.RupeeCRMSubTabs = RupeeCRMSubTabs;
 
@@ -44362,7 +44404,7 @@ function PartyDetailModal({
 
       const isAccepted = eulaStatus.status === 'ACCEPTED';
 
-      return React.createElement('div', { style: { maxWidth: 780, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 24 } },
+      return React.createElement('div', { style: { maxWidth: 920, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 24 } },
         // ── Card 1: Software Licensing & Entitlements ──
         React.createElement('div', { className: 'card', style: { padding: '24px 28px' } },
           React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, flexWrap: 'wrap', gap: 12 } },
@@ -44928,7 +44970,7 @@ function PartyDetailModal({
 
       const handleLockWorkspace = () => {
         if (!authEnabled) {
-          if (window.showToast) window.showToast('Please enable Application Lock Protection above to lock workspace.', 'info');
+          if (window.showToast) window.showToast('Please enable Sign-in Protection above to lock workspace.', 'info');
           return;
         }
         window.dispatchEvent(new CustomEvent('billsoft:lock-session'));
@@ -44936,14 +44978,14 @@ function PartyDetailModal({
 
       if (!statusLoaded) return React.createElement(RupeeCRMLoader, { message: 'Loading security settings...', size: 48, style: { minHeight: 200 } });
 
-      return React.createElement('div', { style: { maxWidth: 780, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 24 } },
+      return React.createElement('div', { style: { maxWidth: 920, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 24 } },
         // 1. Application Lock Card
         React.createElement('div', { className: 'card', style: { padding: '24px 28px' } },
           React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 } },
             React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12 } },
               React.createElement('div', { style: { width: 40, height: 40, borderRadius: 10, background: authEnabled ? 'rgba(16, 185, 129, 0.12)' : 'rgba(239, 68, 68, 0.12)', color: authEnabled ? '#10b981' : '#ef4444', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.3rem' } }, '🛡️'),
               React.createElement('div', null,
-                React.createElement('h3', { style: { margin: 0, fontSize: '1.15rem', fontWeight: 700 } }, 'Application Lock Protection'),
+                React.createElement('h3', { style: { margin: 0, fontSize: '1.15rem', fontWeight: 700 } }, 'Sign-in Protection'),
                 React.createElement('p', { style: { margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' } }, 'Require password / PIN verification before opening the software.')
               )
             ),
@@ -45006,7 +45048,7 @@ function PartyDetailModal({
           React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 } },
             React.createElement('div', { style: { width: 40, height: 40, borderRadius: 10, background: 'rgba(59, 130, 246, 0.12)', color: '#3b82f6', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.3rem' } }, '⏱️'),
             React.createElement('div', null,
-              React.createElement('h3', { style: { margin: 0, fontSize: '1.15rem', fontWeight: 700 } }, 'Inactivity Auto-Lock & Session Timeout'),
+              React.createElement('h3', { style: { margin: 0, fontSize: '1.15rem', fontWeight: 700 } }, 'Inactivity Timeout'),
               React.createElement('p', { style: { margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' } }, 'Automatically lock workspace after a period of idle inactivity.')
             )
           ),
@@ -45015,7 +45057,7 @@ function PartyDetailModal({
               React.createElement('div', { style: { fontWeight: 600, fontSize: '0.95rem' } }, 'Auto-Lock Inactivity Period'),
               React.createElement('div', { style: { fontSize: '0.83rem', color: 'var(--text-secondary)', marginTop: 4 } },
                 !authEnabled
-                  ? 'Enable Application Lock Protection above to activate automatic inactivity locking.'
+                  ? 'Enable Sign-in Protection above to activate automatic inactivity locking.'
                   : 'Session timer resets automatically on any mouse movement, keyboard stroke, or click.'
               )
             ),
@@ -45044,7 +45086,7 @@ function PartyDetailModal({
           React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12, marginBottom: 16 } },
             React.createElement('div', { style: { width: 40, height: 40, borderRadius: 10, background: 'rgba(168, 85, 247, 0.12)', color: '#a855f7', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.3rem' } }, '🗝️'),
             React.createElement('div', null,
-              React.createElement('h3', { style: { margin: 0, fontSize: '1.15rem', fontWeight: 700 } }, 'Offline Master Recovery Protocol'),
+              React.createElement('h3', { style: { margin: 0, fontSize: '1.15rem', fontWeight: 700 } }, 'Emergency Password Recovery'),
               React.createElement('p', { style: { margin: 0, fontSize: '0.85rem', color: 'var(--text-secondary)' } }, 'Cryptographic offline failsafe for emergency administrator password recovery.')
             )
           ),
@@ -45076,7 +45118,7 @@ function PartyDetailModal({
               React.createElement('div', { style: { fontSize: '0.82rem', color: 'var(--text-secondary)', marginTop: 2 } },
                 authEnabled
                   ? 'Clicking "Lock Workspace" will trigger the PIN authentication popup so you can safely step away.'
-                  : 'Enable Application Lock Protection above to activate PIN authentication and workspace locking.'
+                  : 'Enable Sign-in Protection above to activate PIN authentication and workspace locking.'
               )
             ),
             React.createElement('button', {
@@ -45541,7 +45583,7 @@ function PartyDetailModal({
         ? (appVersion.toLowerCase().startsWith('v') ? `Version ${appVersion.substring(1)}` : `Version ${appVersion}`)
         : 'Version 1.0.0';
 
-      return React.createElement('div', { style: { maxWidth: 780, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 24 } },
+      return React.createElement('div', { style: { maxWidth: 920, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 24 } },
         // Brand Header Card
         React.createElement('div', {
           className: 'card',
@@ -45826,7 +45868,7 @@ function PartyDetailModal({
         { id: 'SYSTEM', icon: '⚙️', title: 'System & Diagnostics', desc: 'Database health, update notifications, background sync' }
       ];
 
-      return React.createElement('div', { style: { maxWidth: 780, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 24 } },
+      return React.createElement('div', { style: { maxWidth: 920, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: 24 } },
         React.createElement('div', { className: 'card', style: { padding: '24px 28px' } },
           React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20, borderBottom: '1px solid var(--border)', paddingBottom: 12 } },
             React.createElement('div', null,
@@ -45843,30 +45885,39 @@ function PartyDetailModal({
             : React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 20 } },
               // Master & Channel Toggles
               React.createElement('div', { style: { background: 'var(--bg-hover)', padding: 16, borderRadius: 8, display: 'flex', flexDirection: 'column', gap: 12 } },
-                React.createElement('label', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', fontWeight: 600, fontSize: '0.92rem' } },
-                  React.createElement('span', null, 'Enable Notification System'),
-                  React.createElement('input', {
-                    type: 'checkbox',
+                React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid var(--border)' } },
+                  React.createElement('div', null,
+                    React.createElement('div', { style: { fontWeight: 600, fontSize: '0.92rem' } }, 'Enable Notification System'),
+                    React.createElement('div', { style: { fontSize: '0.78rem', color: 'var(--text-secondary)' } }, 'Master switch for all in-app alerts and notifications')
+                  ),
+                  React.createElement(SettingsSwitch, {
                     checked: prefs.enabled,
-                    onChange: e => setPrefs(p => ({ ...p, enabled: e.target.checked }))
+                    ariaLabel: 'Enable Notification System',
+                    onChange: val => setPrefs(p => ({ ...p, enabled: val }))
                   })
                 ),
-                React.createElement('label', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', fontSize: '0.88rem' } },
-                  React.createElement('span', null, '🔔 Show Topbar Bell Alerts & Badges'),
-                  React.createElement('input', {
-                    type: 'checkbox',
+                React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid var(--border)' } },
+                  React.createElement('div', null,
+                    React.createElement('div', { style: { fontWeight: 500, fontSize: '0.88rem' } }, '🔔 Show Topbar Bell Alerts & Badges'),
+                    React.createElement('div', { style: { fontSize: '0.78rem', color: 'var(--text-secondary)' } }, 'Display unread count badge on the topbar bell')
+                  ),
+                  React.createElement(SettingsSwitch, {
                     checked: prefs.bellEnabled,
                     disabled: !prefs.enabled,
-                    onChange: e => setPrefs(p => ({ ...p, bellEnabled: e.target.checked }))
+                    ariaLabel: 'Show Topbar Bell Alerts & Badges',
+                    onChange: val => setPrefs(p => ({ ...p, bellEnabled: val }))
                   })
                 ),
-                React.createElement('label', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', cursor: 'pointer', fontSize: '0.88rem' } },
-                  React.createElement('span', null, '📬 Show Notifications in Unified Inbox'),
-                  React.createElement('input', {
-                    type: 'checkbox',
+                React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '10px 0', borderBottom: '1px solid var(--border)' } },
+                  React.createElement('div', null,
+                    React.createElement('div', { style: { fontWeight: 500, fontSize: '0.88rem' } }, '📬 Show Notifications in Unified Inbox'),
+                    React.createElement('div', { style: { fontSize: '0.78rem', color: 'var(--text-secondary)' } }, 'Include alerts inside the notification inbox modal')
+                  ),
+                  React.createElement(SettingsSwitch, {
                     checked: prefs.inboxEnabled,
                     disabled: !prefs.enabled,
-                    onChange: e => setPrefs(p => ({ ...p, inboxEnabled: e.target.checked }))
+                    ariaLabel: 'Show Notifications in Unified Inbox',
+                    onChange: val => setPrefs(p => ({ ...p, inboxEnabled: val }))
                   })
                 ),
                 React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingTop: 6, borderTop: '1px solid var(--border)' } },
@@ -45888,35 +45939,35 @@ function PartyDetailModal({
               ),
               // Category Controls
               React.createElement('div', null,
-                React.createElement('h4', { style: { margin: '0 0 12px 0', fontSize: '1rem', fontWeight: 600 } }, 'Subscribed Alert Categories'),
-                React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 10 } },
-                  categoryList.map(cat => {
+                React.createElement('h4', { style: { margin: '0 0 8px 0', fontSize: '0.95rem', fontWeight: 700 } }, 'Subscribed Alert Categories'),
+                React.createElement('div', { style: { display: 'flex', flexDirection: 'column' } },
+                  categoryList.map((cat, idx) => {
                     const isChecked = (prefs.categories || []).includes(cat.id);
-                    return React.createElement('label', {
+                    return React.createElement('div', {
                       key: cat.id,
                       style: {
                         display: 'flex',
-                        alignItems: 'flex-start',
-                        gap: 10,
-                        padding: 12,
-                        borderRadius: 8,
-                        border: isChecked ? '1px solid var(--primary)' : '1px solid var(--border)',
-                        backgroundColor: isChecked ? 'var(--primary-light)' : 'transparent',
-                        cursor: prefs.enabled ? 'pointer' : 'not-allowed',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 12,
+                        padding: '12px 4px',
+                        borderBottom: idx < categoryList.length - 1 ? '1px solid var(--border)' : 'none',
                         opacity: prefs.enabled ? 1 : 0.6
                       }
                     },
-                      React.createElement('input', {
-                        type: 'checkbox',
+                      React.createElement('div', { style: { display: 'flex', alignItems: 'flex-start', gap: 10 } },
+                        React.createElement('span', { style: { fontSize: '1.05rem', marginTop: 1 } }, cat.icon),
+                        React.createElement('div', null,
+                          React.createElement('div', { style: { fontWeight: 600, fontSize: '0.88rem' } }, cat.title),
+                          React.createElement('div', { style: { fontSize: '0.78rem', color: 'var(--text-secondary)' } }, cat.desc)
+                        )
+                      ),
+                      React.createElement(SettingsSwitch, {
                         checked: isChecked,
                         disabled: !prefs.enabled,
-                        onChange: () => toggleCategory(cat.id),
-                        style: { marginTop: 3 }
-                      }),
-                      React.createElement('div', null,
-                        React.createElement('div', { style: { fontWeight: 600, fontSize: '0.88rem' } }, `${cat.icon} ${cat.title}`),
-                        React.createElement('div', { style: { fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: 2 } }, cat.desc)
-                      )
+                        ariaLabel: cat.title,
+                        onChange: () => toggleCategory(cat.id)
+                      })
                     );
                   })
                 )
@@ -46899,7 +46950,7 @@ function PartyDetailModal({
             { id: 'help-about', label: 'Help & About', icon: Icons.info || Icons.shield, domId: 'settings-tab-help-about' },
             { id: 'integrations', label: 'Integrations', icon: Icons.send, domId: 'settings-tab-telegram' },
             { id: 'preferences', label: 'Preferences', icon: Icons.layout, domId: 'settings-tab-appearance' },
-            { id: 'security', label: 'Security & Access', icon: Icons.lock, domId: 'settings-tab-security' },
+            { id: 'security', label: 'Access & Security', icon: Icons.lock, domId: 'settings-tab-security' },
             { id: 'notifications', label: 'Notifications', icon: Icons.bell, domId: 'settings-tab-notifications' },
             { id: 'system', label: 'Backup & Reset', icon: Icons.database, domId: 'settings-tab-backup' },
             { id: 'updates-license', label: 'Updates & License', icon: Icons.shield, domId: 'settings-tab-legal' }

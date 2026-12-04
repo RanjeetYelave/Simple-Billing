@@ -43,7 +43,7 @@ runTest('1.1: SettingsHub declares Help & About first and Updates & License last
   assert(!hubBlock.includes("id: 'invoicing', label: 'Invoicing & Documents'"), 'Invoicing & Documents must live in FirmPage, not SettingsHub');
   assert(indexHtml.includes("id: 'integrations', label: 'Integrations'"), 'Integrations missing');
   assert(indexHtml.includes("id: 'preferences', label: 'Preferences'"), 'Preferences missing');
-  assert(indexHtml.includes("id: 'security', label: 'Security & Access'"), 'Security & Access missing');
+  assert(indexHtml.includes("id: 'security', label: 'Access & Security'"), 'Access & Security missing');
   assert(indexHtml.includes("id: 'notifications', label: 'Notifications'"), 'Notifications missing');
   assert(idxUpdates > idxSystem, 'Updates & License must be last');
   assert(!indexHtml.includes('rupee-universal-support-pill'), 'Floating Support pill must be removed');

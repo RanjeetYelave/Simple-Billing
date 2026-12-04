@@ -4173,6 +4173,247 @@
     );
   }
 
+  // =========================================================================
+  // Shared Full-Screen Bulk Edit Workspace Components
+  // =========================================================================
+  function BulkEditHeader({ icon = '📝', title, subtitle, onClose, closeLabel = '← Back' }) {
+    return React.createElement('div', {
+      className: 'bulk-edit-header',
+      style: {
+        padding: '12px 24px',
+        borderBottom: '1px solid var(--border)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        background: 'var(--bg-card-header, var(--bg-card))',
+        flexShrink: 0
+      }
+    },
+      React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12 } },
+        React.createElement('span', { style: { fontSize: '1.35rem', lineHeight: 1 } }, icon),
+        React.createElement('div', null,
+          React.createElement('h3', { style: { margin: 0, fontSize: '1.1rem', fontWeight: 700, color: 'var(--text-primary)' } }, title),
+          subtitle && React.createElement('div', { style: { fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 2 } }, subtitle)
+        )
+      ),
+      React.createElement('button', {
+        type: 'button',
+        className: 'btn btn-ghost btn-sm',
+        onClick: onClose,
+        style: { fontSize: '0.85rem', fontWeight: 600, padding: '6px 12px', display: 'flex', alignItems: 'center', gap: 6 }
+      }, closeLabel)
+    );
+  }
+
+  function BulkEditToolbar({
+    searchQuery,
+    onSearchChange,
+    searchPlaceholder = '🔍 Search product name, HSN, barcode...',
+    selectedCategory,
+    onCategoryChange,
+    categories = [],
+    includeUncategorized = false,
+    extraFilters = null,
+    showAdvanced = false,
+    onToggleAdvanced,
+    advancedLabel = 'Show Advanced Columns (SKU, Barcode)',
+    displayedCount = 0,
+    totalCount = 0,
+    modifiedCount = 0
+  }) {
+    return React.createElement('div', {
+      className: 'bulk-edit-toolbar',
+      style: {
+        padding: '10px 24px',
+        borderBottom: '1px solid var(--border)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexWrap: 'wrap',
+        gap: 10,
+        background: 'var(--bg-secondary, rgba(0,0,0,0.02))',
+        flexShrink: 0
+      }
+    },
+      React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', flex: 1 } },
+        React.createElement('input', {
+          type: 'text',
+          placeholder: searchPlaceholder,
+          className: 'form-control form-control-sm',
+          style: { maxWidth: 260 },
+          value: searchQuery,
+          onChange: (e) => onSearchChange && onSearchChange(e.target.value)
+        }),
+        React.createElement('select', {
+          className: 'form-control form-control-sm',
+          style: { width: 'auto' },
+          value: selectedCategory,
+          onChange: (e) => onCategoryChange && onCategoryChange(e.target.value)
+        },
+          React.createElement('option', { value: 'ALL' }, 'All Categories'),
+          includeUncategorized && React.createElement('option', { value: 'UNCATEGORIZED' }, '⚠️ UNCATEGORIZED'),
+          categories.map(c => React.createElement('option', { key: c, value: c }, c))
+        ),
+        extraFilters,
+        React.createElement('label', {
+          style: { display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', userSelect: 'none', margin: 0, fontSize: '0.8rem', fontWeight: 500 }
+        },
+          React.createElement('input', {
+            type: 'checkbox',
+            checked: showAdvanced,
+            onChange: onToggleAdvanced
+          }),
+          advancedLabel
+        )
+      ),
+      React.createElement('div', { style: { fontSize: '0.8rem', color: 'var(--text-secondary)', fontWeight: 500 } },
+        `Showing ${displayedCount} of ${totalCount} products (${modifiedCount} modified)`
+      )
+    );
+  }
+
+  function BulkEditTable({
+    totalRowsText,
+    guidanceText = '💡 Tip: Arrow keys navigate cells. Enter moves down. Tab moves across. Paste (Ctrl+V / ⌘V) supports Excel / Sheets.',
+    editingStatusText = null,
+    gridProps,
+    datalistId,
+    categories = []
+  }) {
+    return React.createElement('div', {
+      className: 'bulk-edit-table-area',
+      style: {
+        flex: 1,
+        minHeight: 0,
+        overflow: 'hidden',
+        padding: '10px 24px',
+        display: 'flex',
+        flexDirection: 'column'
+      }
+    },
+      React.createElement('div', {
+        className: 'bulk-edit-info-row',
+        style: {
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          marginBottom: 8,
+          fontSize: '0.76rem',
+          color: 'var(--text-secondary)',
+          flexShrink: 0,
+          gap: 12,
+          flexWrap: 'wrap'
+        }
+      },
+        React.createElement('span', { style: { fontWeight: 600 } }, totalRowsText),
+        editingStatusText && React.createElement('span', { style: { fontWeight: 600, color: 'var(--primary, #059669)' } }, editingStatusText),
+        React.createElement('span', null, guidanceText)
+      ),
+      React.createElement('div', {
+        style: { flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }
+      },
+        React.createElement(Grid || CompactEditableGrid, Object.assign({}, gridProps, {
+          maxHeight: '100%'
+        }))
+      ),
+      datalistId && React.createElement('datalist', { id: datalistId },
+        categories.map(c => React.createElement('option', { key: c, value: c }))
+      )
+    );
+  }
+
+  function BulkEditFooter({
+    modifiedCount = 0,
+    markedDeleteCount = 0,
+    onClose,
+    cancelLabel = 'Cancel',
+    onReviewSave,
+    saveLabel = '🔍 Review & Save Changes',
+    savingLabel = '⏳ Checking...',
+    saving = false,
+    saveDisabled = false
+  }) {
+    const activeModified = Math.max(0, modifiedCount);
+    return React.createElement('div', {
+      className: 'bulk-edit-footer',
+      style: {
+        padding: '12px 24px',
+        borderTop: '1px solid var(--border)',
+        background: 'var(--bg-card-header, var(--bg-card))',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        flexShrink: 0
+      }
+    },
+      React.createElement('div', { style: { fontSize: '0.82rem', color: 'var(--text-secondary)', fontWeight: 500 } },
+        (activeModified > 0 || markedDeleteCount > 0)
+          ? `✏️ ${activeModified} modified • 📁 ${markedDeleteCount} marked for archiving`
+          : 'No modifications made yet. Click any cell to edit or mark rows for archiving.'
+      ),
+      React.createElement('div', { style: { display: 'flex', gap: 10, alignItems: 'center' } },
+        React.createElement('button', {
+          type: 'button',
+          className: 'btn btn-ghost',
+          onClick: onClose,
+          disabled: saving
+        }, cancelLabel),
+        React.createElement('button', {
+          type: 'button',
+          className: 'btn btn-primary',
+          disabled: saving || saveDisabled,
+          onClick: onReviewSave,
+          style: { fontWeight: 700 }
+        }, saving ? savingLabel : saveLabel)
+      )
+    );
+  }
+
+  function BulkEditWorkspace({
+    headerProps,
+    toolbarProps,
+    errorMsg,
+    tableProps,
+    footerProps,
+    children
+  }) {
+    return React.createElement('div', {
+      className: 'bulk-edit-fullscreen-workspace',
+      style: {
+        position: 'fixed',
+        inset: 0,
+        zIndex: 1050,
+        width: '100vw',
+        height: '100vh',
+        display: 'flex',
+        flexDirection: 'column',
+        background: 'var(--bg-body, var(--bg-primary, #f8fafc))',
+        color: 'var(--text-primary)',
+        overflow: 'hidden'
+      }
+    },
+      React.createElement(BulkEditHeader, headerProps),
+      React.createElement(BulkEditToolbar, toolbarProps),
+      errorMsg && React.createElement('div', {
+        style: {
+          background: 'rgba(239, 68, 68, 0.1)',
+          color: '#dc2626',
+          padding: '10px 24px',
+          borderBottom: '1px solid rgba(239, 68, 68, 0.25)',
+          fontSize: '0.82rem',
+          fontWeight: 600,
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          flexShrink: 0
+        }
+      }, '⚠️ ', errorMsg),
+      React.createElement(BulkEditTable, tableProps),
+      React.createElement(BulkEditFooter, footerProps),
+      children
+    );
+  }
+
   function InventoryBulkEditModal({ products = [], categories = [], onClose, onSuccess }) {
     const [searchQuery, setSearchQuery] = useState('');
     const [selectedCategory, setSelectedCategory] = useState('ALL');
@@ -4464,145 +4705,55 @@
       }
     };
 
-    return React.createElement('div', {
-      className: 'modal-backdrop',
-      style: {
-        position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-        background: 'rgba(15, 23, 42, 0.65)', backdropFilter: 'blur(4px)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100, padding: 16
+    return React.createElement(BulkEditWorkspace, {
+      headerProps: {
+        icon: '📝',
+        title: 'Bulk Inventory Edit & Stock Reconciliation',
+        subtitle: 'Reconcile physical stock counts, adjust prices, categories, and min stock levels. All stock changes generate authoritative Stock Movement records.',
+        onClose: onClose
       },
-      onClick: (e) => { if (e.target === e.currentTarget) onClose(); }
-    },
-      React.createElement('div', {
-        className: 'card',
-        style: {
-          width: '95vw', maxWidth: 1250, maxHeight: '92vh',
-          display: 'flex', flexDirection: 'column', padding: 0,
-          background: 'var(--bg-card)', borderRadius: 14, overflow: 'hidden', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.3)'
+      toolbarProps: {
+        searchQuery: searchQuery,
+        onSearchChange: setSearchQuery,
+        searchPlaceholder: '🔍 Search product name, HSN, barcode...',
+        selectedCategory: selectedCategory,
+        onCategoryChange: setSelectedCategory,
+        categories: categories,
+        showAdvanced: showAdvanced,
+        onToggleAdvanced: () => setShowAdvanced(!showAdvanced),
+        advancedLabel: 'Show Advanced Columns (SKU, Barcode)',
+        displayedCount: displayedRows.length,
+        totalCount: rows.length,
+        modifiedCount: changedProductIds.length
+      },
+      errorMsg: errorMsg,
+      tableProps: {
+        totalRowsText: `${displayedRows.length} rows total`,
+        editingStatusText: changedProductIds.length > 0 ? `${changedProductIds.length} modified` : null,
+        datalistId: 'inv-bulk-cat-list',
+        categories: categories,
+        gridProps: {
+          columns: invColumns,
+          rows: displayedRows,
+          onChangeRow: updateRow,
+          onToggleRowDeletion: toggleMarkDelete,
+          isRowMarkedForDeletion: isRowMarkedForDeletion,
+          modifiedTracker: modifiedTracker,
+          showAdvanced: showAdvanced,
+          canAddRows: false,
+          canDeleteRows: false,
+          emptyMessage: 'No inventory products found.'
         }
       },
-        // Modal Header
-        React.createElement('div', {
-          style: {
-            padding: '16px 24px', borderBottom: '1px solid var(--border)',
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--bg-card-header)'
-          }
-        },
-          React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 10 } },
-            React.createElement('span', { style: { fontSize: '1.4rem' } }, '📝'),
-            React.createElement('div', null,
-              React.createElement('h3', { style: { margin: 0, fontSize: '1.15rem', fontWeight: 700 } }, 'Bulk Inventory Edit & Stock Reconciliation'),
-              React.createElement('div', { style: { fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 2 } },
-                'Reconcile physical stock counts, adjust prices, categories, and min stock levels. All stock changes generate authoritative Stock Movement records.'
-              )
-            )
-          ),
-          React.createElement('button', {
-            className: 'btn btn-ghost btn-sm',
-            onClick: onClose,
-            style: { fontSize: '1.2rem', padding: '4px 10px' }
-          }, '✕')
-        ),
-
-        // Filter & Toolbar
-        React.createElement('div', {
-          style: {
-            padding: '10px 20px', borderBottom: '1px solid var(--border)',
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10,
-            background: 'var(--bg-secondary, rgba(0,0,0,0.02))'
-          }
-        },
-          React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', flex: 1 } },
-            React.createElement('input', {
-              type: 'text',
-              placeholder: '🔍 Search product name, HSN, barcode...',
-              className: 'form-control form-control-sm',
-              style: { maxWidth: 260 },
-              value: searchQuery,
-              onChange: (e) => setSearchQuery(e.target.value)
-            }),
-            React.createElement('select', {
-              className: 'form-control form-control-sm',
-              style: { width: 'auto' },
-              value: selectedCategory,
-              onChange: (e) => setSelectedCategory(e.target.value)
-            },
-              React.createElement('option', { value: 'ALL' }, 'All Categories'),
-              categories.map(c => React.createElement('option', { key: c, value: c }, c))
-            ),
-            React.createElement('label', {
-              style: { display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', userSelect: 'none', margin: 0, fontSize: '0.8rem', fontWeight: 500 }
-            },
-              React.createElement('input', {
-                type: 'checkbox',
-                checked: showAdvanced,
-                onChange: () => setShowAdvanced(!showAdvanced)
-              }),
-              'Show Advanced Columns (SKU, Barcode)'
-            )
-          ),
-          React.createElement('div', { style: { fontSize: '0.8rem', color: 'var(--text-secondary)' } },
-            `Showing ${displayedRows.length} of ${rows.length} products (${changedProductIds.length} modified)`
-          )
-        ),
-
-        // Error message banner
-        errorMsg && React.createElement('div', {
-          style: {
-            background: 'rgba(239, 68, 68, 0.1)', color: '#dc2626', padding: '10px 20px',
-            borderBottom: '1px solid rgba(239, 68, 68, 0.25)', fontSize: '0.82rem', fontWeight: 600,
-            display: 'flex', alignItems: 'center', gap: 8
-          }
-        }, '⚠️ ', errorMsg),
-
-        // Grid Container
-        React.createElement('div', {
-          style: { flex: 1, overflow: 'hidden', padding: '12px 20px', display: 'flex', flexDirection: 'column' }
-        },
-          React.createElement(Grid || CompactEditableGrid, {
-            columns: invColumns,
-            rows: displayedRows,
-            onChangeRow: updateRow,
-            onToggleRowDeletion: toggleMarkDelete,
-            isRowMarkedForDeletion: isRowMarkedForDeletion,
-            modifiedTracker: modifiedTracker,
-            showAdvanced: showAdvanced,
-            canAddRows: false,
-            canDeleteRows: false,
-            maxHeight: 'calc(80vh - 180px)',
-            emptyMessage: 'No inventory products found.'
-          }),
-          React.createElement('datalist', { id: 'inv-bulk-cat-list' },
-            categories.map(c => React.createElement('option', { key: c, value: c }))
-          )
-        ),
-
-        // Footer
-        React.createElement('div', {
-          style: {
-            padding: '14px 24px', borderTop: '1px solid var(--border)', background: 'var(--bg-card-header)',
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between'
-          }
-        },
-          React.createElement('div', { style: { fontSize: '0.82rem', color: 'var(--text-secondary)' } },
-            (changedProductIds.length > 0 || markedDeleteIds.length > 0)
-              ? `✏️ ${changedProductIds.filter(id => !markedDeleteIds.includes(id)).length} modified • 📁 ${markedDeleteIds.length} marked for archiving`
-              : 'No modifications made yet. Click any cell to edit or mark rows for archiving.'
-          ),
-          React.createElement('div', { style: { display: 'flex', gap: 10, alignItems: 'center' } },
-            React.createElement('button', {
-              className: 'btn btn-ghost',
-              onClick: onClose,
-              disabled: saving
-            }, 'Cancel'),
-            React.createElement('button', {
-              className: 'btn btn-primary',
-              disabled: saving || (changedProductIds.length === 0 && markedDeleteIds.length === 0),
-              onClick: handlePreSaveCheck,
-              style: { fontWeight: 700 }
-            }, saving ? '⏳ Checking...' : '🔍 Review & Save Changes')
-          )
-        ),
+      footerProps: {
+        modifiedCount: changedProductIds.filter(id => !markedDeleteIds.includes(id)).length,
+        markedDeleteCount: markedDeleteIds.length,
+        onClose: onClose,
+        onReviewSave: handlePreSaveCheck,
+        saving: saving,
+        saveDisabled: changedProductIds.length === 0 && markedDeleteIds.length === 0
+      }
+    },
 
         // Review Diff Confirmation Modal
         showReviewModal && React.createElement('div', {
@@ -4736,7 +4887,6 @@
             )
           )
         )
-      )
     );
   }
 
@@ -5156,167 +5306,74 @@
       }
     };
 
-    return React.createElement('div', {
-      className: 'modal-backdrop',
-      style: {
-        position: 'fixed', top: 0, left: 0, right: 0, bottom: 0,
-        background: 'rgba(15, 23, 42, 0.65)', backdropFilter: 'blur(4px)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1100, padding: 16
+    return React.createElement(BulkEditWorkspace, {
+      headerProps: {
+        icon: '📝',
+        title: 'Product Master Bulk Edit',
+        subtitle: 'Edit multiple product records directly across prices, categories, HSN, tax, and inventory settings.',
+        onClose: handleRequestClose
       },
-      onClick: (e) => { if (e.target === e.currentTarget) handleRequestClose(); }
-    },
-      React.createElement('div', {
-        className: 'card',
-        style: {
-          width: '95vw', maxWidth: 1250, maxHeight: '92vh',
-          display: 'flex', flexDirection: 'column', padding: 0,
-          background: 'var(--bg-card)', borderRadius: 14, overflow: 'hidden', boxShadow: '0 20px 25px -5px rgba(0, 0, 0, 0.3)'
-        }
-      },
-        // Modal Header
-        React.createElement('div', {
-          style: {
-            padding: '16px 24px', borderBottom: '1px solid var(--border)',
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between', background: 'var(--bg-card-header)'
-          }
-        },
-          React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 10 } },
-            React.createElement('span', { style: { fontSize: '1.4rem' } }, '📝'),
-            React.createElement('div', null,
-              React.createElement('h3', { style: { margin: 0, fontSize: '1.15rem', fontWeight: 700 } }, 'Product Master Bulk Edit'),
-              React.createElement('div', { style: { fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 2 } },
-                'Edit multiple product records directly across prices, categories, HSN, tax, and inventory settings.'
-              )
-            )
+      toolbarProps: {
+        searchQuery: searchQuery,
+        onSearchChange: setSearchQuery,
+        searchPlaceholder: '🔍 Search product name, HSN, barcode...',
+        selectedCategory: selectedCategory,
+        onCategoryChange: setSelectedCategory,
+        categories: categories,
+        includeUncategorized: true,
+        extraFilters: React.createElement(React.Fragment, null,
+          React.createElement('select', {
+            className: 'form-control form-control-sm',
+            style: { width: 'auto' },
+            value: inventoryFilter,
+            onChange: (e) => setInventoryFilter(e.target.value)
+          },
+            React.createElement('option', { value: 'ALL' }, 'All Status'),
+            React.createElement('option', { value: 'IN_INVENTORY' }, '📦 In Inventory'),
+            React.createElement('option', { value: 'NOT_IN_INVENTORY' }, '📄 Catalog Only')
           ),
           React.createElement('button', {
-            className: 'btn btn-ghost btn-sm',
-            onClick: handleRequestClose,
-            style: { fontSize: '1.2rem', padding: '4px 10px' }
-          }, '✕')
+            type: 'button',
+            className: `btn ${needsSetupOnly ? 'btn-primary' : 'btn-outline'} btn-sm`,
+            onClick: () => setNeedsSetupOnly(!needsSetupOnly),
+            style: { display: 'flex', alignItems: 'center', gap: 4 }
+          }, `⚠️ Needs Setup (${needsSetupCount})`)
         ),
-
-        // Filter & Toolbar
-        React.createElement('div', {
-          style: {
-            padding: '10px 20px', borderBottom: '1px solid var(--border)',
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10,
-            background: 'var(--bg-secondary, rgba(0,0,0,0.02))'
-          }
-        },
-          React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', flex: 1 } },
-            React.createElement('input', {
-              type: 'text',
-              placeholder: '🔍 Search product name, HSN, barcode...',
-              className: 'form-control form-control-sm',
-              style: { maxWidth: 240 },
-              value: searchQuery,
-              onChange: (e) => setSearchQuery(e.target.value)
-            }),
-            React.createElement('select', {
-              className: 'form-control form-control-sm',
-              style: { width: 'auto' },
-              value: selectedCategory,
-              onChange: (e) => setSelectedCategory(e.target.value)
-            },
-              React.createElement('option', { value: 'ALL' }, 'All Categories'),
-              React.createElement('option', { value: 'UNCATEGORIZED' }, '⚠️ UNCATEGORIZED'),
-              categories.map(c => React.createElement('option', { key: c, value: c }, c))
-            ),
-            React.createElement('select', {
-              className: 'form-control form-control-sm',
-              style: { width: 'auto' },
-              value: inventoryFilter,
-              onChange: (e) => setInventoryFilter(e.target.value)
-            },
-              React.createElement('option', { value: 'ALL' }, 'All Status'),
-              React.createElement('option', { value: 'IN_INVENTORY' }, '📦 In Inventory'),
-              React.createElement('option', { value: 'NOT_IN_INVENTORY' }, '📄 Catalog Only')
-            ),
-            React.createElement('button', {
-              className: `btn ${needsSetupOnly ? 'btn-primary' : 'btn-outline'} btn-sm`,
-              onClick: () => setNeedsSetupOnly(!needsSetupOnly),
-              style: { display: 'flex', alignItems: 'center', gap: 4 }
-            }, `⚠️ Needs Setup (${needsSetupCount})`),
-            React.createElement('label', {
-              style: { display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer', userSelect: 'none', margin: 0, fontSize: '0.8rem', fontWeight: 500 }
-            },
-              React.createElement('input', {
-                type: 'checkbox',
-                checked: showAdvanced,
-                onChange: () => setShowAdvanced(!showAdvanced)
-              }),
-              'Show Advanced Columns (SKU, Barcode)'
-            )
-          ),
-          React.createElement('div', { style: { fontSize: '0.8rem', color: 'var(--text-secondary)' } },
-            `Showing ${filteredRows.length} of ${products.length} products (${changedProductIds.length} modified)`
-          )
-        ),
-
-        // Error message banner
-        errorMsg && React.createElement('div', {
-          style: {
-            background: 'rgba(239, 68, 68, 0.1)', color: '#dc2626', padding: '10px 20px',
-            borderBottom: '1px solid rgba(239, 68, 68, 0.25)', fontSize: '0.82rem', fontWeight: 600,
-            display: 'flex', alignItems: 'center', gap: 8
-          }
-        }, '⚠️ ', errorMsg),
-
-        // Grid Container
-        React.createElement('div', {
-          style: { flex: 1, overflow: 'hidden', padding: '12px 20px', display: 'flex', flexDirection: 'column' }
-        },
-          React.createElement('div', {
-            style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6, fontSize: '0.75rem', color: 'var(--text-secondary)' }
-          },
-            React.createElement('span', null, `${filteredRows.length} rows total`),
-            React.createElement('span', null, '💡 Tip: Arrow keys navigate cells. Enter moves down. Paste (Ctrl+V / ⌘V) supports Excel / Sheets.')
-          ),
-          React.createElement(Grid || CompactEditableGrid, {
-            columns: masterBulkEditColumns,
-            rows: filteredRows,
-            onChangeRow: updateRow,
-            onToggleRowDeletion: toggleMarkDelete,
-            isRowMarkedForDeletion: isRowMarkedForDeletion,
-            modifiedTracker: modifiedTracker,
-            showAdvanced: showAdvanced,
-            canAddRows: false,
-            canDeleteRows: false,
-            maxHeight: 'calc(80vh - 180px)',
-            emptyMessage: 'No products match the selected criteria.'
-          }),
-          React.createElement('datalist', { id: 'pm-bulk-cat-list' },
-            categories.map(c => React.createElement('option', { key: c, value: c }))
-          )
-        ),
-
-        // Footer
-        React.createElement('div', {
-          style: {
-            padding: '14px 24px', borderTop: '1px solid var(--border)', background: 'var(--bg-card-header)',
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between'
-          }
-        },
-          React.createElement('div', { style: { fontSize: '0.82rem', color: 'var(--text-secondary)' } },
-            (changedProductIds.length > 0 || markedDeleteIds.length > 0)
-              ? `✏️ ${changedProductIds.filter(id => !markedDeleteIds.includes(id)).length} modified • 📁 ${markedDeleteIds.length} marked for archiving`
-              : 'No modifications made yet. Click any cell to edit or mark rows for archiving.'
-          ),
-          React.createElement('div', { style: { display: 'flex', gap: 10, alignItems: 'center' } },
-            React.createElement('button', {
-              className: 'btn btn-ghost',
-              onClick: handleRequestClose,
-              disabled: saving
-            }, 'Cancel'),
-            React.createElement('button', {
-              className: 'btn btn-primary',
-              disabled: saving || (changedProductIds.length === 0 && markedDeleteIds.length === 0),
-              onClick: handlePreSaveCheck,
-              style: { fontWeight: 700 }
-            }, saving ? '⏳ Checking...' : '🔍 Review & Save Changes')
-          )
-        ),
+        showAdvanced: showAdvanced,
+        onToggleAdvanced: () => setShowAdvanced(!showAdvanced),
+        advancedLabel: 'Show Advanced Columns (SKU, Barcode)',
+        displayedCount: filteredRows.length,
+        totalCount: products.length,
+        modifiedCount: changedProductIds.length
+      },
+      errorMsg: errorMsg,
+      tableProps: {
+        totalRowsText: `${filteredRows.length} rows total`,
+        editingStatusText: changedProductIds.length > 0 ? `${changedProductIds.length} modified` : null,
+        datalistId: 'pm-bulk-cat-list',
+        categories: categories,
+        gridProps: {
+          columns: masterBulkEditColumns,
+          rows: filteredRows,
+          onChangeRow: updateRow,
+          onToggleRowDeletion: toggleMarkDelete,
+          isRowMarkedForDeletion: isRowMarkedForDeletion,
+          modifiedTracker: modifiedTracker,
+          showAdvanced: showAdvanced,
+          canAddRows: false,
+          canDeleteRows: false,
+          emptyMessage: 'No products match the selected criteria.'
+        }
+      },
+      footerProps: {
+        modifiedCount: changedProductIds.filter(id => !markedDeleteIds.includes(id)).length,
+        markedDeleteCount: markedDeleteIds.length,
+        onClose: handleRequestClose,
+        onReviewSave: handlePreSaveCheck,
+        saving: saving,
+        saveDisabled: changedProductIds.length === 0 && markedDeleteIds.length === 0
+      }
+    },
 
         // Review Diff Confirmation Modal
         showReviewModal && React.createElement('div', {
@@ -5487,7 +5544,6 @@
             )
           )
         )
-      )
     );
   }
 

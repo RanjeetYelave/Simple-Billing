@@ -150,12 +150,17 @@ runTest('2.7 Both Inventory and Product Master Bulk Edit configure multiline for
 // ═══════════════════════════════════════════════════════════════════
 // SECTION 3: MODAL LAYOUT & DIMENSIONS MATCHING INVENTORY BULK EDIT
 // ═══════════════════════════════════════════════════════════════════
-console.log('\n[SECTION 3] Centered Modal Architecture Matching Screenshot 1');
+console.log('\n[SECTION 3] Unified Full-Screen BulkEditWorkspace Architecture');
 
-runTest('3.1 Modal card uses 95vw, maxWidth 1250px, maxHeight 92vh, borderRadius 14', () => {
-  assert(piSrc.includes("width: '95vw', maxWidth: 1250, maxHeight: '92vh'"), 'ProductMasterBulkEditModal must use 95vw, maxWidth 1250, maxHeight 92vh');
-  assert(piSrc.includes("borderRadius: 14"), 'ProductMasterBulkEditModal must have borderRadius 14');
-  assert(piSrc.includes("background: 'rgba(15, 23, 42, 0.65)', backdropFilter: 'blur(4px)'"), 'Must use backdrop filter blur');
+runTest('3.1 Full-screen BulkEditWorkspace uses 100vw x 100vh and shared components for both Product and Inventory', () => {
+  assert(piSrc.includes('function BulkEditWorkspace('), 'BulkEditWorkspace must be defined');
+  assert(piSrc.includes('function BulkEditHeader('), 'BulkEditHeader must be defined');
+  assert(piSrc.includes('function BulkEditToolbar('), 'BulkEditToolbar must be defined');
+  assert(piSrc.includes('function BulkEditTable('), 'BulkEditTable must be defined');
+  assert(piSrc.includes('function BulkEditFooter('), 'BulkEditFooter must be defined');
+  assert(piSrc.includes("width: '100vw'") && piSrc.includes("height: '100vh'"), 'BulkEditWorkspace must use 100vw x 100vh');
+  assert(piSrc.includes('bulk-edit-fullscreen-workspace'), 'BulkEditWorkspace must have bulk-edit-fullscreen-workspace class');
+  assert((piSrc.match(/React\.createElement\(BulkEditWorkspace,/g) || []).length >= 2, 'Both InventoryBulkEditModal and ProductMasterBulkEditModal must use BulkEditWorkspace');
 });
 
 runTest('3.2 Modal header displays icon, title, and descriptive subtitle', () => {
@@ -164,7 +169,7 @@ runTest('3.2 Modal header displays icon, title, and descriptive subtitle', () =>
 });
 
 runTest('3.3 Modal toolbar includes search, categories, status filter, needs setup, and advanced columns', () => {
-  assert(piSrc.includes("placeholder: '🔍 Search product name, HSN, barcode...'"), 'Search placeholder must match specification');
+  assert(piSrc.includes("'🔍 Search product name, HSN, barcode...'"), 'Search placeholder must match specification');
   assert(piSrc.includes("'All Categories'"), 'Category selector must include All Categories');
   assert(piSrc.includes("'⚠️ UNCATEGORIZED'"), 'Category selector must include UNCATEGORIZED option');
   assert(piSrc.includes("'All Status'"), 'Status filter must include All Status');
@@ -172,7 +177,7 @@ runTest('3.3 Modal toolbar includes search, categories, status filter, needs set
   assert(piSrc.includes("'📄 Catalog Only'"), 'Status filter must include Catalog Only');
   assert(piSrc.includes("Needs Setup ("), 'Needs Setup button must display count');
   assert(piSrc.includes("'Show Advanced Columns (SKU, Barcode)'"), 'Advanced columns toggle checkbox must be present in toolbar');
-  assert(piSrc.includes("`Showing ${displayedRows.length} of ${rows.length} products (${changedProductIds.length} modified)`"),
+  assert(piSrc.includes("`Showing ${displayedCount} of ${totalCount} products (${modifiedCount} modified)`"),
     'Toolbar must display accurate visible/total product and modification counts');
 });
 

@@ -19,6 +19,10 @@ on:
       - PREPROD
   workflow_dispatch:
 
+concurrency:
+  group: ci-java-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
   checks: write
@@ -44,7 +48,11 @@ jobs:
         env:
           MAVEN_OPTS: "-Xmx3072m"
         run: |
-          mvn clean test --batch-mode
+          mvn clean test --batch-mode \
+            -Dmaven.artifact.threads=2 \
+            -Daether.connector.http.retryHandler.count=5 \
+            -Dmaven.wagon.http.retryHandler.count=5 \
+            -Dhttp.keepAlive=false
 
       - name: Generate JaCoCo Coverage Report
         if: always()

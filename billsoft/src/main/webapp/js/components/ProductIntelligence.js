@@ -895,6 +895,8 @@
     // Product Search Autocomplete inside workspace
     const [searchQuery, setSearchQuery] = useState('');
     const [showSearchDropdown, setShowSearchDropdown] = useState(false);
+    const [supplierFilter, setSupplierFilter] = useState('ALL');
+    const [showForecastDrawer, setShowForecastDrawer] = useState(false);
 
     // PO Options
     const [expectedDeliveryDate, setExpectedDeliveryDate] = useState(
@@ -2542,6 +2544,22 @@
                       )
                     )
                   ),
+                  React.createElement('select', {
+                    id: 'order-workspace-supplier-filter',
+                    className: 'input',
+                    style: { width: 190, fontSize: '0.85rem', padding: '8px 10px' },
+                    value: supplierFilter,
+                    onChange: e => setSupplierFilter(e.target.value)
+                  },
+                    React.createElement('option', { value: 'ALL' }, 'All Suppliers'),
+                    (partiesList || []).map(p => React.createElement('option', { key: p.id, value: String(p.id) }, p.name))
+                  ),
+                  React.createElement('button', {
+                    id: 'btn-add-from-forecast',
+                    className: 'btn btn-secondary',
+                    style: { whiteSpace: 'nowrap', fontSize: '0.85rem', padding: '8px 14px' },
+                    onClick: () => setShowForecastDrawer(v => !v)
+                  }, showForecastDrawer ? 'Hide Forecast' : 'Add from Forecast'),
 
                   // Create New Product Button
                   React.createElement('button', {

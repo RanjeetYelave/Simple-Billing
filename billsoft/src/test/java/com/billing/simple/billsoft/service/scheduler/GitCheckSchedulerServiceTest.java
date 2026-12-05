@@ -117,7 +117,7 @@ public class GitCheckSchedulerServiceTest {
         scheduler.setLicenseSupplier(() -> lifetimeLic);
 
         Duration interval = scheduler.calculateLicenseInterval(lifetimeLic);
-        assertEquals(Duration.ofDays(30), interval, "Normal lifetime license must use 30-day policy");
+        assertEquals(Duration.ofDays(1), interval, "Normal lifetime license must use daily 24h policy");
 
         AtomicInteger callCount = new AtomicInteger(0);
         scheduler.registerHandler(CheckType.LICENSE, (type, etag) -> {
@@ -128,17 +128,13 @@ public class GitCheckSchedulerServiceTest {
         scheduler.triggerCheck(CheckType.LICENSE, false);
         assertEquals(1, callCount.get());
 
-        // Same day 3 hours later: not due
+        // Same day 3 hours later (20:30 IST): not due
         testClock.advance(Duration.ofHours(3));
-        assertFalse(scheduler.isCheckDue(CheckType.LICENSE), "Lifetime license should NOT be due again after 3 hours");
+        assertFalse(scheduler.isCheckDue(CheckType.LICENSE), "Daily license should NOT be due again on same calendar day");
 
-        // Next calendar day (+21 hours): still not due under 30-day policy
+        // Next calendar day (+21 hours): due
         testClock.advance(Duration.ofHours(21));
-        assertFalse(scheduler.isCheckDue(CheckType.LICENSE), "Lifetime license should NOT be due after 1 day");
-
-        // After 30 days total (+29 days): due
-        testClock.advance(Duration.ofDays(29));
-        assertTrue(scheduler.isCheckDue(CheckType.LICENSE), "Lifetime license MUST be due after 30 days");
+        assertTrue(scheduler.isCheckDue(CheckType.LICENSE), "Daily license MUST be due on next calendar day");
     }
 
     @Test
@@ -150,7 +146,7 @@ public class GitCheckSchedulerServiceTest {
         subLic.setExpiresAt(testClock.instant().plus(Duration.ofDays(60)));
 
         Duration interval = scheduler.calculateLicenseInterval(subLic);
-        assertEquals(Duration.ofDays(15), interval, "Normal subscription license must check every 15 days");
+        assertEquals(Duration.ofDays(1), interval, "Normal subscription license must check daily");
     }
 
     @Test
@@ -162,7 +158,7 @@ public class GitCheckSchedulerServiceTest {
         subLic.setExpiresAt(testClock.instant().plus(Duration.ofDays(5)));
 
         Duration interval = scheduler.calculateLicenseInterval(subLic);
-        assertEquals(Duration.ofHours(24), interval, "Approaching expiry must escalate check interval to 24 hours");
+        assertEquals(Duration.ofHours(1), interval, "Approaching expiry must escalate check interval to 1 hour");
     }
 
     @Test
@@ -181,26 +177,26 @@ public class GitCheckSchedulerServiceTest {
         subLic.setEmi(emi);
 
         Duration interval = scheduler.calculateLicenseInterval(subLic);
-        assertEquals(Duration.ofHours(24), interval, "Overdue EMI must escalate check interval to 24 hours");
+        assertEquals(Duration.ofHours(1), interval, "Overdue EMI must escalate check interval to 1 hour");
     }
 
     @Test
     void testAppUpdates_EnforcesDailyCalendarInterval() {
         Duration interval = scheduler.calculateInterval(CheckType.APP_UPDATES);
-        assertEquals(Duration.ofHours(72), interval, "App updates interval must be 72 hours (3 days)");
+        assertEquals(Duration.ofHours(24), interval, "App updates interval must be daily (24 hours)");
 
         scheduler.registerHandler(CheckType.APP_UPDATES, (type, etag) -> GitCheckExecutionResult.success("update-manifest-etag"));
         scheduler.triggerCheck(CheckType.APP_UPDATES, false);
 
         assertFalse(scheduler.isCheckDue(CheckType.APP_UPDATES));
 
-        // 3 hours later: still not due
+        // 3 hours later (20:30 IST, same calendar day): still not due
         testClock.advance(Duration.ofHours(3));
-        assertFalse(scheduler.isCheckDue(CheckType.APP_UPDATES), "Updates should not be due again after 3 hours");
+        assertFalse(scheduler.isCheckDue(CheckType.APP_UPDATES), "Updates should not be due again on same calendar day");
 
-        // 72 hours total (+69 hours): due
-        testClock.advance(Duration.ofHours(69));
-        assertTrue(scheduler.isCheckDue(CheckType.APP_UPDATES), "Updates must be due after 72 hours");
+        // Next calendar day (+21 hours): due
+        testClock.advance(Duration.ofHours(21));
+        assertTrue(scheduler.isCheckDue(CheckType.APP_UPDATES), "Updates must be due on next calendar day");
     }
 
     @Test

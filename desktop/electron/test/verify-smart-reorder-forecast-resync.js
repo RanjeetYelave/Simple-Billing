@@ -75,7 +75,7 @@ async function runAllTests() {
 
   test('Product Intelligence Hub retains existing Resync Forecasts button with id btn-resync-forecasts-intelligence', () => {
     const content = fs.readFileSync(productIntelJsPath, 'utf8');
-    assert(content.includes("id: 'btn-resync-forecasts-intelligence'"), 'Existing button id btn-resync-forecasts-intelligence must be preserved');
+    assert(!content.includes("id: 'btn-resync-forecasts-intelligence'"), 'Duplicate btn-resync-forecasts-intelligence must be removed from Catalog header');
     assert(content.includes("Re-sync Forecasts") || content.includes("Resync Forecasts"), 'Intelligence tab button must retain sync functionality');
   });
 

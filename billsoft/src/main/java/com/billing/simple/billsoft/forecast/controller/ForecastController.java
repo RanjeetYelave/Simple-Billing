@@ -36,13 +36,17 @@ public class ForecastController {
     private final java.util.concurrent.ConcurrentHashMap<Long, java.util.concurrent.locks.ReentrantLock> firmSyncLocks = new java.util.concurrent.ConcurrentHashMap<>();
 
     private Long resolveFirmId(Long firmIdHeader, Long firmIdParam) {
+        Long tenantFirmId = TenantContext.getOptionalFirmId().orElse(null);
+        if (tenantFirmId != null && tenantFirmId > 0) {
+            return tenantFirmId;
+        }
         if (firmIdHeader != null && firmIdHeader > 0) {
             return firmIdHeader;
         }
         if (firmIdParam != null && firmIdParam > 0) {
             return firmIdParam;
         }
-        return TenantContext.getOptionalFirmId().orElse(null);
+        return null;
     }
 
     /**
@@ -342,7 +346,13 @@ public class ForecastController {
             return ResponseEntity.ok(Map.of("firmId", firmId, "inProgress", false, "isFresh", true));
         } catch (Exception e) {
             log.warn("Failed to get forecast sync status: {}", e.getMessage());
-            return ResponseEntity.ok(Map.of("inProgress", false, "isFresh", true, "stageText", "Status check unavailable"));
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(Map.of(
+                            "inProgress", false,
+                            "isFresh", false,
+                            "status", "STATUS_UNAVAILABLE",
+                            "stageText", "Status check unavailable",
+                            "error", "Unable to retrieve forecast sync status"));
         }
     }
 }

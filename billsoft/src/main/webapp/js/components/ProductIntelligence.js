@@ -2426,8 +2426,8 @@
         onClick: () => { if (!orderExecuting) setShowOrderWorkspace(false); }
       },
         React.createElement('div', {
-          className: 'modal-content card',
-          style: { maxWidth: 1080, width: '96%', maxHeight: '92vh', margin: '30px auto', padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' },
+          className: 'modal-content card order-products-fullscreen-workspace',
+          style: { width: '100vw', height: '100vh', maxWidth: '100vw', maxHeight: '100vh', margin: 0, borderRadius: 0, padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' },
           onClick: e => e.stopPropagation()
         },
           // Modal Header
@@ -6598,14 +6598,6 @@
             },
             style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 500, fontSize: '0.78rem', padding: '4px 8px' }
           }, 'Export CSV'),
-
-          hubTab === 'INTELLIGENCE' && React.createElement('button', {
-            id: 'btn-resync-forecasts-intelligence',
-            className: 'btn btn-outline btn-sm',
-            onClick: handleSync,
-            disabled: syncing,
-            style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 500, fontSize: '0.78rem', padding: '4px 8px' }
-          }, syncing ? 'Computing...' : 'Re-sync Forecasts'),
 
           hubTab === 'INTELLIGENCE' && React.createElement('button', {
             id: 'btn-product-master-bulk-edit',

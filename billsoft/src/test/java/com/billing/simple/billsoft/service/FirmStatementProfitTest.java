@@ -10,6 +10,8 @@ import com.billing.simple.billsoft.repo.*;
 import com.billing.simple.billsoft.repositories.PartyPaymentRepository;
 import com.billing.simple.billsoft.repositories.PartyRepository;
 import com.billing.simple.billsoft.repositories.PurchaseOrderRepository;
+import com.billing.simple.billsoft.security.TenantContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -66,6 +68,7 @@ public class FirmStatementProfitTest {
 
     @BeforeEach
     void setUp() {
+        TenantContext.clear();
         MockitoAnnotations.openMocks(this);
 
         firm1 = new FirmDetails();
@@ -80,6 +83,11 @@ public class FirmStatementProfitTest {
 
         when(firmRepo.findById(1L)).thenReturn(Optional.of(firm1));
         when(firmRepo.findById(2L)).thenReturn(Optional.of(firm2));
+    }
+
+    @AfterEach
+    void tearDown() {
+        TenantContext.clear();
     }
 
     private Invoice createInvoice(Long firmId, String invNumber, LocalDate date, InvoiceStatus status) {

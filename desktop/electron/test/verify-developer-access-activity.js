@@ -113,6 +113,9 @@ const healthMatrixBlock = indexHtml.slice(indexHtml.indexOf('function SystemHeal
 assert(!healthMatrixBlock.includes('setStep(2);'), 'SystemHealthMatrix must not use artificial 6-step setTimeout cascade');
 assert(healthMatrixBlock.includes('prefers-reduced-motion: reduce'), 'SystemHealthMatrix must respect reduced-motion preference');
 assert(healthMatrixBlock.includes('scaleX('), 'SystemHealthMatrix must use GPU-composited transform: scaleX');
+assert(devJs.includes('zIndex: 200000'), 'Universal Developer Access modal must render above lock-screen overlay (zIndex >= 200000 > 99999)');
+assert(devJs.includes('bottom: 12') && devJs.includes('right: 16'), 'DeveloperAccessTriggerButton corner mode must anchor subtly in bottom-right');
+assert(indexHtml.includes('{ corner: true }'), 'Lock screens must use subtle corner Developer Access link');
 console.log('  ✓ [PASS] 4: Universal Developer Access, PIN handling, 12h timestamps, grouping, and 6-check animation optimizations verified');
 
 console.log('═══════════════════════════════════════════════════════════════════');

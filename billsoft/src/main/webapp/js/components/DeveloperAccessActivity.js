@@ -1295,6 +1295,15 @@
       if (onClose) onClose();
     };
 
+    useEffect(() => {
+      if (!isOpen) return;
+      const onKeyDown = (e) => {
+        if (e.key === 'Escape') handleClose();
+      };
+      window.addEventListener('keydown', onKeyDown);
+      return () => window.removeEventListener('keydown', onKeyDown);
+    }, [isOpen]);
+
     if (!isOpen) return null;
 
     const handleVerify = async (e) => {
@@ -1331,7 +1340,7 @@
       'data-testid': 'universal-developer-access-modal',
       style: {
         position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.72)', backdropFilter: 'blur(4px)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 20000, padding: 16
+        display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 200000, padding: 16
       },
       onClick: (e) => { if (e.target === e.currentTarget) handleClose(); }
     },
@@ -1388,7 +1397,32 @@
     );
   }
 
-  function DeveloperAccessTriggerButton({ style = {} }) {
+  function DeveloperAccessTriggerButton({ style = {}, corner = false }) {
+    if (corner) {
+      return React.createElement('button', {
+        type: 'button',
+        'data-testid': 'developer-access-btn',
+        onClick: () => global.openDeveloperAccessModal && global.openDeveloperAccessModal(),
+        onMouseEnter: (e) => { e.currentTarget.style.opacity = '1'; },
+        onMouseLeave: (e) => { e.currentTarget.style.opacity = '0.55'; },
+        style: {
+          position: 'fixed',
+          bottom: 12,
+          right: 16,
+          zIndex: 100000,
+          background: 'transparent',
+          border: 'none',
+          padding: '4px 6px',
+          fontSize: '11px',
+          fontWeight: 500,
+          color: 'var(--text-secondary, #94a3b8)',
+          opacity: 0.55,
+          cursor: 'pointer',
+          transition: 'opacity 150ms ease',
+          ...style
+        }
+      }, 'Developer Access');
+    }
     return React.createElement('button', {
       type: 'button',
       'data-testid': 'developer-access-btn',

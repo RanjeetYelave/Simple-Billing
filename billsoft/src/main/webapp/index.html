@@ -41694,11 +41694,9 @@ function PartyDetailModal({
               className: 'login-footer-link',
               onClick: () => window.openRupeeSupportCentre && window.openRupeeSupportCentre({ defaultCategory: 'Forgot password/PIN' })
             }, 'Support Centre')
-          ),
-          window.DeveloperAccessTriggerButton && React.createElement('div', { style: { marginTop: 12, display: 'flex', justifyContent: 'center' } },
-            React.createElement(window.DeveloperAccessTriggerButton, null)
           )
-        )
+        ),
+        window.DeveloperAccessTriggerButton && React.createElement(window.DeveloperAccessTriggerButton, { corner: true })
       );
     }
 
@@ -41816,12 +41814,10 @@ function PartyDetailModal({
                 disabled: loading,
                 style: { flex: (isDismissible || onLogout) ? 2 : 1, padding: '11px', borderRadius: 8, fontWeight: 600 }
               }, loading ? 'Unlocking...' : 'Unlock & Resume')
-            ),
-            window.DeveloperAccessTriggerButton && React.createElement('div', { style: { marginTop: 14, display: 'flex', justifyContent: 'center' } },
-              React.createElement(window.DeveloperAccessTriggerButton, null)
             )
           )
-        )
+        ),
+        window.DeveloperAccessTriggerButton && React.createElement(window.DeveloperAccessTriggerButton, { corner: true })
       );
     }
 

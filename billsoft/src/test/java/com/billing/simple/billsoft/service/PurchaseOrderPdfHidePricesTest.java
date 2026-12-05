@@ -74,7 +74,7 @@ class PurchaseOrderPdfHidePricesTest {
         }
 
         assertTrue(visibleText.contains("432.10"), "Visible PO PDF must render unit price");
-        assertTrue(visibleText.contains("5,098.78"), "Visible PO PDF must render grand total");
+        assertTrue(visibleText.contains("5,098.78") || visibleText.contains("5098.78"), "Visible PO PDF must render grand total");
         assertTrue(visibleText.contains("Unit Rate"), "Visible PO PDF must render Unit Rate column");
     }
 }

@@ -158,9 +158,13 @@ public class Group5ComprehensiveRegressionTest {
     void testEmployeeVerifyAndChangePinFirmScoped() throws Exception {
         appConfigRepository.save(new AppConfig("EMPLOYEE_MODULE_PIN_" + FIRM_A, "1111"));
 
+        appConfigRepository.save(new AppConfig("feature_session_valid-tok",
+                java.time.LocalDateTime.now().plusMinutes(5).toString()));
+
         // Verify PIN for Firm A
         mockMvc.perform(post("/api/employees/verify-pin")
                         .header("X-Firm-Id", FIRM_A.toString())
+                        .header("X-Feature-Lock-Token", "valid-tok")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"pin\":\"1111\"}"))
                 .andExpect(status().isOk());
@@ -168,6 +172,7 @@ public class Group5ComprehensiveRegressionTest {
         // Change PIN for Firm A
         mockMvc.perform(post("/api/employees/change-pin")
                         .header("X-Firm-Id", FIRM_A.toString())
+                        .header("X-Feature-Lock-Token", "valid-tok")
                         .header("X-Employee-Pin", "1111")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"oldPin\":\"1111\",\"newPin\":\"2222\"}"))

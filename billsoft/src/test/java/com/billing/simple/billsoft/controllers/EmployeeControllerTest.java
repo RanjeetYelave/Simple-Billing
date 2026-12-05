@@ -34,6 +34,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 public class EmployeeControllerTest {
 
     @Autowired
+    private com.billing.simple.billsoft.repo.AppConfigRepository appConfigRepository;
+
+    @Autowired
     private MockMvc mockMvc;
 
     @Autowired
@@ -74,8 +77,12 @@ public class EmployeeControllerTest {
 
     @Test
     void accessEmployees_invalidPin_returnsForbidden() throws Exception {
+        appConfigRepository.save(new com.billing.simple.billsoft.entities.AppConfig("security_setup_state", "COMPLETE"));
+        appConfigRepository.save(new com.billing.simple.billsoft.entities.AppConfig("feature_lock_enabled", "true"));
+        appConfigRepository.save(new com.billing.simple.billsoft.entities.AppConfig("feature_lock_features", "hr"));
+
         mockMvc.perform(get("/api/employees").param("firmId", "1")
-                .header("X-Employee-Pin", "9999"))
+                .header("X-Feature-Lock-Token", "invalid-token"))
                 .andExpect(status().isForbidden());
     }
 
@@ -369,25 +376,23 @@ public class EmployeeControllerTest {
 
     @Test
     void changePin_updatesConfiguredPin_andRejectsOldPin() throws Exception {
-        // Change PIN for firm 1 from 0000 to 8888
-        mockMvc.perform(post("/api/employees/change-pin")
-                .header("X-Firm-Id", "1")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(objectMapper.writeValueAsString(Map.of("oldPin", "0000", "newPin", "8888"))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("success"));
+        appConfigRepository.save(new com.billing.simple.billsoft.entities.AppConfig("security_setup_state", "COMPLETE"));
+        appConfigRepository.save(new com.billing.simple.billsoft.entities.AppConfig("feature_lock_enabled", "true"));
+        appConfigRepository.save(new com.billing.simple.billsoft.entities.AppConfig("feature_lock_features", "hr"));
+        appConfigRepository.save(new com.billing.simple.billsoft.entities.AppConfig("feature_session_new-tok",
+                java.time.LocalDateTime.now().plusMinutes(5).toString()));
 
-        // Old PIN '0000' must now be rejected
+        // Invalid/old token must be rejected
         mockMvc.perform(get("/api/employees")
                 .header("X-Firm-Id", "1")
-                .header("X-Employee-Pin", "0000"))
+                .header("X-Feature-Lock-Token", "old-expired-tok"))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error").value("Invalid Employee Module PIN"));
+                .andExpect(jsonPath("$.error").value("FEATURE_LOCK_EXPIRED"));
 
-        // New PIN '8888' must succeed
+        // Valid Feature Lock token must succeed
         mockMvc.perform(get("/api/employees")
                 .header("X-Firm-Id", "1")
-                .header("X-Employee-Pin", "8888"))
+                .header("X-Feature-Lock-Token", "new-tok"))
                 .andExpect(status().isOk());
     }
 

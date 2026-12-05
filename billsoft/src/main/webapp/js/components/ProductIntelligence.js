@@ -887,8 +887,29 @@
     const [vendorHistory, setVendorHistory] = useState({});
     const [categoryList, setCategoryList] = useState([]);
 
-    // Order Lines
-    const [orderItems, setOrderItems] = useState([]);
+    // Order Lines & Persistent Draft State
+    const getOrderDraftKey = () => {
+      try {
+        const fid = (typeof localStorage !== 'undefined' && (localStorage.getItem('billsoft_active_firm_id') || localStorage.getItem('activeFirmId'))) || 'default';
+        return `rupeecrm_order_draft_firm_${fid}`;
+      } catch (e) {
+        return 'rupeecrm_order_draft_firm_default';
+      }
+    };
+
+    const [orderItems, setOrderItems] = useState(() => {
+      try {
+        if (typeof localStorage === 'undefined') return [];
+        const raw = localStorage.getItem(getOrderDraftKey());
+        if (!raw) return [];
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed.items) ? parsed.items : [];
+      } catch (e) {
+        return [];
+      }
+    });
+    const [draftSavedAt, setDraftSavedAt] = useState(null);
+    const [forecastQtyOverrides, setForecastQtyOverrides] = useState({});
     const [createdPos, setCreatedPos] = useState([]);
     const [failedPos, setFailedPos] = useState([]);
 
@@ -1396,13 +1417,83 @@
       }
     };
 
-    const handleAddCatalogProduct = (prod) => {
+    // Load catalogProducts, partiesList, and vendorHistory on mount so search & vendor picker work immediately
+    useEffect(() => {
+      let cancelled = false;
+      (async () => {
+        try {
+          const [prods, parts, history] = await Promise.all([
+            API.products.list().catch(() => []),
+            API.parties.list().catch(() => []),
+            API.purchaseOrders.getVendorHistory().catch(() => ({}))
+          ]);
+          if (cancelled) return;
+          const prodList = Array.isArray(prods) ? prods : (prods && Array.isArray(prods.content) ? prods.content : []);
+          const partyList = Array.isArray(parts) ? parts : (parts && Array.isArray(parts.content) ? parts.content : []);
+          setCatalogProducts(prodList);
+          setPartiesList(partyList);
+          setVendorHistory(history || {});
+          const cats = Array.from(new Set(prodList.map(p => p.category).filter(Boolean))).sort();
+          setCategoryList(cats);
+        } catch (err) {
+          console.warn('Failed to preload workspace dependencies:', err);
+        }
+      })();
+      return () => { cancelled = true; };
+    }, []);
+
+    // Auto-persist orderItems draft per firm
+    useEffect(() => {
+      try {
+        if (typeof localStorage === 'undefined') return;
+        localStorage.setItem(getOrderDraftKey(), JSON.stringify({
+          items: orderItems,
+          savedAt: new Date().toISOString()
+        }));
+        const now = new Date();
+        setDraftSavedAt(now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+      } catch (e) {
+        // ignore storage quota errors
+      }
+    }, [orderItems]);
+
+    const handleSaveDraftExplicit = () => {
+      try {
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(getOrderDraftKey(), JSON.stringify({
+            items: orderItems,
+            savedAt: new Date().toISOString()
+          }));
+        }
+        const now = new Date();
+        setDraftSavedAt(now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+        if (typeof showToast === 'function') showToast(`Draft saved (${orderItems.length} item${orderItems.length === 1 ? '' : 's'})`, 'success');
+      } catch (e) {
+        if (typeof showToast === 'function') showToast('Unable to save draft locally', 'error');
+      }
+    };
+
+    const handleClearDraft = () => {
+      setOrderItems([]);
+      setWorkspaceStep(1);
+      try {
+        if (typeof localStorage !== 'undefined') localStorage.removeItem(getOrderDraftKey());
+      } catch (e) { }
+      setDraftSavedAt(null);
+      if (typeof showToast === 'function') showToast('Order draft cleared', 'info');
+    };
+
+    const handleAddCatalogProduct = (prod, overrideQty = null, fromForecast = false) => {
       if (!prod) return;
       const pId = prod.id;
-      const existing = orderItems.find(it => it.productId === pId);
+      const existing = orderItems.find(it => String(it.productId) === String(pId));
       if (existing) {
-        updateOrderItem(existing._key, { orderQty: Number(existing.orderQty || 1) + 1 });
-        if (typeof showToast === 'function') showToast(`Increased quantity for ${prod.name}`, 'info');
+        if (!fromForecast) {
+          updateOrderItem(existing._key, { orderQty: Number(existing.orderQty || 1) + 1 });
+          if (typeof showToast === 'function') showToast(`Increased quantity for ${prod.name}`, 'info');
+        } else {
+          if (typeof showToast === 'function') showToast(`${prod.name} is already in Order Items`, 'info');
+        }
         setSearchQuery('');
         setShowSearchDropdown(false);
         return;
@@ -1418,7 +1509,10 @@
 
       let orderQty = 1;
       let source = 'MANUAL';
-      if (rec && Number(rec.recommendedOrderQty || 0) > 0) {
+      if (overrideQty != null && Number(overrideQty) > 0) {
+        orderQty = Math.max(1, Math.round(Number(overrideQty)));
+        source = fromForecast && rec ? (rec.recommendationReason || 'FORECAST') : 'MANUAL';
+      } else if (rec && Number(rec.recommendedOrderQty || 0) > 0) {
         orderQty = Math.max(1, Math.round(Number(rec.recommendedOrderQty)));
         source = rec.recommendationReason || 'FORECAST';
       }
@@ -1460,6 +1554,8 @@
     const handleVendorChange = (itemKey, partyIdStr) => {
       const parsedId = partyIdStr ? parseInt(partyIdStr, 10) : null;
       const vObj = partiesList.find(p => p.id === parsedId);
+      const targetItem = orderItems.find(it => it._key === itemKey);
+      if (targetItem && parsedId) saveSupplierPref(targetItem.productId, parsedId);
       updateOrderItem(itemKey, {
         partyId: parsedId,
         provenance: parsedId ? 'USER' : 'UNASSIGNED',
@@ -2492,6 +2588,23 @@
             ),
 
             React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12 } },
+              draftSavedAt && React.createElement('span', {
+                id: 'order-draft-saved-indicator',
+                style: { fontSize: '0.75rem', color: 'var(--text-secondary)', fontWeight: 500 }
+              }, `Draft saved • ${draftSavedAt}`),
+              workspaceStep === 1 && React.createElement('button', {
+                id: 'btn-save-order-draft',
+                type: 'button',
+                className: 'btn btn-sm btn-outline',
+                onClick: handleSaveDraftExplicit
+              }, 'Save as Draft'),
+              workspaceStep === 1 && orderItems.length > 0 && React.createElement('button', {
+                id: 'btn-clear-order-draft',
+                type: 'button',
+                className: 'btn btn-sm btn-ghost',
+                style: { color: '#dc2626' },
+                onClick: handleClearDraft
+              }, 'Clear Draft'),
               // Stepper indicator
               React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.8rem', fontWeight: 600 } },
                 React.createElement('span', { style: { color: workspaceStep === 1 ? '#4f46e5' : 'var(--text-secondary)' } }, '1. Items & Vendors'),
@@ -2609,39 +2722,60 @@
                 },
                   React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 } },
                     React.createElement('div', { style: { fontWeight: 700, fontSize: '0.9rem' } },
-                      `Forecast Replenishment Recommendations (${(recommendations || []).length})`
+                      `Forecast Replenishment Recommendations (${availableRecommendations.length})`
                     ),
-                    React.createElement('button', {
+                    availableRecommendations.length > 0 && React.createElement('button', {
                       className: 'btn btn-sm btn-primary',
                       onClick: () => {
-                        (recommendations || []).forEach(r => {
+                        availableRecommendations.forEach(r => {
                           const pId = r.productId || r.id;
                           const prod = (catalogProducts || []).find(c => c.id === pId) || { id: pId, name: r.productName || r.name, sku: r.sku, unit: r.unit || 'pcs', costPrice: r.costPrice || 0 };
-                          handleAddCatalogProduct(prod);
+                          const qtyVal = forecastQtyOverrides[pId] != null ? forecastQtyOverrides[pId] : Math.max(1, Math.round(Number(r.recommendedOrderQty || 1)));
+                          handleAddCatalogProduct(prod, qtyVal, true);
                         });
                         setShowForecastDrawer(false);
                       }
                     }, 'Add All Recommended')
                   ),
-                  (recommendations || []).length === 0 ? React.createElement('div', { style: { fontSize: '0.82rem', color: 'var(--text-secondary)' } }, 'No active forecast recommendations.') :
-                    React.createElement('div', { style: { maxHeight: 200, overflowY: 'auto', display: 'grid', gap: 6 } },
-                      (recommendations || []).slice(0, 25).map(r => {
+                  availableRecommendations.length === 0 ? React.createElement('div', { style: { fontSize: '0.82rem', color: 'var(--text-secondary)' } }, 'All actionable forecast recommendations are already in your order draft.') :
+                    React.createElement('div', { style: { maxHeight: 240, overflowY: 'auto', display: 'grid', gap: 6 } },
+                      availableRecommendations.map(r => {
                         const pId = r.productId || r.id;
                         const prod = (catalogProducts || []).find(c => c.id === pId) || { id: pId, name: r.productName || r.name, sku: r.sku, unit: r.unit || 'pcs', costPrice: r.costPrice || 0 };
+                        const defaultQty = Math.max(1, Math.round(Number(r.recommendedOrderQty || 1)));
+                        const displayQty = forecastQtyOverrides[pId] != null ? forecastQtyOverrides[pId] : defaultQty;
+                        const urgency = (r.urgency || (Number(r.currentStock || 0) <= 0 ? 'OUT_OF_STOCK' : 'REORDER_NEEDED')).replace(/_/g, ' ');
                         return React.createElement('div', {
                           key: pId,
-                          style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 10px', background: 'var(--bg-card)', borderRadius: 6, border: '1px solid var(--border)' }
+                          style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, padding: '8px 10px', background: 'var(--bg-card)', borderRadius: 6, border: '1px solid var(--border)' }
                         },
-                          React.createElement('div', null,
-                            React.createElement('span', { style: { fontWeight: 600, fontSize: '0.84rem' } }, prod.name),
-                            React.createElement('span', { style: { fontSize: '0.75rem', color: 'var(--text-secondary)', marginLeft: 8 } },
-                              `Stock: ${r.currentStock ?? 0} • Suggested: ${Math.round(Number(r.recommendedOrderQty || 0))}`
+                          React.createElement('div', { style: { flex: 1, minWidth: 0 } },
+                            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
+                              React.createElement('span', { style: { fontWeight: 600, fontSize: '0.84rem' } }, prod.name),
+                              r.sku && React.createElement('span', { style: { fontSize: '0.72rem', color: 'var(--text-secondary)' } }, `(${r.sku})`),
+                              React.createElement('span', { style: { fontSize: '0.68rem', fontWeight: 700, padding: '1px 6px', borderRadius: 4, background: 'rgba(239, 68, 68, 0.1)', color: '#dc2626' } }, urgency)
+                            ),
+                            React.createElement('div', { style: { fontSize: '0.74rem', color: 'var(--text-secondary)', marginTop: 2 } },
+                              `Stock: ${r.currentStock ?? 0} / Min: ${r.minStockLevel ?? '-'} • Incoming PO: ${r.incomingPoQty ?? 0} • Forecast Demand: ${Math.round(Number(r.forecastDemand || 0))} • ${formatReasonLabel(r.recommendationReason)}`
                             )
                           ),
-                          React.createElement('button', {
-                            className: 'btn btn-xs btn-outline',
-                            onClick: () => handleAddCatalogProduct(prod)
-                          }, '+ Add')
+                          React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+                            React.createElement('input', {
+                              type: 'number',
+                              min: 1,
+                              className: 'input',
+                              style: { width: 64, padding: '4px 6px', fontSize: '0.8rem', textAlign: 'right' },
+                              value: displayQty,
+                              onChange: e => {
+                                const val = Math.max(1, parseInt(e.target.value || '1', 10));
+                                setForecastQtyOverrides(prev => ({ ...prev, [pId]: val }));
+                              }
+                            }),
+                            React.createElement('button', {
+                              className: 'btn btn-xs btn-primary',
+                              onClick: () => handleAddCatalogProduct(prod, displayQty, true)
+                            }, '+ Add')
+                          )
                         );
                       })
                     )
@@ -6419,6 +6553,8 @@
   // ═══════════════════════════════════════════════════════════════════
   function ProductIntelligenceHub() {
     const [hubTab, setHubTab] = useState('INTELLIGENCE'); // 'INTELLIGENCE' | 'PRICING' | 'SMART_REORDER'
+    const [hubSyncing, setHubSyncing] = useState(false);
+    const [hubSyncLabel, setHubSyncLabel] = useState('');
     const [showBulkAddModal, setShowBulkAddModal] = useState(false);
     const [showBulkEditModal, setShowBulkEditModal] = useState(false);
     const [bulkEditInitialProdId, setBulkEditInitialProdId] = useState(null);
@@ -6692,6 +6828,39 @@
             },
             style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 500, fontSize: '0.78rem', padding: '4px 8px' }
           }, 'Export CSV'),
+
+          hubTab === 'INTELLIGENCE' && React.createElement('button', {
+            id: 'btn-force-refresh-forecasts-hub',
+            className: 'btn btn-outline btn-sm',
+            disabled: hubSyncing,
+            onClick: async () => {
+              if (hubSyncing) return;
+              setHubSyncing(true);
+              setHubSyncLabel('Syncing...');
+              try {
+                if (typeof window !== 'undefined' && window.ForecastSyncService && window.ForecastSyncService.triggerSync) {
+                  await window.ForecastSyncService.triggerSync(true);
+                } else {
+                  await API.request('/forecast/admin/sync?force=true', { method: 'POST' });
+                }
+                const st = await API.request('/forecast/admin/sync/status').catch(() => null);
+                if (st && st.isFresh === false && st.error) {
+                  setHubSyncLabel('Sync failed');
+                  if (typeof showToast === 'function') showToast(st.error, 'error');
+                } else {
+                  setHubSyncLabel('Forecasts updated');
+                  if (typeof loadData === 'function') loadData();
+                  if (typeof showToast === 'function') showToast('Forecasts refreshed successfully', 'success');
+                }
+              } catch (err) {
+                setHubSyncLabel('Sync failed');
+                if (typeof showToast === 'function') showToast('Forecast refresh failed: ' + (err.message || 'Error'), 'error');
+              } finally {
+                setHubSyncing(false);
+              }
+            },
+            style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 600, fontSize: '0.78rem', padding: '4px 10px' }
+          }, hubSyncing ? 'Syncing Forecasts...' : (hubSyncLabel || 'Force Refresh Forecasts')),
 
           hubTab === 'INTELLIGENCE' && React.createElement('button', {
             id: 'btn-product-master-bulk-edit',

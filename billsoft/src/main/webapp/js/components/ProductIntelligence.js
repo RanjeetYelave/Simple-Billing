@@ -876,7 +876,7 @@
     const [infoModal, setInfoModal] = useState(null); // { type: 'FORECAST' | 'MIN_STOCK', item: rec }
 
     // Unified PO Creation Workspace State
-    const [showOrderWorkspace, setShowOrderWorkspace] = useState(false);
+    const [showOrderWorkspace, setShowOrderWorkspace] = useState(true);
     const [workspaceStep, setWorkspaceStep] = useState(1); // 1: Order Items & Configuration, 2: Review Orders by Vendor, 3: Completion Hub
     const [workspaceLoading, setWorkspaceLoading] = useState(false);
     const [orderExecuting, setOrderExecuting] = useState(false);
@@ -1923,6 +1923,7 @@
     };
 
     return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 12 } },
+      !showOrderWorkspace && React.createElement(React.Fragment, null,
       // ═══════════════════════════════════════════════════════════════════
       // LAYER C: QUEUE HEADER & COHESIVE WORKSPACE CONTROLS
       // ═══════════════════════════════════════════════════════════════════
@@ -2458,20 +2459,15 @@
           )
         )
       ),
+      ),
 
       // ═══════════════════════════════════════════════════════════════════
-      // INVOICE-STYLE ORDER CREATION WORKSPACE (MODAL / FULL OVERLAY)
+      // EMBEDDED FULL-PAGE ORDER CREATION WORKSPACE
       // ═══════════════════════════════════════════════════════════════════
       showOrderWorkspace && React.createElement('div', {
-        className: 'modal-overlay',
-        style: { zIndex: 10000 },
-        onClick: () => { if (!orderExecuting) setShowOrderWorkspace(false); }
+        className: 'card order-products-fullscreen-workspace',
+        style: { width: '100%', minHeight: 'calc(100vh - 150px)', borderRadius: 12, padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column', border: '1px solid var(--border)' }
       },
-        React.createElement('div', {
-          className: 'modal-content card order-products-fullscreen-workspace',
-          style: { width: '100vw', height: '100vh', maxWidth: '100vw', maxHeight: '100vh', margin: 0, borderRadius: 0, padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' },
-          onClick: e => e.stopPropagation()
-        },
           // Modal Header
           React.createElement('div', {
             style: {
@@ -2503,11 +2499,7 @@
                 React.createElement('span', { style: { color: workspaceStep === 2 ? '#4f46e5' : 'var(--text-secondary)' } }, '2. Review Orders'),
                 React.createElement('span', { style: { color: 'var(--border)' } }, '→'),
                 React.createElement('span', { style: { color: workspaceStep === 3 ? '#4f46e5' : 'var(--text-secondary)' } }, '3. Completion')
-              ),
-              React.createElement('button', {
-                style: { background: 'none', border: 'none', fontSize: '1.2rem', cursor: 'pointer', marginLeft: 12 },
-                onClick: () => setShowOrderWorkspace(false)
-              }, '✕')
+              )
             )
           ),
 
@@ -3141,7 +3133,6 @@
               )
             )
           )
-        )
       ),
 
       // ═══════════════════════════════════════════════════════════════════

@@ -332,7 +332,7 @@ public class AuthController {
                     .body(Map.of("success", false, "error", "Loopback access required."));
         }
 
-        String lockoutStr = appConfigRepository.findById("recovery_lockout_until").map(AppConfig::getConfigValue).orElse(null);
+        String lockoutStr = appConfigRepo.findById("recovery_lockout_until").map(AppConfig::getConfigValue).orElse(null);
         if (lockoutStr != null && !lockoutStr.isBlank()) {
             try {
                 if (java.time.Instant.parse(lockoutStr).isAfter(java.time.Instant.now())) {
@@ -352,7 +352,7 @@ public class AuthController {
         String codeVerifier = payload != null && payload.get("codeVerifier") != null ? payload.get("codeVerifier").toString().trim() : "";
         String signature = payload != null && payload.get("signature") != null ? payload.get("signature").toString().trim() : "";
 
-        if (!List.of("APP_PASSWORD", "FEATURE_PIN", "BOTH").contains(scope)) {
+        if (!java.util.List.of("APP_PASSWORD", "FEATURE_PIN", "BOTH").contains(scope)) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Unsupported recovery scope."));
         }
         if (expiresAt.isEmpty() || java.time.Instant.parse(expiresAt).isBefore(java.time.Instant.now())) {
@@ -381,20 +381,20 @@ public class AuthController {
         if (!PasswordUtil.verifyPinPbkdf2(tempCode, codeVerifier)) {
             int attempts = 1;
             try {
-                attempts = Integer.parseInt(appConfigRepository.findById("recovery_failed_attempts")
+                attempts = Integer.parseInt(appConfigRepo.findById("recovery_failed_attempts")
                         .map(AppConfig::getConfigValue).orElse("0")) + 1;
             } catch (Exception ignored) {}
-            appConfigRepository.save(new AppConfig("recovery_failed_attempts", String.valueOf(attempts)));
+            appConfigRepo.save(new AppConfig("recovery_failed_attempts", String.valueOf(attempts)));
             if (attempts >= 5) {
-                appConfigRepository.save(new AppConfig("recovery_lockout_until",
+                appConfigRepo.save(new AppConfig("recovery_lockout_until",
                         java.time.Instant.now().plusSeconds(900).toString()));
             }
             return ResponseEntity.status(org.springframework.http.HttpStatus.UNAUTHORIZED)
                     .body(Map.of("success", false, "error", "Invalid recovery code."));
         }
 
-        appConfigRepository.deleteById("recovery_failed_attempts");
-        appConfigRepository.deleteById("recovery_lockout_until");
+        appConfigRepo.deleteById("recovery_failed_attempts");
+        appConfigRepo.deleteById("recovery_lockout_until");
 
         try {
             javax.crypto.Mac mac = javax.crypto.Mac.getInstance("HmacSHA256");
@@ -402,8 +402,8 @@ public class AuthController {
             String ackProof = java.util.Base64.getEncoder().encodeToString(
                     mac.doFinal((requestId + ":" + licenseId + ":" + machineId).getBytes(java.nio.charset.StandardCharsets.UTF_8)));
 
-            appConfigRepository.save(new AppConfig("recovery_pending_scope", scope));
-            appConfigRepository.save(new AppConfig("recovery_pending_context",
+            appConfigRepo.save(new AppConfig("recovery_pending_scope", scope));
+            appConfigRepo.save(new AppConfig("recovery_pending_context",
                     new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(Map.of(
                             "requestId", requestId,
                             "licenseId", licenseId,
@@ -421,7 +421,7 @@ public class AuthController {
     @PostMapping("/remote-recovery/complete")
     @SuppressWarnings("unchecked")
     public ResponseEntity<Map<String, Object>> completeRemoteRecovery(@RequestBody Map<String, String> payload) {
-        String ctxRaw = appConfigRepository.findById("recovery_pending_context").map(AppConfig::getConfigValue).orElse(null);
+        String ctxRaw = appConfigRepo.findById("recovery_pending_context").map(AppConfig::getConfigValue).orElse(null);
         if (ctxRaw == null || ctxRaw.isBlank()) {
             return ResponseEntity.status(org.springframework.http.HttpStatus.BAD_REQUEST)
                     .body(Map.of("success", false, "error", "No pending recovery context."));
@@ -444,14 +444,14 @@ public class AuthController {
                 }
             }
             if ("APP_PASSWORD".equals(scope) || "BOTH".equals(scope)) {
-                appConfigRepository.save(new AppConfig("global_password", PasswordUtil.hashPassword(newPassword.trim())));
-                appConfigRepository.save(new AppConfig("auth_enabled", "true"));
+                appConfigRepo.save(new AppConfig("global_password", PasswordUtil.hashPassword(newPassword.trim())));
+                appConfigRepo.save(new AppConfig("auth_enabled", "true"));
                 invalidateAllSessions();
             }
             if ("FEATURE_PIN".equals(scope) || "BOTH".equals(scope)) {
-                appConfigRepository.save(new AppConfig(FeatureLockController.KEY_PIN_HASH, PasswordUtil.hashPinPbkdf2(newPin.trim())));
-                appConfigRepository.save(new AppConfig(FeatureLockController.KEY_ENABLED, "true"));
-                appConfigRepository.save(new AppConfig(FeatureLockController.KEY_SETUP_STATE, "COMPLETE"));
+                appConfigRepo.save(new AppConfig(FeatureLockController.KEY_PIN_HASH, PasswordUtil.hashPinPbkdf2(newPin.trim())));
+                appConfigRepo.save(new AppConfig(FeatureLockController.KEY_ENABLED, "true"));
+                appConfigRepo.save(new AppConfig(FeatureLockController.KEY_SETUP_STATE, "COMPLETE"));
             }
 
             java.nio.file.Path dir = java.nio.file.Paths.get(System.getProperty("user.home"), ".rupeecrm");
@@ -487,16 +487,16 @@ public class AuthController {
                 java.nio.file.Files.move(tmp, marker, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             }
 
-            appConfigRepository.save(new AppConfig("consumed_recovery_ids", om.writeValueAsString(consumed.keySet())));
-            appConfigRepository.save(new AppConfig("pending_recovery_acks", om.writeValueAsString(List.of(Map.of(
+            appConfigRepo.save(new AppConfig("consumed_recovery_ids", om.writeValueAsString(consumed.keySet())));
+            appConfigRepo.save(new AppConfig("pending_recovery_acks", om.writeValueAsString(java.util.List.of(Map.of(
                     "requestId", reqId,
                     "licenseId", ctx.get("licenseId"),
                     "machineId", ctx.get("machineId"),
                     "ackProof", ctx.get("ackProof"),
                     "completionStatus", "CREDENTIAL_REPLACED",
                     "completedAt", completedAt)))));
-            appConfigRepository.deleteById("recovery_pending_scope");
-            appConfigRepository.deleteById("recovery_pending_context");
+            appConfigRepo.deleteById("recovery_pending_scope");
+            appConfigRepo.deleteById("recovery_pending_context");
 
             return ResponseEntity.ok(Map.of("success", true, "stage", "LOCAL_COMPLETION_COMMITTED"));
         } catch (Exception e) {

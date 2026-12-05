@@ -1361,6 +1361,41 @@
     };
 
     // Add an existing catalog product manually
+    const getActiveFirmKey = () => {
+      try {
+        const fid = (typeof localStorage !== 'undefined' && (localStorage.getItem('billsoft_active_firm_id') || localStorage.getItem('activeFirmId'))) || 'default';
+        return `rupeecrm_supplier_pref_firm_${fid}`;
+      } catch (e) {
+        return 'rupeecrm_supplier_pref_firm_default';
+      }
+    };
+
+    const getSavedSupplierPref = (productId) => {
+      if (!productId) return null;
+      try {
+        const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(getActiveFirmKey()) : null;
+        if (!raw) return null;
+        const map = JSON.parse(raw);
+        return map && map[String(productId)] ? map[String(productId)] : null;
+      } catch (e) {
+        return null;
+      }
+    };
+
+    const saveSupplierPref = (productId, partyId) => {
+      if (!productId || !partyId) return;
+      try {
+        if (typeof localStorage === 'undefined') return;
+        const key = getActiveFirmKey();
+        const raw = localStorage.getItem(key);
+        const map = raw ? JSON.parse(raw) : {};
+        map[String(productId)] = partyId;
+        localStorage.setItem(key, JSON.stringify(map));
+      } catch (e) {
+        // ignore storage quota errors
+      }
+    };
+
     const handleAddCatalogProduct = (prod) => {
       if (!prod) return;
       const pId = prod.id;
@@ -1374,7 +1409,12 @@
       }
 
       const rec = recommendations.find(r => (r.productId || r.id) === pId);
-      const { partyId, provenance, provenanceDetail } = resolveVendorForProduct(pId, prod, partiesList, vendorHistory);
+      const resolved = resolveVendorForProduct(pId, prod, partiesList, vendorHistory);
+      const savedPrefId = getSavedSupplierPref(pId);
+      const validSavedPref = savedPrefId && (partiesList || []).some(pt => String(pt.id) === String(savedPrefId));
+      const partyId = validSavedPref ? savedPrefId : resolved.partyId;
+      const provenance = validSavedPref ? 'REMEMBERED_PREFERENCE' : resolved.provenance;
+      const provenanceDetail = validSavedPref ? 'Remembered supplier for this firm' : resolved.provenanceDetail;
 
       let orderQty = 1;
       let source = 'MANUAL';
@@ -2568,6 +2608,51 @@
                     style: { fontWeight: 600, whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: 6 },
                     onClick: () => setShowCreateProductModal(true)
                   }, '+ Create New Product')
+                ),
+
+                showForecastDrawer && React.createElement('div', {
+                  id: 'order-forecast-drawer',
+                  className: 'card',
+                  style: { marginBottom: 16, padding: 14, border: '1px solid var(--border)', background: 'var(--bg-secondary)', borderRadius: 8 }
+                },
+                  React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 } },
+                    React.createElement('div', { style: { fontWeight: 700, fontSize: '0.9rem' } },
+                      `Forecast Replenishment Recommendations (${(recommendations || []).length})`
+                    ),
+                    React.createElement('button', {
+                      className: 'btn btn-sm btn-primary',
+                      onClick: () => {
+                        (recommendations || []).forEach(r => {
+                          const pId = r.productId || r.id;
+                          const prod = (catalogProducts || []).find(c => c.id === pId) || { id: pId, name: r.productName || r.name, sku: r.sku, unit: r.unit || 'pcs', costPrice: r.costPrice || 0 };
+                          handleAddCatalogProduct(prod);
+                        });
+                        setShowForecastDrawer(false);
+                      }
+                    }, 'Add All Recommended')
+                  ),
+                  (recommendations || []).length === 0 ? React.createElement('div', { style: { fontSize: '0.82rem', color: 'var(--text-secondary)' } }, 'No active forecast recommendations.') :
+                    React.createElement('div', { style: { maxHeight: 200, overflowY: 'auto', display: 'grid', gap: 6 } },
+                      (recommendations || []).slice(0, 25).map(r => {
+                        const pId = r.productId || r.id;
+                        const prod = (catalogProducts || []).find(c => c.id === pId) || { id: pId, name: r.productName || r.name, sku: r.sku, unit: r.unit || 'pcs', costPrice: r.costPrice || 0 };
+                        return React.createElement('div', {
+                          key: pId,
+                          style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 10px', background: 'var(--bg-card)', borderRadius: 6, border: '1px solid var(--border)' }
+                        },
+                          React.createElement('div', null,
+                            React.createElement('span', { style: { fontWeight: 600, fontSize: '0.84rem' } }, prod.name),
+                            React.createElement('span', { style: { fontSize: '0.75rem', color: 'var(--text-secondary)', marginLeft: 8 } },
+                              `Stock: ${r.currentStock ?? 0} • Suggested: ${Math.round(Number(r.recommendedOrderQty || 0))}`
+                            )
+                          ),
+                          React.createElement('button', {
+                            className: 'btn btn-xs btn-outline',
+                            onClick: () => handleAddCatalogProduct(prod)
+                          }, '+ Add')
+                        );
+                      })
+                    )
                 ),
 
                 // RECOMMENDED FOR REORDER (Vertical Reflowing List)

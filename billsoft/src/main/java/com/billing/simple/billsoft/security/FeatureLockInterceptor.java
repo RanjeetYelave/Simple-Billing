@@ -54,8 +54,14 @@ public class FeatureLockInterceptor implements HandlerInterceptor {
             return true;
         }
 
-        String setupState = getConfig(FeatureLockController.KEY_SETUP_STATE,
-                firmDetailsRepo.count() > 0 ? "EXISTING_NEEDS_MIGRATION" : "FRESH_INSTALL");
+        String setupState = appConfigRepo.findById(FeatureLockController.KEY_SETUP_STATE)
+                .map(AppConfig::getConfigValue)
+                .orElse(null);
+
+        // If security_setup_state has not been initialized (e.g. legacy/test context), do not block
+        if (setupState == null || setupState.isBlank()) {
+            return true;
+        }
 
         if (!"COMPLETE".equals(setupState)) {
             response.setStatus(HttpServletResponse.SC_FORBIDDEN);

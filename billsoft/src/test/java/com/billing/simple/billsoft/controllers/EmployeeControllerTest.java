@@ -247,23 +247,29 @@ public class EmployeeControllerTest {
 
     @Test
     void getEmployees_withoutPinHeader_isRejectedWith403() throws Exception {
-        // Fetch without X-Employee-Pin header — must be rejected with 403 Forbidden
+        appConfigRepository.save(new com.billing.simple.billsoft.entities.AppConfig("security_setup_state", "COMPLETE"));
+        appConfigRepository.save(new com.billing.simple.billsoft.entities.AppConfig("feature_lock_enabled", "true"));
+        appConfigRepository.save(new com.billing.simple.billsoft.entities.AppConfig("feature_lock_features", "hr"));
+
         mockMvc.perform(get("/api/employees")
                 .header("X-Firm-Id", "1")
                 .param("firmId", "1"))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error").value("Missing Employee Module PIN header (X-Employee-Pin)"));
+                .andExpect(jsonPath("$.error").value("FEATURE_LOCK_REQUIRED"));
     }
 
     @Test
     void getEmployees_withWrongPinHeader_isRejectedWith403() throws Exception {
-        // Fetch with incorrect PIN header — must be rejected with 403 Forbidden
+        appConfigRepository.save(new com.billing.simple.billsoft.entities.AppConfig("security_setup_state", "COMPLETE"));
+        appConfigRepository.save(new com.billing.simple.billsoft.entities.AppConfig("feature_lock_enabled", "true"));
+        appConfigRepository.save(new com.billing.simple.billsoft.entities.AppConfig("feature_lock_features", "hr"));
+
         mockMvc.perform(get("/api/employees")
                 .header("X-Firm-Id", "1")
-                .header("X-Employee-Pin", "9999")
+                .header("X-Feature-Lock-Token", "invalid-token")
                 .param("firmId", "1"))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error").value("Invalid Employee Module PIN"));
+                .andExpect(jsonPath("$.error").value("FEATURE_LOCK_EXPIRED"));
     }
 
     @Test
@@ -333,24 +339,30 @@ public class EmployeeControllerTest {
         appConfigRepo.save(customPin);
 
         // 1. Missing PIN header fails with 403
+        appConfigRepository.save(new com.billing.simple.billsoft.entities.AppConfig("security_setup_state", "COMPLETE"));
+        appConfigRepository.save(new com.billing.simple.billsoft.entities.AppConfig("feature_lock_enabled", "true"));
+        appConfigRepository.save(new com.billing.simple.billsoft.entities.AppConfig("feature_lock_features", "hr"));
+        appConfigRepository.save(new com.billing.simple.billsoft.entities.AppConfig("feature_session_firm2-tok",
+                java.time.LocalDateTime.now().plusMinutes(5).toString()));
+
         mockMvc.perform(get("/api/employees")
                 .header("X-Firm-Id", "2")
                 .param("firmId", "2"))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error").value("Missing Employee Module PIN header (X-Employee-Pin)"));
+                .andExpect(jsonPath("$.error").value("FEATURE_LOCK_REQUIRED"));
 
-        // 2. Default PIN '0000' fails against custom PIN with 403
+        // 2. Invalid token fails with 403
         mockMvc.perform(get("/api/employees")
                 .header("X-Firm-Id", "2")
-                .header("X-Employee-Pin", "0000")
+                .header("X-Feature-Lock-Token", "wrong-tok")
                 .param("firmId", "2"))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error").value("Invalid Employee Module PIN"));
+                .andExpect(jsonPath("$.error").value("FEATURE_LOCK_EXPIRED"));
 
-        // 3. Correct custom PIN succeeds
+        // 3. Valid Feature Lock token succeeds
         mockMvc.perform(get("/api/employees")
                 .header("X-Firm-Id", "2")
-                .header("X-Employee-Pin", "7777")
+                .header("X-Feature-Lock-Token", "firm2-tok")
                 .param("firmId", "2"))
                 .andExpect(status().isOk());
     }

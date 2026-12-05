@@ -59,9 +59,14 @@
      * @param {object} options { isAutomatic: boolean, force: boolean }
      */
     triggerSync(targetFirmId, options = {}) {
-      const firmId = targetFirmId || (typeof API !== 'undefined' ? API.firmId : null);
-      if (!firmId) {
-        console.warn('[ForecastSyncService] No active firm ID specified for forecast sync.');
+      const resolvedFallback = (typeof API !== 'undefined' && API.firmId) ? Number(API.firmId) : null;
+      const firmId = (typeof targetFirmId === 'number' && Number.isFinite(targetFirmId) && targetFirmId > 0)
+        ? targetFirmId
+        : ((typeof targetFirmId === 'string' && /^\d+$/.test(targetFirmId.trim()))
+          ? Number(targetFirmId.trim())
+          : resolvedFallback);
+      if (!firmId || !Number.isFinite(firmId) || firmId <= 0) {
+        console.warn('[ForecastSyncService] No valid numeric firm ID specified for forecast sync.');
         return Promise.resolve(null);
       }
 

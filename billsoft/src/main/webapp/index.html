@@ -23068,7 +23068,9 @@ if (typeof window !== 'undefined') {
 
       const loadSyncStatus = useCallback(async () => {
         try {
-          const st = await API.request('/forecast/admin/sync/status');
+          const st = (API.forecast && typeof API.forecast.getSyncStatus === 'function')
+            ? await API.forecast.getSyncStatus(API.firmId)
+            : await API.request('/forecast/sync/status');
           setForecastSyncStatus(st);
           return st;
         } catch (err) {
@@ -23081,14 +23083,17 @@ if (typeof window !== 'undefined') {
         if (syncingForecasts) return;
         setSyncingForecasts(true);
         try {
+          const fid = API.firmId;
           if (typeof window !== 'undefined' && window.ForecastSyncService && window.ForecastSyncService.triggerSync) {
-            await window.ForecastSyncService.triggerSync(true);
+            await window.ForecastSyncService.triggerSync(fid, { isAutomatic: false, force: true });
+          } else if (API.forecast && typeof API.forecast.adminSync === 'function') {
+            await API.forecast.adminSync(fid, { force: true, async: false });
           } else {
             await API.request('/forecast/admin/sync?force=true', { method: 'POST' });
           }
           const st = await loadSyncStatus();
-          if (st && st.isFresh === false && st.error) {
-            if (typeof showToast === 'function') showToast(st.error, 'error');
+          if (st && st.isFresh === false && (st.error || st.errorMessage)) {
+            if (typeof showToast === 'function') showToast(st.error || st.errorMessage, 'error');
           } else {
             await loadData(horizonDays, selectedCategory);
             if (typeof showToast === 'function') showToast('Forecasts synchronized successfully', 'success');

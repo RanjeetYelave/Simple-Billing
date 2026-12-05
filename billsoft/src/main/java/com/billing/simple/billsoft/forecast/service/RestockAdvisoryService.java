@@ -261,9 +261,19 @@ public class RestockAdvisoryService {
         return getIncomingPoSlots(firmId, productId, defaultLeadTime, null);
     }
 
+    private List<PurchaseOrder> loadOpenIncomingPurchaseOrders(Long firmId) {
+        List<PurchaseOrder> combined = new ArrayList<>();
+        List<PurchaseOrder> issued = purchaseOrderRepo.findByFirmIdAndStatusOrderByPoDateDescIdDesc(
+                firmId, PurchaseOrderStatus.ISSUED);
+        if (issued != null) combined.addAll(issued);
+        List<PurchaseOrder> partiallyReceived = purchaseOrderRepo.findByFirmIdAndStatusOrderByPoDateDescIdDesc(
+                firmId, PurchaseOrderStatus.PARTIALLY_RECEIVED);
+        if (partiallyReceived != null) combined.addAll(partiallyReceived);
+        return combined;
+    }
+
     public List<IncomingPoSlot> getIncomingPoSlots(Long firmId, Long productId, int defaultLeadTime, List<PurchaseOrder> preloadedPos) {
-        List<PurchaseOrder> issuedPos = preloadedPos != null ? preloadedPos :
-                purchaseOrderRepo.findByFirmIdAndStatusOrderByPoDateDescIdDesc(firmId, PurchaseOrderStatus.ISSUED);
+        List<PurchaseOrder> issuedPos = preloadedPos != null ? preloadedPos : loadOpenIncomingPurchaseOrders(firmId);
         List<IncomingPoSlot> slots = new ArrayList<>();
         LocalDate today = LocalDate.now();
 
@@ -271,7 +281,9 @@ public class RestockAdvisoryService {
             if (po.getItems() == null) continue;
             for (PurchaseOrderItem it : po.getItems()) {
                 if (it.getProductId() != null && it.getProductId().equals(productId)) {
-                    BigDecimal qty = it.getQuantity() != null ? it.getQuantity() : BigDecimal.ZERO;
+                    BigDecimal ordered = it.getQuantity() != null ? it.getQuantity() : BigDecimal.ZERO;
+                    BigDecimal received = it.getReceivedQuantity() != null ? it.getReceivedQuantity() : BigDecimal.ZERO;
+                    BigDecimal qty = ordered.subtract(received).max(BigDecimal.ZERO);
                     if (qty.compareTo(BigDecimal.ZERO) <= 0) continue;
 
                     LocalDate arrivalDate;
@@ -301,14 +313,15 @@ public class RestockAdvisoryService {
     }
 
     public BigDecimal calculateIncomingIssuedPoStock(Long firmId, Long productId, List<PurchaseOrder> preloadedPos) {
-        List<PurchaseOrder> issuedPos = preloadedPos != null ? preloadedPos :
-                purchaseOrderRepo.findByFirmIdAndStatusOrderByPoDateDescIdDesc(firmId, PurchaseOrderStatus.ISSUED);
+        List<PurchaseOrder> issuedPos = preloadedPos != null ? preloadedPos : loadOpenIncomingPurchaseOrders(firmId);
         BigDecimal sum = BigDecimal.ZERO;
         for (PurchaseOrder po : issuedPos) {
             if (po.getItems() != null) {
                 for (PurchaseOrderItem it : po.getItems()) {
                     if (it.getProductId() != null && it.getProductId().equals(productId)) {
-                        BigDecimal qty = it.getQuantity() != null ? it.getQuantity() : BigDecimal.ZERO;
+                        BigDecimal ordered = it.getQuantity() != null ? it.getQuantity() : BigDecimal.ZERO;
+                        BigDecimal received = it.getReceivedQuantity() != null ? it.getReceivedQuantity() : BigDecimal.ZERO;
+                        BigDecimal qty = ordered.subtract(received).max(BigDecimal.ZERO);
                         sum = sum.add(qty);
                     }
                 }
@@ -368,8 +381,7 @@ public class RestockAdvisoryService {
     @Transactional
     public int generateCatalogRecommendations(Long firmId) {
         List<Product> products = productRepo.findByFirmIdAndInInventoryTrueAndIsArchivedFalseOrderByNameAsc(firmId);
-        List<PurchaseOrder> activePos = purchaseOrderRepo.findByFirmIdAndStatusOrderByPoDateDescIdDesc(
-                firmId, PurchaseOrderStatus.ISSUED);
+        List<PurchaseOrder> activePos = loadOpenIncomingPurchaseOrders(firmId);
         int count = 0;
         for (Product p : products) {
             Optional<ForecastModelRun> lastRun = modelRunRepo.findTopByFirmIdAndProductIdOrderByRunTimestampDesc(firmId, p.getId());

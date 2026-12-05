@@ -916,6 +916,7 @@
     // Product Search Autocomplete inside workspace
     const [searchQuery, setSearchQuery] = useState('');
     const [showSearchDropdown, setShowSearchDropdown] = useState(false);
+    const [remoteSearchResults, setRemoteSearchResults] = useState(null);
     const [supplierFilter, setSupplierFilter] = useState('ALL');
     const [showForecastDrawer, setShowForecastDrawer] = useState(false);
 
@@ -1563,17 +1564,43 @@
       });
     };
 
+    // Debounced server-side product search (200ms) for 5,000+ SKU scalability
+    useEffect(() => {
+      const q = (searchQuery || '').trim();
+      if (!q || !API || !API.products || typeof API.products.search !== 'function') {
+        setRemoteSearchResults(null);
+        return;
+      }
+      let cancelled = false;
+      const timer = setTimeout(async () => {
+        try {
+          const res = await API.products.search(q);
+          if (!cancelled && Array.isArray(res)) {
+            setRemoteSearchResults(res.slice(0, 20));
+          }
+        } catch (e) {
+          if (!cancelled) setRemoteSearchResults(null);
+        }
+      }, 200);
+      return () => {
+        cancelled = true;
+        clearTimeout(timer);
+      };
+    }, [searchQuery]);
+
     // Filter catalog products for search autocomplete
     const filteredCatalog = useMemo(() => {
       if (!searchQuery.trim()) return catalogProducts.slice(0, 8);
+      if (Array.isArray(remoteSearchResults)) return remoteSearchResults.slice(0, 20);
       const q = searchQuery.toLowerCase().trim();
       return catalogProducts.filter(p =>
         (p.name || '').toLowerCase().includes(q) ||
         (p.sku || '').toLowerCase().includes(q) ||
         (p.barcode || '').toLowerCase().includes(q) ||
+        (p.hsnCode || '').toLowerCase().includes(q) ||
         (p.category || '').toLowerCase().includes(q)
-      ).slice(0, 10);
-    }, [catalogProducts, searchQuery]);
+      ).slice(0, 20);
+    }, [catalogProducts, searchQuery, remoteSearchResults]);
 
     // Recommendations available to add that are not already in orderItems
     const availableRecommendations = useMemo(() => {

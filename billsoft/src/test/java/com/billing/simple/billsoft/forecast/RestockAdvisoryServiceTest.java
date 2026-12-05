@@ -458,4 +458,29 @@ class RestockAdvisoryServiceTest {
         assertEquals(0, rec4.getRecommendedOrderQty().compareTo(BigDecimal.ZERO), "Remains healthy and non-actionable after receiving PO");
         assertEquals("HEALTHY", rec4.getUrgencyStatus());
     }
+
+    @Test
+    @DisplayName("Partially Received PO: Contributes only remaining unreceived quantity (ordered - received) to incomingStock")
+    void testPartiallyReceivedPoContributesRemainingQuantity() {
+        PurchaseOrder partialPo = new PurchaseOrder();
+        partialPo.setId(1001L);
+        partialPo.setPoNumber("PO-PARTIAL-1");
+        partialPo.setFirmId(firmId);
+        partialPo.setStatus(PurchaseOrderStatus.PARTIALLY_RECEIVED);
+
+        PurchaseOrderItem item = new PurchaseOrderItem();
+        item.setProductId(productId);
+        item.setQuantity(new BigDecimal("100.000"));
+        item.setReceivedQuantity(new BigDecimal("40.000"));
+        partialPo.setItems(List.of(item));
+
+        when(purchaseOrderRepo.findByFirmIdAndStatusOrderByPoDateDescIdDesc(eq(firmId), eq(PurchaseOrderStatus.ISSUED)))
+                .thenReturn(Collections.emptyList());
+        when(purchaseOrderRepo.findByFirmIdAndStatusOrderByPoDateDescIdDesc(eq(firmId), eq(PurchaseOrderStatus.PARTIALLY_RECEIVED)))
+                .thenReturn(List.of(partialPo));
+
+        BigDecimal incoming = restockService.calculateIncomingIssuedPoStock(firmId, productId);
+        assertEquals(0, new BigDecimal("60.000").compareTo(incoming),
+                "PARTIALLY_RECEIVED PO with 100 ordered and 40 received must contribute 60 to incomingStock");
+    }
 }

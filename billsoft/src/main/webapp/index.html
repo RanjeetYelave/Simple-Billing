@@ -23063,6 +23063,43 @@ if (typeof window !== 'undefined') {
       const [searchQuery, setSearchQuery] = useState('');
       const [statementData, setStatementData] = useState(null);
       const [loading, setLoading] = useState(true);
+      const [syncingForecasts, setSyncingForecasts] = useState(false);
+      const [forecastSyncStatus, setForecastSyncStatus] = useState(null);
+
+      const loadSyncStatus = useCallback(async () => {
+        try {
+          const st = await API.request('/forecast/admin/sync/status');
+          setForecastSyncStatus(st);
+          return st;
+        } catch (err) {
+          setForecastSyncStatus({ isFresh: false, status: 'STATUS_UNAVAILABLE', error: err && err.message ? err.message : 'Unable to retrieve forecast sync status' });
+          return null;
+        }
+      }, []);
+
+      const handleSyncForecasts = async () => {
+        if (syncingForecasts) return;
+        setSyncingForecasts(true);
+        try {
+          if (typeof window !== 'undefined' && window.ForecastSyncService && window.ForecastSyncService.triggerSync) {
+            await window.ForecastSyncService.triggerSync(true);
+          } else {
+            await API.request('/forecast/admin/sync?force=true', { method: 'POST' });
+          }
+          const st = await loadSyncStatus();
+          if (st && st.isFresh === false && st.error) {
+            if (typeof showToast === 'function') showToast(st.error, 'error');
+          } else {
+            await loadData(horizonDays, selectedCategory);
+            if (typeof showToast === 'function') showToast('Forecasts synchronized successfully', 'success');
+          }
+        } catch (err) {
+          await loadSyncStatus();
+          if (typeof showToast === 'function') showToast('Forecast sync failed: ' + (err.message || 'Error'), 'error');
+        } finally {
+          setSyncingForecasts(false);
+        }
+      };
 
       const loadData = useCallback(async (h, cat) => {
         setLoading(true);
@@ -23083,7 +23120,8 @@ if (typeof window !== 'undefined') {
 
       useEffect(() => {
         loadData(horizonDays, selectedCategory);
-      }, [horizonDays, selectedCategory, loadData]);
+        loadSyncStatus();
+      }, [horizonDays, selectedCategory, loadData, loadSyncStatus]);
 
       const filteredLedger = useMemo(() => {
         if (!statementData || !statementData.productLedger) return [];
@@ -23170,6 +23208,23 @@ if (typeof window !== 'undefined') {
             )
           ),
           React.createElement('div', { className: 'inventory-canonical-toolbar rcrm-action-cluster', style: { display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
+            React.createElement('button', {
+              id: 'btn-sync-forecasts-dashboard',
+              className: 'btn btn-outline btn-sm',
+              disabled: syncingForecasts,
+              onClick: handleSyncForecasts,
+              title: forecastSyncStatus && forecastSyncStatus.lastSyncCompletedAt
+                ? `Last Successful Sync: ${new Date(forecastSyncStatus.lastSyncCompletedAt).toLocaleString()}`
+                : 'Force refresh demand forecasts and replenishment recommendations',
+              style: {
+                fontWeight: 600,
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                borderColor: forecastSyncStatus && forecastSyncStatus.isFresh === false ? 'var(--status-error, #dc2626)' : undefined,
+                color: forecastSyncStatus && forecastSyncStatus.isFresh === false ? 'var(--status-error, #dc2626)' : undefined
+              }
+            }, syncingForecasts ? '⏳ Syncing Forecasts...' : (forecastSyncStatus && forecastSyncStatus.isFresh === false ? '⚠️ Retry Sync Forecasts' : '🔄 Sync Forecasts')),
             React.createElement('button', {
               className: 'btn btn-gold btn-sm',
               onClick: () => onNavigateOrderProducts && onNavigateOrderProducts(),

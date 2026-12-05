@@ -2,9 +2,8 @@ package com.billing.simple.billsoft.forecast.scheduler;
 
 import com.billing.simple.billsoft.entities.FirmDetails;
 import com.billing.simple.billsoft.forecast.service.ForecastAggregationService;
-import com.billing.simple.billsoft.forecast.service.ForecastEngineService;
+import com.billing.simple.billsoft.forecast.service.ForecastAsyncWorkerService;
 import com.billing.simple.billsoft.forecast.service.ForecastIngestionService;
-import com.billing.simple.billsoft.forecast.service.RestockAdvisoryService;
 import com.billing.simple.billsoft.repo.FirmDetailsRepository;
 import com.billing.simple.billsoft.security.TenantContext;
 import lombok.RequiredArgsConstructor;
@@ -25,8 +24,7 @@ public class ForecastScheduler {
     private final FirmDetailsRepository firmDetailsRepository;
     private final ForecastIngestionService ingestionService;
     private final ForecastAggregationService aggregationService;
-    private final ForecastEngineService engineService;
-    private final RestockAdvisoryService restockAdvisoryService;
+    private final ForecastAsyncWorkerService forecastAsyncWorkerService;
 
     /**
      * Incremental sync every 15 minutes by default.
@@ -66,11 +64,7 @@ public class ForecastScheduler {
             try {
                 TenantContext.setCurrentFirmId(firmId);
                 ingestionService.reconcileHardDeletedInvoices(firmId);
-                ingestionService.syncAllInvoicesForFirm(firmId);
-                ingestionService.syncAllSalesReturnsForFirm(firmId);
-                aggregationService.aggregateAllProductsForFirm(firmId);
-                engineService.generateForecastsForCatalog(firmId);
-                restockAdvisoryService.generateCatalogRecommendations(firmId);
+                forecastAsyncWorkerService.executeSync(firmId, true, false);
             } catch (Exception e) {
                 log.error("Error during scheduled nightly forecast run for firm {}", firmId, e);
             } finally {

@@ -256,12 +256,18 @@ public class PurchaseOrderPdfService {
         partyWrapTable.addCell(pwCell);
         doc.add(partyWrapTable);
 
+        boolean hidePrices = po != null && Boolean.TRUE.equals(po.getHidePricesOnPo());
+
         // 3. Line Items Table
-        PdfPTable itemsTable = new PdfPTable(new float[]{5, 33, 10, 10, 14, 12, 16});
+        PdfPTable itemsTable = hidePrices
+                ? new PdfPTable(new float[]{7, 57, 16, 20})
+                : new PdfPTable(new float[]{5, 33, 10, 10, 14, 12, 16});
         itemsTable.setWidthPercentage(100);
         itemsTable.setHeaderRows(1);
 
-        String[] headers = {"#", "Item Description", "HSN", "Qty", "Unit Rate (₹)", "GST %", "Total (₹)"};
+        String[] headers = hidePrices
+                ? new String[]{"#", "Item Description", "HSN", "Qty"}
+                : new String[]{"#", "Item Description", "HSN", "Qty", "Unit Rate (₹)", "GST %", "Total (₹)"};
         for (String h : headers) {
             int align = h.contains("Description") ? Element.ALIGN_LEFT :
                     (h.contains("Rate") || h.contains("Total")) ? Element.ALIGN_RIGHT : Element.ALIGN_CENTER;
@@ -291,14 +297,16 @@ public class PurchaseOrderPdfService {
                 if (it.getUnit() != null && !it.getUnit().trim().isEmpty()) qtyStr += " " + it.getUnit().trim();
                 itemsTable.addCell(DocumentThemeHelper.createDataCell(new Phrase(qtyStr, normalFont), themeEnum, isEven, Element.ALIGN_CENTER, scale));
 
-                String rateStr = it.getUnitPrice() != null ? CURRENCY_FORMAT.format(it.getUnitPrice()) : "0.00";
-                itemsTable.addCell(DocumentThemeHelper.createDataCell(new Phrase(rateStr, normalFont), themeEnum, isEven, Element.ALIGN_RIGHT, scale));
+                if (!hidePrices) {
+                    String rateStr = it.getUnitPrice() != null ? CURRENCY_FORMAT.format(it.getUnitPrice()) : "0.00";
+                    itemsTable.addCell(DocumentThemeHelper.createDataCell(new Phrase(rateStr, normalFont), themeEnum, isEven, Element.ALIGN_RIGHT, scale));
 
-                String gstStr = it.getGstPercent() != null ? (it.getGstPercent().stripTrailingZeros().toPlainString() + "%") : "0%";
-                itemsTable.addCell(DocumentThemeHelper.createDataCell(new Phrase(gstStr, normalFont), themeEnum, isEven, Element.ALIGN_CENTER, scale));
+                    String gstStr = it.getGstPercent() != null ? (it.getGstPercent().stripTrailingZeros().toPlainString() + "%") : "0%";
+                    itemsTable.addCell(DocumentThemeHelper.createDataCell(new Phrase(gstStr, normalFont), themeEnum, isEven, Element.ALIGN_CENTER, scale));
 
-                String totStr = it.getTotalAmount() != null ? CURRENCY_FORMAT.format(it.getTotalAmount()) : "0.00";
-                itemsTable.addCell(DocumentThemeHelper.createDataCell(new Phrase(totStr, boldFont), themeEnum, isEven, Element.ALIGN_RIGHT, scale));
+                    String totStr = it.getTotalAmount() != null ? CURRENCY_FORMAT.format(it.getTotalAmount()) : "0.00";
+                    itemsTable.addCell(DocumentThemeHelper.createDataCell(new Phrase(totStr, boldFont), themeEnum, isEven, Element.ALIGN_RIGHT, scale));
+                }
             }
         }
         doc.add(itemsTable);
@@ -329,15 +337,19 @@ public class PurchaseOrderPdfService {
         PdfPTable totalsTable = new PdfPTable(new float[]{60, 40});
         totalsTable.setWidthPercentage(100);
 
-        BigDecimal subtotal = po != null && po.getSubtotalWithoutTax() != null ? po.getSubtotalWithoutTax() : BigDecimal.ZERO;
-        BigDecimal taxAmt = po != null && po.getTotalGstAmount() != null ? po.getTotalGstAmount() : BigDecimal.ZERO;
-        BigDecimal totalAmt = po != null && po.getTotalAmount() != null ? po.getTotalAmount() : BigDecimal.ZERO;
+        if (hidePrices) {
+            addSummaryRow(totalsTable, "Order Type:", "Quantity-Only PO", totalBoldFont);
+        } else {
+            BigDecimal subtotal = po != null && po.getSubtotalWithoutTax() != null ? po.getSubtotalWithoutTax() : BigDecimal.ZERO;
+            BigDecimal taxAmt = po != null && po.getTotalGstAmount() != null ? po.getTotalGstAmount() : BigDecimal.ZERO;
+            BigDecimal totalAmt = po != null && po.getTotalAmount() != null ? po.getTotalAmount() : BigDecimal.ZERO;
 
-        addSummaryRow(totalsTable, "Sub Total (Taxable):", "₹ " + CURRENCY_FORMAT.format(subtotal), normalFont);
-        if (taxAmt.compareTo(BigDecimal.ZERO) > 0) {
-            addSummaryRow(totalsTable, "Total Tax (GST):", "₹ " + CURRENCY_FORMAT.format(taxAmt), normalFont);
+            addSummaryRow(totalsTable, "Sub Total (Taxable):", "₹ " + CURRENCY_FORMAT.format(subtotal), normalFont);
+            if (taxAmt.compareTo(BigDecimal.ZERO) > 0) {
+                addSummaryRow(totalsTable, "Total Tax (GST):", "₹ " + CURRENCY_FORMAT.format(taxAmt), normalFont);
+            }
+            addSummaryRow(totalsTable, "Grand Total:", "₹ " + CURRENCY_FORMAT.format(totalAmt), totalBoldFont);
         }
-        addSummaryRow(totalsTable, "Grand Total:", "₹ " + CURRENCY_FORMAT.format(totalAmt), totalBoldFont);
 
         totalsCell.addElement(totalsTable);
         bottomTable.addCell(totalsCell);

@@ -3259,10 +3259,11 @@
                   React.createElement('button', {
                     className: 'btn btn-primary',
                     onClick: () => {
-                      setShowOrderWorkspace(false);
+                      handleSaveDraftExplicit();
+                      setWorkspaceStep(1);
                       loadRecommendations();
                     }
-                  }, 'Done & Return to Queue')
+                  }, 'Save Draft & Return to Order Products')
                 )
               )
             )
@@ -6553,8 +6554,6 @@
   // ═══════════════════════════════════════════════════════════════════
   function ProductIntelligenceHub() {
     const [hubTab, setHubTab] = useState('INTELLIGENCE'); // 'INTELLIGENCE' | 'PRICING' | 'SMART_REORDER'
-    const [hubSyncing, setHubSyncing] = useState(false);
-    const [hubSyncLabel, setHubSyncLabel] = useState('');
     const [showBulkAddModal, setShowBulkAddModal] = useState(false);
     const [showBulkEditModal, setShowBulkEditModal] = useState(false);
     const [bulkEditInitialProdId, setBulkEditInitialProdId] = useState(null);
@@ -6828,39 +6827,6 @@
             },
             style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 500, fontSize: '0.78rem', padding: '4px 8px' }
           }, 'Export CSV'),
-
-          hubTab === 'INTELLIGENCE' && React.createElement('button', {
-            id: 'btn-force-refresh-forecasts-hub',
-            className: 'btn btn-outline btn-sm',
-            disabled: hubSyncing,
-            onClick: async () => {
-              if (hubSyncing) return;
-              setHubSyncing(true);
-              setHubSyncLabel('Syncing...');
-              try {
-                if (typeof window !== 'undefined' && window.ForecastSyncService && window.ForecastSyncService.triggerSync) {
-                  await window.ForecastSyncService.triggerSync(true);
-                } else {
-                  await API.request('/forecast/admin/sync?force=true', { method: 'POST' });
-                }
-                const st = await API.request('/forecast/admin/sync/status').catch(() => null);
-                if (st && st.isFresh === false && st.error) {
-                  setHubSyncLabel('Sync failed');
-                  if (typeof showToast === 'function') showToast(st.error, 'error');
-                } else {
-                  setHubSyncLabel('Forecasts updated');
-                  if (typeof loadData === 'function') loadData();
-                  if (typeof showToast === 'function') showToast('Forecasts refreshed successfully', 'success');
-                }
-              } catch (err) {
-                setHubSyncLabel('Sync failed');
-                if (typeof showToast === 'function') showToast('Forecast refresh failed: ' + (err.message || 'Error'), 'error');
-              } finally {
-                setHubSyncing(false);
-              }
-            },
-            style: { display: 'inline-flex', alignItems: 'center', gap: 4, fontWeight: 600, fontSize: '0.78rem', padding: '4px 10px' }
-          }, hubSyncing ? 'Syncing Forecasts...' : (hubSyncLabel || 'Force Refresh Forecasts')),
 
           hubTab === 'INTELLIGENCE' && React.createElement('button', {
             id: 'btn-product-master-bulk-edit',

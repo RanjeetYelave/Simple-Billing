@@ -1,4 +1,10 @@
 {
+  "1.0.444": [
+    "Unified Full-Screen Bulk Edit: Upgraded both Product Master Bulk Edit and Inventory Bulk Edit to a full-screen workspace with sticky headers, inline editing, keyboard navigation, and fixed action bar.",
+    "Settings UI Refinement: Standardized Settings switches, flat rows, Access & Security terminology, and Help & About layout.",
+    "Developer Access & Observability: Enforced Developer Access PIN verification on every open, added a discreet lock-screen entry link, and upgraded Activity into a 5-section Observability Centre.",
+    "Telegram Assistant & Update Handoff Reliability: Fixed Telegram REST API contract mismatches and improved update handoff consumption and shutdown lifecycle tracking."
+  ],
   "1.0.411": [
     "Purchase Order Immutability & Workflow Safety: Enforced strict immutability for confirmed and received Purchase Orders. Only DRAFT purchase orders can be modified, preventing accidental corruption of active vendor orders.",
     "Purchase Order Duplication: Enabled one-click PO cloning that faithfully copies commercial terms, supplier details, delivery terms, notes, and line items into a fresh Draft with a newly allocated PO number.",

@@ -93,9 +93,11 @@ public class Group5ComprehensiveRegressionTest {
     // =========================================================================
 
     @Test
-    @DisplayName("AUDIT-019: Request without X-Employee-Pin header is rejected (403)")
+    @DisplayName("AUDIT-019: Request without X-Feature-Lock-Token header is rejected (403)")
     void testEmployeeRequestWithoutPinRejected() throws Exception {
-        appConfigRepository.save(new AppConfig("EMPLOYEE_MODULE_PIN_" + FIRM_A, "1234"));
+        appConfigRepository.save(new AppConfig("security_setup_state", "COMPLETE"));
+        appConfigRepository.save(new AppConfig("feature_lock_enabled", "true"));
+        appConfigRepository.save(new AppConfig("feature_lock_features", "hr"));
 
         mockMvc.perform(get("/api/employees")
                         .header("X-Firm-Id", FIRM_A.toString()))
@@ -103,24 +105,30 @@ public class Group5ComprehensiveRegressionTest {
     }
 
     @Test
-    @DisplayName("AUDIT-019: Request with incorrect X-Employee-Pin is rejected (403)")
+    @DisplayName("AUDIT-019: Request with invalid X-Feature-Lock-Token is rejected (403)")
     void testEmployeeRequestWithWrongPinRejected() throws Exception {
-        appConfigRepository.save(new AppConfig("EMPLOYEE_MODULE_PIN_" + FIRM_A, "1234"));
+        appConfigRepository.save(new AppConfig("security_setup_state", "COMPLETE"));
+        appConfigRepository.save(new AppConfig("feature_lock_enabled", "true"));
+        appConfigRepository.save(new AppConfig("feature_lock_features", "hr"));
 
         mockMvc.perform(get("/api/employees")
                         .header("X-Firm-Id", FIRM_A.toString())
-                        .header("X-Employee-Pin", "9999"))
+                        .header("X-Feature-Lock-Token", "invalid-token"))
                 .andExpect(status().isForbidden());
     }
 
     @Test
-    @DisplayName("AUDIT-019: Request with matching firm-scoped PIN is accepted (200)")
+    @DisplayName("AUDIT-019: Request with valid X-Feature-Lock-Token is accepted (200)")
     void testEmployeeRequestWithCorrectPinAccepted() throws Exception {
-        appConfigRepository.save(new AppConfig("EMPLOYEE_MODULE_PIN_" + FIRM_A, "1234"));
+        appConfigRepository.save(new AppConfig("security_setup_state", "COMPLETE"));
+        appConfigRepository.save(new AppConfig("feature_lock_enabled", "true"));
+        appConfigRepository.save(new AppConfig("feature_lock_features", "hr"));
+        appConfigRepository.save(new AppConfig("feature_session_valid-tok",
+                java.time.LocalDateTime.now().plusMinutes(5).toString()));
 
         mockMvc.perform(get("/api/employees")
                         .header("X-Firm-Id", FIRM_A.toString())
-                        .header("X-Employee-Pin", "1234"))
+                        .header("X-Feature-Lock-Token", "valid-tok"))
                 .andExpect(status().isOk());
     }
 

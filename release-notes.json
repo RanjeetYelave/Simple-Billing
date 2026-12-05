@@ -1,4 +1,8 @@
 {
+  "1.0.454": [
+    "Forecast Intelligence & Reorder Queue: Improved demand forecast synchronization reliability, tenant isolation, and clear sync status feedback.",
+    "Full-Screen Order Products Workspace: Upgraded the Order Products purchasing workspace to full-screen with inline editing, supplier grouping, and live order totals."
+  ],
   "1.0.444": [
     "Unified Full-Screen Bulk Edit: Upgraded both Product Master Bulk Edit and Inventory Bulk Edit to a full-screen workspace with sticky headers, inline editing, keyboard navigation, and fixed action bar.",
     "Settings UI Refinement: Standardized Settings switches, flat rows, Access & Security terminology, and Help & About layout.",

@@ -202,20 +202,20 @@ class LicenseEnforcementAndPolicyIntegrationTest {
         assertEquals(1, registryCalls.get());
         assertEquals(1, updateCalls.get());
 
-        // Next calendar day (00:05 IST): both run once
+        // Next calendar day (00:05 IST): still not due under 30d lifetime / 72h app update policy
         nowRef[0] = LocalDateTime.of(2026, 12, 4, 0, 5).atZone(ist).toInstant();
         scheduler.evaluateDueChecks();
-        assertEquals(2, registryCalls.get());
-        assertEquals(2, updateCalls.get());
+        assertEquals(1, registryCalls.get());
+        assertEquals(1, updateCalls.get());
 
-        // Escalate to hourly when EMI due within 3 days
+        // Escalate to daily (24h) when EMI due within 3 days
         currentLic[0] = emiDueSoon;
         assertTrue(scheduler.isHourlyEscalationActive(emiDueSoon, nowRef[0]));
         scheduler.triggerCheck(CheckType.LICENSE, true);
-        assertEquals(3, registryCalls.get());
-        nowRef[0] = nowRef[0].plus(Duration.ofMinutes(61));
+        assertEquals(2, registryCalls.get());
+        nowRef[0] = nowRef[0].plus(Duration.ofHours(24));
         scheduler.evaluateDueChecks();
-        assertEquals(4, registryCalls.get(), "Hourly escalation must trigger after 1 hour");
+        assertEquals(3, registryCalls.get(), "Escalated daily check must trigger after 24 hours");
 
         // Resolve EMI due date -> returns to daily schedule
         currentLic[0] = normalGold;

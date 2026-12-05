@@ -18,8 +18,10 @@ import java.util.concurrent.*;
 
 /**
  * Headless asynchronous worker managing forecast synchronization lifecycle.
- * Provides firm-level isolation, bounded background worker pool, durable job state,
- * in-flight deduplication, heartbeat tracking, stale job recovery, and a defensible freshness policy.
+ * Provides firm-level isolation, bounded background worker pool, durable job
+ * state,
+ * in-flight deduplication, heartbeat tracking, stale job recovery, and a
+ * defensible freshness policy.
  */
 @Slf4j
 @Service
@@ -33,6 +35,9 @@ public class ForecastAsyncWorkerService {
     private final InvoiceRepository invoiceRepo;
     private final StockMovementRepository stockMovementRepo;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.transaction.PlatformTransactionManager transactionManager;
+
     // Per-firm active execution locks safe across thread boundaries
     private final ConcurrentHashMap<Long, Boolean> activeFirmSyncs = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, Long> activeJobIdsByFirm = new ConcurrentHashMap<>();
@@ -41,14 +46,14 @@ public class ForecastAsyncWorkerService {
             Math.max(2, Runtime.getRuntime().availableProcessors()),
             new ThreadFactory() {
                 private int counter = 0;
+
                 @Override
                 public Thread newThread(Runnable r) {
                     Thread t = new Thread(r, "rupeecrm-forecast-worker-" + (++counter));
                     t.setDaemon(true);
                     return t;
                 }
-            }
-    );
+            });
 
     /**
      * Freshness threshold: 6 hours fallback.
@@ -61,7 +66,8 @@ public class ForecastAsyncWorkerService {
             ForecastEngineService engineService,
             RestockAdvisoryService restockAdvisoryService,
             ForecastSyncJobRecordRepository jobRecordRepository) {
-        this(ingestionService, aggregationService, engineService, restockAdvisoryService, jobRecordRepository, null, null);
+        this(ingestionService, aggregationService, engineService, restockAdvisoryService, jobRecordRepository, null,
+                null);
     }
 
     @Autowired
@@ -83,13 +89,17 @@ public class ForecastAsyncWorkerService {
     }
 
     /**
-     * Determines whether active firm's forecast is fresh enough to bypass full recalculation.
-     * Enforces source-aware invalidations: if new invoices or stock movements occurred
+     * Determines whether active firm's forecast is fresh enough to bypass full
+     * recalculation.
+     * Enforces source-aware invalidations: if new invoices or stock movements
+     * occurred
      * since the last completed synchronization, the forecast is considered stale.
      */
     public boolean isForecastFresh(Long firmId) {
-        if (firmId == null) return false;
-        Optional<ForecastSyncJobRecord> lastJobOpt = jobRecordRepository.findTopByFirmIdAndStatusOrderByCompletedAtDesc(firmId, "COMPLETED");
+        if (firmId == null)
+            return false;
+        Optional<ForecastSyncJobRecord> lastJobOpt = jobRecordRepository
+                .findTopByFirmIdAndStatusOrderByCompletedAtDesc(firmId, "COMPLETED");
         if (lastJobOpt.isEmpty()) {
             return false;
         }
@@ -107,7 +117,8 @@ public class ForecastAsyncWorkerService {
             try {
                 long modifiedInvoices = invoiceRepo.countModifiedSince(firmId, lastJob.getCompletedAt());
                 if (modifiedInvoices > 0) {
-                    log.info("Forecast for firm {} invalidated: {} invoices created/modified since last sync", firmId, modifiedInvoices);
+                    log.info("Forecast for firm {} invalidated: {} invoices created/modified since last sync", firmId,
+                            modifiedInvoices);
                     return false;
                 }
             } catch (Exception e) {
@@ -118,7 +129,8 @@ public class ForecastAsyncWorkerService {
             try {
                 long newMovements = stockMovementRepo.countCreatedSince(firmId, lastJob.getCompletedAt());
                 if (newMovements > 0) {
-                    log.info("Forecast for firm {} invalidated: {} stock movements created since last sync", firmId, newMovements);
+                    log.info("Forecast for firm {} invalidated: {} stock movements created since last sync", firmId,
+                            newMovements);
                     return false;
                 }
             } catch (Exception e) {
@@ -150,9 +162,11 @@ public class ForecastAsyncWorkerService {
             ForecastSyncJobRecord j = lastJobOpt.get();
             String status = j.getStatus();
 
-            // Stale job recovery: if recorded as PENDING/RUNNING/IN_PROGRESS but no active thread is running it,
+            // Stale job recovery: if recorded as PENDING/RUNNING/IN_PROGRESS but no active
+            // thread is running it,
             // or if heartbeat has timed out (> 90 seconds without heartbeat)
-            boolean isPendingOrRunning = "RUNNING".equalsIgnoreCase(status) || "PENDING".equalsIgnoreCase(status) || "IN_PROGRESS".equalsIgnoreCase(status);
+            boolean isPendingOrRunning = "RUNNING".equalsIgnoreCase(status) || "PENDING".equalsIgnoreCase(status)
+                    || "IN_PROGRESS".equalsIgnoreCase(status);
             boolean heartbeatTimedOut = false;
             long secondsSinceHeartbeat = 0L;
 
@@ -187,10 +201,14 @@ public class ForecastAsyncWorkerService {
             boolean isStalled = "STALLED".equalsIgnoreCase(j.getStage()) || heartbeatTimedOut;
             String stageText = j.getStageText();
             if (stageText == null) {
-                if ("COMPLETED".equalsIgnoreCase(status)) stageText = "Forecasts updated ✓";
-                else if ("FAILED".equalsIgnoreCase(status)) stageText = isStalled ? "Forecast sync stalled" : "Forecast sync failed";
-                else if ("SKIPPED_FRESH".equalsIgnoreCase(status)) stageText = "Forecasts up to date";
-                else stageText = "Calculating forecasts...";
+                if ("COMPLETED".equalsIgnoreCase(status))
+                    stageText = "Forecasts updated ✓";
+                else if ("FAILED".equalsIgnoreCase(status))
+                    stageText = isStalled ? "Forecast sync stalled" : "Forecast sync failed";
+                else if ("SKIPPED_FRESH".equalsIgnoreCase(status))
+                    stageText = "Forecasts up to date";
+                else
+                    stageText = "Calculating forecasts...";
             }
 
             return ForecastSyncStatusDto.builder()
@@ -230,8 +248,10 @@ public class ForecastAsyncWorkerService {
     }
 
     /**
-     * Core pipeline execution. Supports both synchronous execution (for test assertions)
-     * and non-blocking asynchronous execution (for application startup and UI responsive calls).
+     * Core pipeline execution. Supports both synchronous execution (for test
+     * assertions)
+     * and non-blocking asynchronous execution (for application startup and UI
+     * responsive calls).
      */
     public ForecastAdminSyncResponse executeSync(Long firmId, boolean force, boolean isAsync) {
         if (firmId == null) {
@@ -240,7 +260,8 @@ public class ForecastAsyncWorkerService {
 
         // Freshness check: if not forced and data is fresh, skip heavy pipeline
         if (!force && isForecastFresh(firmId)) {
-            log.info("Forecast for firm {} is fresh (< {} hours old). Bypassing retraining.", firmId, FRESHNESS_THRESHOLD_HOURS);
+            log.info("Forecast for firm {} is fresh (< {} hours old). Bypassing retraining.", firmId,
+                    FRESHNESS_THRESHOLD_HOURS);
             return ForecastAdminSyncResponse.builder()
                     .success(true)
                     .firmId(firmId)
@@ -250,13 +271,15 @@ public class ForecastAsyncWorkerService {
                     .forecastsGenerated(0)
                     .recommendationsGenerated(0)
                     .executionDurationMs(0L)
-                    .message("Forecasts are up to date (< " + FRESHNESS_THRESHOLD_HOURS + " hours old). Full retrain bypassed.")
+                    .message("Forecasts are up to date (< " + FRESHNESS_THRESHOLD_HOURS
+                            + " hours old). Full retrain bypassed.")
                     .build();
         }
 
         // Concurrency check using thread-safe per-firm lock
         if (activeFirmSyncs.putIfAbsent(firmId, Boolean.TRUE) != null) {
-            log.info("Forecast synchronization already in progress for firm {}. Returning concurrent-safe status.", firmId);
+            log.info("Forecast synchronization already in progress for firm {}. Returning concurrent-safe status.",
+                    firmId);
             return ForecastAdminSyncResponse.builder()
                     .success(true)
                     .firmId(firmId)
@@ -353,10 +376,24 @@ public class ForecastAsyncWorkerService {
             int agg = aggregationService.aggregateAllProductsForFirm(firmId);
 
             updateProgress(jobRecord, "CALCULATING_FORECASTS", "Calculating forecasts...", 70);
-            int fc = engineService.generateForecastsForCatalog(firmId);
-
-            updateProgress(jobRecord, "UPDATING_RECOMMENDATIONS", "Updating recommendations...", 90);
-            int rec = restockAdvisoryService.generateCatalogRecommendations(firmId);
+            int fc;
+            int rec;
+            if (transactionManager != null) {
+                org.springframework.transaction.support.TransactionTemplate txTemplate =
+                        new org.springframework.transaction.support.TransactionTemplate(transactionManager);
+                int[] counts = txTemplate.execute(status -> {
+                    int f = engineService.generateForecastsForCatalog(firmId);
+                    updateProgress(jobRecord, "UPDATING_RECOMMENDATIONS", "Updating recommendations...", 90);
+                    int r = restockAdvisoryService.generateCatalogRecommendations(firmId);
+                    return new int[] { f, r };
+                });
+                fc = counts != null ? counts[0] : 0;
+                rec = counts != null ? counts[1] : 0;
+            } else {
+                fc = engineService.generateForecastsForCatalog(firmId);
+                updateProgress(jobRecord, "UPDATING_RECOMMENDATIONS", "Updating recommendations...", 90);
+                rec = restockAdvisoryService.generateCatalogRecommendations(firmId);
+            }
 
             long duration = System.currentTimeMillis() - start;
 
@@ -382,7 +419,8 @@ public class ForecastAsyncWorkerService {
                 }
             }
 
-            log.info("Forecast sync completed for firm {} in {}ms (Invoices: {}, Returns: {}, Agg: {}, Models: {}, Recs: {})",
+            log.info(
+                    "Forecast sync completed for firm {} in {}ms (Invoices: {}, Returns: {}, Agg: {}, Models: {}, Recs: {})",
                     firmId, duration, inv, ret, agg, fc, rec);
 
             return ForecastAdminSyncResponse.builder()

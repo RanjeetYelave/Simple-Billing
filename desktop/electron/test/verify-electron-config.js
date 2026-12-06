@@ -84,9 +84,18 @@ assert(mainSrc.includes('path.join(root, \'data\')') || mainSrc.includes('LOCALA
 console.log('  -> Customer data path verified.');
 
 // 7. Verify In-App Updater and Health Integration
-console.log('[7/7] Verifying Health Monitoring & Updater Integration...');
+console.log('[7/8] Verifying Health Monitoring & Updater Integration...');
 assert(mainSrc.includes('/api/health'), 'Must poll /api/health');
 assert(mainSrc.includes('did-fail-load'), 'Must handle temporary disconnects during updates gracefully');
 console.log('  -> Health and updater integration verified.');
 
-console.log('--- ALL ELECTRON CONFIGURATION CHECKS PASSED (7/7) ---');
+// 8. Verify Canonical macOS Bundle Identity & Launchpad Duplicate Prevention
+console.log('[8/8] Verifying Canonical macOS Bundle Identity & Duplicate Prevention...');
+const builderYml = fs.readFileSync(builderConfigPath, 'utf8');
+assert(builderYml.includes('appId: com.rupeecrm.desktop'), 'Canonical macOS appId must remain com.rupeecrm.desktop');
+assert(builderYml.includes('productName: RupeeCRM'), 'Canonical productName must remain RupeeCRM');
+const prepSrc = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'prepare-resources.js'), 'utf8');
+assert(prepSrc.includes('.metadata_never_index'), 'prepare-resources.js must create dist/.metadata_never_index');
+console.log('  -> Canonical macOS bundle identity and Launchpad duplicate prevention verified.');
+
+console.log('--- ALL ELECTRON CONFIGURATION CHECKS PASSED (8/8) ---');

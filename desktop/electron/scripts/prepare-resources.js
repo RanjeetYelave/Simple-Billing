@@ -241,4 +241,10 @@ for (const asset of requiredAssets) {
   console.log(`  ✓ Verified branding asset: ${asset.name} (${(stat.size / 1024).toFixed(1)} KB)`);
 }
 
+// 7. Prevent macOS Spotlight/Launchpad from indexing local build output under dist/
+const distDir = path.join(electronRoot, 'dist');
+fs.mkdirSync(distDir, { recursive: true });
+fs.writeFileSync(path.join(distDir, '.metadata_never_index'), '', 'utf8');
+console.log('  ✓ Ensured dist/.metadata_never_index to prevent Launchpad duplicate indexing.');
+
 console.log('\n[RupeeCRM] Resource staging and version verification complete successfully.');

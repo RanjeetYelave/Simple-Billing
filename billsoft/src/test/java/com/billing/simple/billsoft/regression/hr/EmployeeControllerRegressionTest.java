@@ -70,29 +70,17 @@ class EmployeeControllerRegressionTest {
     }
 
     @Test
-    @DisplayName("Should verify and change employee module PIN")
+    @DisplayName("Legacy employee module PIN endpoints are retired in favor of shared Feature Lock PIN")
     void testPinManagement() throws Exception {
-        // 1. Verify correct PIN
         mockMvc.perform(post("/api/employees/verify-pin")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("pin", "0000"))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.valid").value(true));
+                .andExpect(status().isMethodNotAllowed());
 
-        // 2. Change PIN
         mockMvc.perform(post("/api/employees/change-pin")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .header(PIN_HEADER, "0000")
                         .content(objectMapper.writeValueAsString(Map.of("oldPin", "0000", "newPin", "1234"))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("success"));
-
-        // 3. Verify with new PIN
-        mockMvc.perform(post("/api/employees/verify-pin")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(Map.of("pin", "1234"))))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.valid").value(true));
+                .andExpect(status().isMethodNotAllowed());
     }
 
     @Test

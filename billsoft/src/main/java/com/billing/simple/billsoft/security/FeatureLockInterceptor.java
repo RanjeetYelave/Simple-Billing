@@ -33,8 +33,14 @@ public class FeatureLockInterceptor implements HandlerInterceptor {
         if (uri == null) return null;
         if (uri.startsWith("/api/employees")) return "hr";
         if (uri.startsWith("/api/notifications")) return "inbox";
-        if (uri.startsWith("/api/invoices")) return "invoices";
-        if (uri.startsWith("/api/firm")) return "firm";
+        if (uri.startsWith("/api/invoices") || uri.startsWith("/api/returns")) return "invoices";
+        if (uri.startsWith("/api/firm")
+                || uri.startsWith("/api/products")
+                || uri.startsWith("/api/customers")
+                || uri.startsWith("/api/parties")
+                || uri.startsWith("/api/purchase-orders")
+                || uri.startsWith("/api/statements")
+                || uri.startsWith("/api/letters")) return "firm";
         return null;
     }
 
@@ -49,8 +55,8 @@ public class FeatureLockInterceptor implements HandlerInterceptor {
             return true;
         }
 
-        // Bootstrap exception: allow GET /api/firm when no firm exists yet
-        if ("firm".equals(feature) && "GET".equalsIgnoreCase(request.getMethod()) && firmDetailsRepo.count() == 0) {
+        // Allow GET /api/firm (firm selector / initApp) without Feature Lock token
+        if ("firm".equals(feature) && "GET".equalsIgnoreCase(request.getMethod()) && "/api/firm".equals(uri)) {
             return true;
         }
 
@@ -102,14 +108,24 @@ public class FeatureLockInterceptor implements HandlerInterceptor {
         }
 
         try {
-            if (LocalDateTime.parse(expiryStr).isBefore(LocalDateTime.now())) {
+            LocalDateTime now = LocalDateTime.now();
+            LocalDateTime expiry = LocalDateTime.parse(expiryStr);
+            if (!now.isBefore(expiry)) {
                 appConfigRepo.deleteById(sessionKey);
                 response.setStatus(HttpServletResponse.SC_FORBIDDEN);
                 response.setContentType("application/json");
                 response.getWriter().write("{\"error\":\"FEATURE_LOCK_EXPIRED\",\"feature\":\"" + feature + "\"}");
                 return false;
             }
+            int timeoutMinutes = 5;
+            try {
+                timeoutMinutes = Integer.parseInt(getConfig(FeatureLockController.KEY_TIMEOUT, "5"));
+            } catch (NumberFormatException ignored) {}
+            if (timeoutMinutes > 0) {
+                appConfigRepo.save(new AppConfig(sessionKey, now.plusMinutes(timeoutMinutes).toString()));
+            }
         } catch (Exception e) {
+            appConfigRepo.deleteById(sessionKey);
             response.setStatus(HttpServletResponse.SC_FORBIDDEN);
             response.setContentType("application/json");
             response.getWriter().write("{\"error\":\"FEATURE_LOCK_EXPIRED\",\"feature\":\"" + feature + "\"}");

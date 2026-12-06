@@ -44,6 +44,9 @@ public class DiagnosticRecoveryController {
     private final DiagnosticLogService logService;
     private final DiagnosticSessionService sessionService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private RemoteRecoveryVerifierService remoteRecoveryVerifierService;
+
     public DiagnosticRecoveryController(DiagnosticAuthService authService,
                                         DiagnosticSystemHealthService healthService,
                                         DiagnosticBackupScanner backupScanner,
@@ -411,6 +414,160 @@ public class DiagnosticRecoveryController {
     // 9. Password Reset (Sets new application password or disables auth)
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.billing.simple.billsoft.repo.AppConfigRepository appConfigRepo;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.billing.simple.billsoft.licensing.LicenseCoordinator licenseCoordinator;
+
+    private boolean isLoopbackRequest(HttpServletRequest request) {
+        if (request == null) return false;
+        String addr = request.getRemoteAddr();
+        return "127.0.0.1".equals(addr) || "0:0:0:0:0:0:0:1".equals(addr) || "::1".equals(addr);
+    }
+
+    @PostMapping("/remote/verify-and-reset")
+    @org.springframework.transaction.annotation.Transactional
+    public ResponseEntity<?> verifyAndExecuteRemoteRecovery(HttpServletRequest request,
+                                                            @RequestBody Map<String, String> body) {
+        if (!isLoopbackRequest(request)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("success", false, "error", "Loopback access required."));
+        }
+        if (!isAuthorized(request)) {
+            return unauthorizedResponse();
+        }
+        if (remoteRecoveryVerifierService == null) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(Map.of("success", false, "error", "Remote recovery verifier not available."));
+        }
+        String localLicenseId = licenseCoordinator != null ? licenseCoordinator.getLicenseId() : "";
+        String localMachineId = licenseCoordinator != null ? licenseCoordinator.getMachineId() : "";
+        if (localLicenseId == null || localLicenseId.isBlank() || localMachineId == null || localMachineId.isBlank()) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("success", false, "error", "Local installation identity unavailable."));
+        }
+        String requestId = body != null ? body.get("requestId") : null;
+        String licenseId = body != null ? body.get("licenseId") : null;
+        String machineId = body != null ? body.get("machineId") : null;
+        String scope = body != null ? body.get("scope") : null;
+        String issuedAt = body != null ? body.get("issuedAt") : null;
+        String expiresAt = body != null ? body.get("expiresAt") : null;
+        String codeVerifier = body != null ? body.get("codeVerifier") : null;
+        String recoveryCode = body != null ? body.get("recoveryCode") : null;
+        String keyId = body != null ? body.get("keyId") : null;
+        String signature = body != null ? body.get("signature") : null;
+
+        boolean valid = remoteRecoveryVerifierService.verifySignatureAndState(
+                requestId, licenseId, machineId, scope, issuedAt, expiresAt, codeVerifier, keyId, signature,
+                localLicenseId, localMachineId, java.time.Instant.now());
+        if (!valid) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("success", false, "error", "Invalid, expired, replayed, or mismatched remote recovery authorization."));
+        }
+        if (recoveryCode == null || recoveryCode.isBlank()
+                || !com.billing.simple.billsoft.util.PasswordUtil.verifyPinPbkdf2(recoveryCode.trim(), codeVerifier)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("success", false, "error", "Invalid or missing temporary recovery code."));
+        }
+
+        if ("APP_PASSWORD".equals(scope)) {
+            if (!authService.disableAuthentication()) {
+                return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                        .body(Map.of("success", false, "error", "Failed to reset application lock."));
+            }
+        } else if ("FEATURE_PIN".equals(scope)) {
+            resetFeatureLockState();
+        } else if ("BOTH".equals(scope)) {
+            if (!authService.disableAuthentication()) {
+                return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                        .body(Map.of("success", false, "error", "Failed to reset application lock."));
+            }
+            resetFeatureLockState();
+        }
+        remoteRecoveryVerifierService.markConsumed(requestId, java.time.Instant.now());
+        log.info("Remote recovery executed for scope={} requestId={}", scope, requestId);
+        return ResponseEntity.ok(Map.of("success", true, "scope", scope, "requestId", requestId));
+    }
+
+    @PostMapping("/remote/revoke")
+    public ResponseEntity<?> revokeRemoteRecoveryRequest(HttpServletRequest request,
+                                                         @RequestBody Map<String, String> body) {
+        if (!isLoopbackRequest(request)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(Map.of("success", false, "error", "Loopback access required."));
+        }
+        if (!isAuthorized(request)) {
+            return unauthorizedResponse();
+        }
+        if (remoteRecoveryVerifierService == null) {
+            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                    .body(Map.of("success", false, "error", "Remote recovery verifier not available."));
+        }
+        String requestId = body != null ? body.get("requestId") : null;
+        if (requestId == null || requestId.isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "error", "requestId is required."));
+        }
+        remoteRecoveryVerifierService.revokeRequestId(requestId.trim());
+        return ResponseEntity.ok(Map.of("success", true, "requestId", requestId.trim(), "status", "REVOKED"));
+    }
+
+    private void resetFeatureLockState() {
+        if (appConfigRepo == null) return;
+        appConfigRepo.deleteById(com.billing.simple.billsoft.controllers.FeatureLockController.KEY_PIN_HASH);
+        appConfigRepo.save(new com.billing.simple.billsoft.entities.AppConfig(
+                com.billing.simple.billsoft.controllers.FeatureLockController.KEY_ENABLED, "true"));
+        appConfigRepo.save(new com.billing.simple.billsoft.entities.AppConfig(
+                com.billing.simple.billsoft.controllers.FeatureLockController.KEY_SETUP_STATE, "FEATURE_PIN_REQUIRED"));
+        for (com.billing.simple.billsoft.entities.AppConfig cfg : appConfigRepo.findAll()) {
+            if (cfg.getConfigKey() != null && cfg.getConfigKey().startsWith(
+                    com.billing.simple.billsoft.controllers.FeatureLockController.SESSION_PREFIX)) {
+                appConfigRepo.deleteById(cfg.getConfigKey());
+            }
+        }
+    }
+
+    @PostMapping("/auth/reset-both")
+    @org.springframework.transaction.annotation.Transactional
+    public ResponseEntity<?> resetBothCredentials(HttpServletRequest request,
+                                                  @RequestBody(required = false) Map<String, String> body) {
+        if (!isAuthorized(request)) {
+            return unauthorizedResponse();
+        }
+        String confirmation = body != null ? body.get("confirmation") : null;
+        if (!"CONFIRM".equalsIgnoreCase(confirmation != null ? confirmation.trim() : "")) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "success", false,
+                    "code", "CONFIRMATION_REQUIRED",
+                    "message", "Resetting both credentials requires typing CONFIRM explicitly."));
+        }
+        String newPassword = body != null ? body.get("newPassword") : null;
+        boolean passwordReset = (newPassword != null && !newPassword.trim().isEmpty())
+                ? authService.resetApplicationPassword(newPassword.trim())
+                : authService.disableAuthentication();
+        if (!passwordReset) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of(
+                    "success", false,
+                    "code", "PASSWORD_RESET_FAILED",
+                    "message", "Failed to reset application password; Feature Lock PIN was left unchanged."));
+        }
+        if (appConfigRepo != null) {
+            appConfigRepo.deleteById(com.billing.simple.billsoft.controllers.FeatureLockController.KEY_PIN_HASH);
+            appConfigRepo.save(new com.billing.simple.billsoft.entities.AppConfig(
+                    com.billing.simple.billsoft.controllers.FeatureLockController.KEY_ENABLED, "true"));
+            appConfigRepo.save(new com.billing.simple.billsoft.entities.AppConfig(
+                    com.billing.simple.billsoft.controllers.FeatureLockController.KEY_SETUP_STATE, "FEATURE_PIN_REQUIRED"));
+            for (com.billing.simple.billsoft.entities.AppConfig cfg : appConfigRepo.findAll()) {
+                if (cfg.getConfigKey() != null && cfg.getConfigKey().startsWith(
+                        com.billing.simple.billsoft.controllers.FeatureLockController.SESSION_PREFIX)) {
+                    appConfigRepo.deleteById(cfg.getConfigKey());
+                }
+            }
+        }
+        log.info("Security & Emergency Controls: Authorized Reset Both completed (protected feature selections preserved).");
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "setupState", "FEATURE_PIN_REQUIRED",
+                "message", "Both Main App Lock and Feature Lock PIN have been reset. Protected feature selections remain preserved."));
+    }
 
     @PostMapping("/auth/reset-feature-lock")
     public ResponseEntity<?> resetFeatureLock(HttpServletRequest request,

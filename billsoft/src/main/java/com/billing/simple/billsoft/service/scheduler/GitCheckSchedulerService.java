@@ -32,24 +32,30 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * Enterprise centralized persistent Git-check scheduler for RupeeCRM.
- * Coordinates all GitHub/Git remote checks (License, Announcements, Data Protection, Updates)
- * into a single unified persistent scheduler that survives application restarts and OS reboots.
+ * Coordinates all GitHub/Git remote checks (License, Announcements, Data
+ * Protection, Updates)
+ * into a single unified persistent scheduler that survives application restarts
+ * and OS reboots.
  *
  * Enforces strict checking intervals:
- * - Standard subscription license: Every 15 days (daily when expiry or EMI is approaching/due <= 7 days)
+ * - Standard subscription license: Every 15 days (daily when expiry or EMI is
+ * approaching/due <= 7 days)
  * - Lifetime license (GOLD): Every 30 days
  * - Announcements: Once every 24 hours
  * - Data Protection: Once every 24 hours
  * - Application updates: Once every 72 hours
  *
  * Guarantees:
- * - Zero redundant GitHub API calls on application launch, page reload, or navigation
+ * - Zero redundant GitHub API calls on application launch, page reload, or
+ * navigation
  * - Atomic persistence in git_scheduler_state.json
- * - File-level locking via git_scheduler.lock to coordinate across multiple Electron windows
+ * - File-level locking via git_scheduler.lock to coordinate across multiple
+ * Electron windows
  * - In-flight mutex per check type and manual refresh debouncing
  * - Clock rollback detection and resilience
  * - Bounded exponential backoff on network failures (1h, 2h, 4h... max 24h)
- * - ETag / If-None-Match conditional request tracking and 304 Not Modified handling
+ * - ETag / If-None-Match conditional request tracking and 304 Not Modified
+ * handling
  */
 @Service
 public class GitCheckSchedulerService {
@@ -66,6 +72,7 @@ public class GitCheckSchedulerService {
     public static final Duration INTERVAL_HOURLY_ESCALATION = Duration.ofHours(1);
     public static final Duration INTERVAL_ANNOUNCEMENTS = Duration.ofHours(24);
     public static final Duration INTERVAL_APP_UPDATES = Duration.ofHours(24);
+    public static final Duration INTERVAL_RECOVERY = Duration.ofMinutes(15);
     private static final java.time.ZoneId INDIA_ZONE = java.time.ZoneId.of("Asia/Kolkata");
 
     @org.springframework.beans.factory.annotation.Value("${polling.registry.daily-enabled:true}")
@@ -115,10 +122,14 @@ public class GitCheckSchedulerService {
     @org.springframework.context.annotation.Lazy
     private com.billing.simple.billsoft.service.UpdateService updateService;
 
+    @Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    private com.billing.simple.billsoft.recovery.RemoteRecoverySyncService remoteRecoverySyncService;
+
     public GitCheckSchedulerService() {
         this(Clock.systemUTC(),
-             new File(DataDirectoryResolver.resolveDataDirectory(), STATE_FILE_NAME),
-             new File(DataDirectoryResolver.resolveDataDirectory(), LOCK_FILE_NAME));
+                new File(DataDirectoryResolver.resolveDataDirectory(), STATE_FILE_NAME),
+                new File(DataDirectoryResolver.resolveDataDirectory(), LOCK_FILE_NAME));
     }
 
     public GitCheckSchedulerService(Clock clock, File stateFile, File lockFile) {
@@ -153,12 +164,12 @@ public class GitCheckSchedulerService {
                     return GitCheckExecutionResult.networkError("Null response from license coordinator");
                 }
                 if (fetchResult.getHttpStatusCode() == 403 || fetchResult.getHttpStatusCode() == 429) {
-                    return GitCheckExecutionResult.rateLimited("GitHub API rate limited", Instant.now(clock).plus(Duration.ofHours(1)));
+                    return GitCheckExecutionResult.rateLimited("GitHub API rate limited",
+                            Instant.now(clock).plus(Duration.ofHours(1)));
                 }
                 if (!fetchResult.isSuccess() && !fetchResult.isNotModified()) {
                     return GitCheckExecutionResult.networkError("Fetch failed: " + fetchResult.getClassification());
                 }
-                // Coordinate announcements within the same unified public registry refresh cycle
                 if (announcementService != null) {
                     try {
                         announcementService.refreshFromRemote(null);
@@ -174,7 +185,8 @@ public class GitCheckSchedulerService {
 
         if (announcementService != null && !handlers.containsKey(CheckType.ANNOUNCEMENTS)) {
             announcementService.setSchedulerService(this);
-            registerHandler(CheckType.ANNOUNCEMENTS, (type, currentEtag) -> announcementService.refreshFromRemote(currentEtag));
+            registerHandler(CheckType.ANNOUNCEMENTS,
+                    (type, currentEtag) -> announcementService.refreshFromRemote(currentEtag));
         }
 
         if (updateService != null && !handlers.containsKey(CheckType.APP_UPDATES)) {
@@ -188,6 +200,15 @@ public class GitCheckSchedulerService {
                         ? String.valueOf(resp.get("error"))
                         : "Update check returned empty";
                 return GitCheckExecutionResult.networkError(err);
+            });
+        }
+
+        if (remoteRecoverySyncService != null && !handlers.containsKey(CheckType.RECOVERY)) {
+            registerHandler(CheckType.RECOVERY, (type, currentEtag) -> {
+                remoteRecoverySyncService.retryPendingAcknowledgements();
+                boolean ok = remoteRecoverySyncService.pollRecoveryEnvelope();
+                return ok ? GitCheckExecutionResult.success(null)
+                        : GitCheckExecutionResult.networkError("Recovery sync deferred");
             });
         }
 
@@ -267,11 +288,11 @@ public class GitCheckSchedulerService {
     }
 
     /**
-     * Evaluates unified public registry (LICENSE) and daily software update (APP_UPDATES) checks.
-     * Announcements are retrieved as part of the unified LICENSE registry refresh.
+     * Evaluates all check types and triggers execution for any checks that are
+     * currently due.
      */
     public void evaluateDueChecks() {
-        for (CheckType type : new CheckType[]{CheckType.LICENSE, CheckType.APP_UPDATES}) {
+        for (CheckType type : CheckType.values()) {
             if (isCheckDue(type)) {
                 triggerCheck(type, false);
             }
@@ -280,8 +301,10 @@ public class GitCheckSchedulerService {
 
     /**
      * Triggers a check for the given type.
-     * If force is false and check is not due, returns cached success immediately without network activity.
-     * If force is true, applies debounce protection (minimum 30 seconds between manual refreshes).
+     * If force is false and check is not due, returns cached success immediately
+     * without network activity.
+     * If force is true, applies debounce protection (minimum 30 seconds between
+     * manual refreshes).
      */
     public GitCheckExecutionResult triggerCheck(CheckType type, boolean force) {
         Instant now = Instant.now(clock);
@@ -352,7 +375,7 @@ public class GitCheckSchedulerService {
         }
 
         try (RandomAccessFile raf = new RandomAccessFile(lockFile, "rw");
-             FileChannel channel = raf.getChannel()) {
+                FileChannel channel = raf.getChannel()) {
 
             FileLock lock = null;
             try {
@@ -412,11 +435,13 @@ public class GitCheckSchedulerService {
             } finally {
                 try {
                     lock.release();
-                } catch (Exception ignored) {}
+                } catch (Exception ignored) {
+                }
             }
         } catch (Exception e) {
             log.warn("Could not acquire file lock for scheduler: {}", e.getMessage());
-            // Proceed with execution even if file lock fails (fallback for restricted environments)
+            // Proceed with execution even if file lock fails (fallback for restricted
+            // environments)
             GitCheckHandler handler = handlers.get(type);
             if (handler != null) {
                 try {
@@ -496,17 +521,21 @@ public class GitCheckSchedulerService {
     }
 
     /**
-     * Calculates the strict interval for a given check type based on active license plan and lifecycle state.
+     * Calculates the strict interval for a given check type based on active license
+     * plan and lifecycle state.
      */
     public Duration calculateInterval(CheckType type) {
         switch (type) {
             case LICENSE:
-                LicensePayload lic = licenseSupplier != null ? licenseSupplier.get() : (licenseCoordinator != null ? licenseCoordinator.getActiveLicense() : null);
+                LicensePayload lic = licenseSupplier != null ? licenseSupplier.get()
+                        : (licenseCoordinator != null ? licenseCoordinator.getActiveLicense() : null);
                 return calculateLicenseInterval(lic);
             case ANNOUNCEMENTS:
                 return INTERVAL_ANNOUNCEMENTS;
             case APP_UPDATES:
                 return INTERVAL_APP_UPDATES;
+            case RECOVERY:
+                return INTERVAL_RECOVERY;
             default:
                 return Duration.ofHours(24);
         }
@@ -517,48 +546,6 @@ public class GitCheckSchedulerService {
      * - Lifetime license (GOLD): 30 days
      * - Subscription license: 15 days
      * - Approaching expiry (<= 7 days) or EMI due / overdue: 1 day (daily)
-     */
-    public boolean isHourlyEscalationActive(LicensePayload license, Instant now) {
-        if (!hourlyEscalationEnabled || license == null) {
-            return false;
-        }
-        if (license.getStatus() == com.billing.simple.billsoft.licensing.model.LicenseStatus.SUSPENDED) {
-            return true;
-        }
-        if (license.getEmi() != null && Boolean.TRUE.equals(license.getEmi().getEnabled())) {
-            var emiState = license.getEmi().getState();
-            if (emiState != null) {
-                String emiStatus = emiState.getEmiStatus();
-                String accessStatus = emiState.getAccessStatus();
-                if ("OVERDUE".equalsIgnoreCase(emiStatus) || "GRACE".equalsIgnoreCase(emiStatus)
-                        || "RESTRICTED".equalsIgnoreCase(accessStatus)) {
-                    return true;
-                }
-                if (emiState.getNextDueDate() != null && !"SETTLED".equalsIgnoreCase(emiStatus)) {
-                    try {
-                        java.time.LocalDate dueDate = java.time.LocalDate.parse(emiState.getNextDueDate());
-                        java.time.LocalDate today = java.time.LocalDate.ofInstant(now, INDIA_ZONE);
-                        long daysToDue = java.time.temporal.ChronoUnit.DAYS.between(today, dueDate);
-                        if (daysToDue <= emiWarningDays) {
-                            return true;
-                        }
-                    } catch (Exception ignored) {}
-                }
-            }
-        }
-        if (license.getPlan() != MembershipPlan.GOLD && license.getExpiresAt() != null) {
-            long daysToExpiry = Duration.between(now, license.getExpiresAt()).toDays();
-            if (daysToExpiry <= expiryWarningDays) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Calculates the dynamic registry refresh interval:
-     * - Hourly (1h) when any escalation condition is active (SUSPENDED, EMI due <= 3d / overdue / restricted, expiry <= 7d)
-     * - Daily (24h / next calendar day) otherwise
      */
     public Duration calculateLicenseInterval(LicensePayload license) {
         if (license == null) {
@@ -585,13 +572,16 @@ public class GitCheckSchedulerService {
             return;
         }
 
-        // If clock is earlier than lastSavedAt by more than 5 minutes, clock rollback occurred
+        // If clock is earlier than lastSavedAt by more than 5 minutes, clock rollback
+        // occurred
         if (now.isBefore(currentState.getLastSavedAt().minus(Duration.ofMinutes(5)))) {
-            log.warn("Clock rollback detected! Current time {} is earlier than last saved scheduler time {}. Reconciling schedule without burst calls.",
+            log.warn(
+                    "Clock rollback detected! Current time {} is earlier than last saved scheduler time {}. Reconciling schedule without burst calls.",
                     now, currentState.getLastSavedAt());
 
             for (GitCheckState checkState : currentState.getChecks().values()) {
-                if (checkState.getNextScheduledAt() != null && checkState.getNextScheduledAt().isAfter(now.plus(Duration.ofDays(35)))) {
+                if (checkState.getNextScheduledAt() != null
+                        && checkState.getNextScheduledAt().isAfter(now.plus(Duration.ofDays(35)))) {
                     // Reset distorted far-future nextScheduledAt to standard interval
                     Duration interval = calculateInterval(checkState.getType());
                     checkState.setNextScheduledAt(now.plus(interval));
@@ -633,5 +623,43 @@ public class GitCheckSchedulerService {
         } catch (Exception e) {
             log.warn("Failed to persist scheduler state to {}: {}", stateFile.getAbsolutePath(), e.getMessage());
         }
+    }
+
+    public boolean isHourlyEscalationActive(LicensePayload license, Instant now) {
+        if (!hourlyEscalationEnabled || license == null || now == null) {
+            return false;
+        }
+        if (license.getStatus() == com.billing.simple.billsoft.licensing.model.LicenseStatus.SUSPENDED) {
+            return true;
+        }
+        if (license.getEmi() != null && Boolean.TRUE.equals(license.getEmi().getEnabled())) {
+            var emiState = license.getEmi().getState();
+            if (emiState != null) {
+                String emiStatus = emiState.getEmiStatus();
+                String accessStatus = emiState.getAccessStatus();
+                if ("OVERDUE".equalsIgnoreCase(emiStatus) || "GRACE".equalsIgnoreCase(emiStatus)
+                        || "RESTRICTED".equalsIgnoreCase(accessStatus)) {
+                    return true;
+                }
+                if (emiState.getNextDueDate() != null && !"SETTLED".equalsIgnoreCase(emiStatus)) {
+                    try {
+                        java.time.LocalDate dueDate = java.time.LocalDate.parse(emiState.getNextDueDate());
+                        java.time.LocalDate today = java.time.LocalDate.ofInstant(now, INDIA_ZONE);
+                        long daysToDue = java.time.temporal.ChronoUnit.DAYS.between(today, dueDate);
+                        if (daysToDue <= emiWarningDays) {
+                            return true;
+                        }
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
+        }
+        if (license.getPlan() != MembershipPlan.GOLD && license.getExpiresAt() != null) {
+            long daysToExpiry = Duration.between(now, license.getExpiresAt()).toDays();
+            if (daysToExpiry <= expiryWarningDays) {
+                return true;
+            }
+        }
+        return false;
     }
 }

@@ -41620,22 +41620,263 @@ function PartyDetailModal({
                   React.createElement('a', { href: `mailto:${email}?subject=RupeeCRM%20Password%20Recovery%20Request`, className: 'btn btn-primary btn-sm', style: { textDecoration: 'none' } }, '✉️ Send Email'),
                   React.createElement('a', { href: whatsappUrl, target: '_blank', rel: 'noopener noreferrer', className: 'btn btn-primary btn-sm', style: { textDecoration: 'none', background: '#15803d', borderColor: '#15803d' } }, '💬 WhatsApp')
                 )
-              ),
+              )
+        )
+      );
+    }
 
-          // Secondary subtle Technical Diagnostics Link
-          React.createElement('div', { style: { marginTop: 14, textAlign: 'center' } },
-            React.createElement('a', {
-              href: '/recovery.html',
-              style: {
-                fontSize: '11px',
-                color: 'var(--text-secondary, #94a3b8)',
-                opacity: 0.75,
-                textDecoration: 'none',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 4
-              }
-            }, 'Authorized Technical Diagnostics ↗')
+    function CustomerRemoteRecovery({ onBackToLogin, onCompleted }) {
+      const [statusLoading, setStatusLoading] = useState(true);
+      const [stage, setStage] = useState('VERIFY'); // 'VERIFY' | 'COMPLETE' | 'DONE'
+      const [scope, setScope] = useState('');
+      const [activeEnvelope, setActiveEnvelope] = useState(null);
+      const [manualEnvelopeText, setManualEnvelopeText] = useState('');
+      const [recoveryCode, setRecoveryCode] = useState('');
+      const [newPassword, setNewPassword] = useState('');
+      const [confirmPassword, setConfirmPassword] = useState('');
+      const [newPin, setNewPin] = useState('');
+      const [confirmPin, setConfirmPin] = useState('');
+      const [error, setError] = useState('');
+      const [busy, setBusy] = useState(false);
+
+      useEffect(() => {
+        API._json('/api/auth/remote-recovery/status')
+          .then(st => {
+            if (st && st.hasPendingReset) {
+              setScope(st.pendingScope || '');
+              setStage('COMPLETE');
+            } else if (st && st.hasActiveEnvelope && st.activeEnvelope) {
+              setActiveEnvelope(st.activeEnvelope);
+              setScope(st.activeEnvelope.scope || '');
+            }
+          })
+          .catch(() => {})
+          .finally(() => setStatusLoading(false));
+      }, []);
+
+      const scopeLabel = (s) => {
+        if (s === 'APP_PASSWORD') return 'System App Password';
+        if (s === 'FEATURE_PIN') return 'Shared Feature Lock PIN';
+        if (s === 'BOTH') return 'Both System App Password & Shared Feature Lock PIN';
+        return s || 'Authorized Credential Reset';
+      };
+
+      const handleVerify = async (e) => {
+        e.preventDefault();
+        setError('');
+        const code = (recoveryCode || '').trim().toUpperCase();
+        if (!code) {
+          setError('Please enter your temporary recovery code.');
+          return;
+        }
+        let body = { recoveryCode: code };
+        if (!activeEnvelope && manualEnvelopeText.trim()) {
+          try {
+            const parsed = JSON.parse(manualEnvelopeText.trim());
+            body = { ...parsed, recoveryCode: code };
+          } catch (_) {
+            setError('Invalid recovery authorization JSON format.');
+            return;
+          }
+        }
+        setBusy(true);
+        try {
+          const res = await API._json('/api/auth/remote-recovery/verify', { method: 'POST', body });
+          if (res && res.success) {
+            setScope(res.scope || scope);
+            setStage('COMPLETE');
+            setRecoveryCode('');
+          } else {
+            setError((res && res.error) || 'Recovery verification failed.');
+          }
+        } catch (err) {
+          setError((err && err.message) || 'Recovery verification failed.');
+        } finally {
+          setBusy(false);
+        }
+      };
+
+      const handleComplete = async (e) => {
+        e.preventDefault();
+        setError('');
+        if (scope === 'APP_PASSWORD' || scope === 'BOTH') {
+          if (!newPassword || newPassword.trim().length < 4) {
+            setError('New System App Password must be at least 4 characters.');
+            return;
+          }
+          if (newPassword !== confirmPassword) {
+            setError('System App Passwords do not match.');
+            return;
+          }
+        }
+        if (scope === 'FEATURE_PIN' || scope === 'BOTH') {
+          if (!/^\d{4,6}$/.test(newPin.trim()) || newPin.trim() === '0000') {
+            setError('New Feature Lock PIN must be 4–6 digits and cannot be 0000.');
+            return;
+          }
+          if (newPin !== confirmPin) {
+            setError('Feature Lock PINs do not match.');
+            return;
+          }
+        }
+        setBusy(true);
+        try {
+          const res = await API._json('/api/auth/remote-recovery/complete', {
+            method: 'POST',
+            body: {
+              newPassword: (scope === 'APP_PASSWORD' || scope === 'BOTH') ? newPassword.trim() : undefined,
+              newPin: (scope === 'FEATURE_PIN' || scope === 'BOTH') ? newPin.trim() : undefined
+            }
+          });
+          if (res && res.success) {
+            if (typeof window !== 'undefined' && window.FeatureLock) {
+              if (typeof window.FeatureLock.lockAll === 'function') window.FeatureLock.lockAll();
+              if (typeof window.FeatureLock.clearSessionToken === 'function') window.FeatureLock.clearSessionToken();
+            }
+            setStage('DONE');
+            if (window.showToast) window.showToast('Credentials updated successfully!', 'success');
+            if (typeof onCompleted === 'function') onCompleted(scope);
+          } else {
+            setError((res && res.error) || 'Failed to complete credential reset.');
+          }
+        } catch (err) {
+          setError((err && err.message) || 'Failed to complete credential reset.');
+        } finally {
+          setBusy(false);
+        }
+      };
+
+      return React.createElement('div', { className: 'login-container' },
+        React.createElement('div', { className: 'login-card', style: { maxWidth: 460, width: '100%', boxSizing: 'border-box', padding: '32px' } },
+          React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 } },
+            React.createElement('h3', { style: { margin: 0, fontSize: '1.15rem', fontWeight: 700 } }, '🔑 Support Credential Recovery'),
+            React.createElement('button', { type: 'button', className: 'btn btn-ghost btn-sm', onClick: onBackToLogin }, '← Back')
+          ),
+          statusLoading && React.createElement('div', { style: { padding: 20, color: 'var(--text-secondary)' } }, 'Checking recovery authorization...'),
+          !statusLoading && error && React.createElement('div', { style: { background: 'var(--danger-light)', color: 'var(--danger)', padding: '10px 14px', borderRadius: 8, marginBottom: 14, fontSize: '0.85rem', textAlign: 'left' } }, error),
+
+          !statusLoading && stage === 'VERIFY' && React.createElement('form', { onSubmit: handleVerify, style: { display: 'flex', flexDirection: 'column', gap: 12, textAlign: 'left' } },
+            activeEnvelope
+              ? React.createElement('div', { style: { padding: '10px 12px', borderRadius: 8, background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.3)', fontSize: '0.84rem' } },
+                  React.createElement('strong', null, 'Pending Recovery Scope: '), scopeLabel(activeEnvelope.scope)
+                )
+              : React.createElement('div', null,
+                  React.createElement('label', { style: { display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 4 } }, 'Signed Recovery Authorization (if offline)'),
+                  React.createElement('textarea', { className: 'input', rows: 3, value: manualEnvelopeText, onChange: e => setManualEnvelopeText(e.target.value), placeholder: 'Paste signed recovery JSON from support if not synced automatically', style: { width: '100%', fontFamily: 'monospace', fontSize: '0.78rem' } })
+                ),
+            React.createElement('div', null,
+              React.createElement('label', { style: { display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 4 } }, 'Temporary Recovery Code *'),
+              React.createElement('input', { type: 'text', className: 'input', value: recoveryCode, onChange: e => setRecoveryCode(e.target.value.toUpperCase()), placeholder: '12-character code from support', required: true, style: { width: '100%', letterSpacing: '0.12em', fontFamily: 'monospace', textAlign: 'center', fontWeight: 700 } })
+            ),
+            React.createElement('button', { type: 'submit', className: 'btn btn-primary w-full', disabled: busy }, busy ? 'Verifying...' : 'Verify Recovery Code')
+          ),
+
+          !statusLoading && stage === 'COMPLETE' && React.createElement('form', { onSubmit: handleComplete, style: { display: 'flex', flexDirection: 'column', gap: 12, textAlign: 'left' } },
+            React.createElement('div', { style: { padding: '10px 12px', borderRadius: 8, background: 'rgba(99,102,241,0.08)', border: '1px solid rgba(99,102,241,0.25)', fontSize: '0.84rem' } },
+              React.createElement('strong', null, 'Authorized Scope: '), scopeLabel(scope)
+            ),
+            (scope === 'APP_PASSWORD' || scope === 'BOTH') && React.createElement(Fragment, null,
+              React.createElement('div', null,
+                React.createElement('label', { style: { display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 4 } }, 'New System App Password *'),
+                React.createElement('input', { type: 'password', className: 'input', value: newPassword, onChange: e => setNewPassword(e.target.value), placeholder: 'Minimum 4 characters', required: true, style: { width: '100%' } })
+              ),
+              React.createElement('div', null,
+                React.createElement('label', { style: { display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 4 } }, 'Confirm System App Password *'),
+                React.createElement('input', { type: 'password', className: 'input', value: confirmPassword, onChange: e => setConfirmPassword(e.target.value), placeholder: 'Re-enter password', required: true, style: { width: '100%' } })
+              )
+            ),
+            (scope === 'FEATURE_PIN' || scope === 'BOTH') && React.createElement(Fragment, null,
+              React.createElement('div', null,
+                React.createElement('label', { style: { display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 4 } }, 'New Shared Feature Lock PIN (4–6 digits) *'),
+                React.createElement('input', { type: 'password', inputMode: 'numeric', maxLength: 6, className: 'input', value: newPin, onChange: e => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6)), placeholder: '••••', required: true, style: { width: '100%', textAlign: 'center', letterSpacing: '0.2em' } })
+              ),
+              React.createElement('div', null,
+                React.createElement('label', { style: { display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 4 } }, 'Confirm Feature Lock PIN *'),
+                React.createElement('input', { type: 'password', inputMode: 'numeric', maxLength: 6, className: 'input', value: confirmPin, onChange: e => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6)), placeholder: '••••', required: true, style: { width: '100%', textAlign: 'center', letterSpacing: '0.2em' } })
+              )
+            ),
+            React.createElement('button', { type: 'submit', className: 'btn btn-primary w-full', disabled: busy }, busy ? 'Saving...' : 'Save New Credentials')
+          ),
+
+          !statusLoading && stage === 'DONE' && React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: 14, padding: '8px 0' } },
+            React.createElement('div', { style: { padding: '12px 14px', borderRadius: 8, background: 'rgba(16,185,129,0.1)', color: '#047857', fontWeight: 600, fontSize: '0.9rem' } },
+              '✅ Credentials updated. You can now sign in with your new credentials.'
+            ),
+            React.createElement('button', { type: 'button', className: 'btn btn-primary w-full', onClick: onBackToLogin }, 'Return to Login')
+          )
+        )
+      );
+    }
+
+    function FeaturePinSetupGate({ onComplete }) {
+      const [pin, setPin] = useState('');
+      const [confirmPin, setConfirmPin] = useState('');
+      const [error, setError] = useState('');
+      const [busy, setBusy] = useState(false);
+
+      const handleSubmit = async (e) => {
+        e.preventDefault();
+        if (busy) return;
+        setError('');
+        if (!/^\d{4,6}$/.test(pin.trim()) || pin.trim() === '0000') {
+          setError('Feature Lock PIN must be 4–6 numeric digits and cannot be 0000.');
+          return;
+        }
+        if (pin !== confirmPin) {
+          setError('PINs do not match.');
+          return;
+        }
+        setBusy(true);
+        try {
+          const currentCfg = (typeof window !== 'undefined' && window.FeatureLock && typeof window.FeatureLock.getConfig === 'function')
+            ? window.FeatureLock.getConfig()
+            : { lockedFeatures: ['hr'], timeoutMinutes: 5 };
+          const features = Array.isArray(currentCfg.lockedFeatures) && currentCfg.lockedFeatures.length > 0
+            ? [...currentCfg.lockedFeatures]
+            : ['hr'];
+          if (!features.includes('hr')) features.unshift('hr');
+          const res = await API._json('/api/security/feature-lock/update', {
+            method: 'POST',
+            body: {
+              enabled: true,
+              pin: pin.trim(),
+              features,
+              timeoutMinutes: typeof currentCfg.timeoutMinutes === 'number' ? currentCfg.timeoutMinutes : 5
+            }
+          });
+          if (res && res.success && res.setupState === 'COMPLETE') {
+            if (typeof window !== 'undefined' && window.FeatureLock && typeof window.FeatureLock.syncFromBackend === 'function') {
+              await window.FeatureLock.syncFromBackend();
+            }
+            if (window.showToast) window.showToast('Shared Feature Lock PIN configured!', 'success');
+            if (typeof onComplete === 'function') onComplete();
+          } else {
+            setError((res && (res.error || res.message)) || 'Failed to save Feature Lock PIN.');
+          }
+        } catch (err) {
+          setError((err && err.message) || 'Network error while saving Feature Lock PIN. Please retry.');
+        } finally {
+          setBusy(false);
+        }
+      };
+
+      return React.createElement('div', { className: 'login-container' },
+        React.createElement('div', { className: 'login-card', style: { maxWidth: 440, width: '100%', boxSizing: 'border-box', padding: '32px' } },
+          React.createElement('h3', { style: { margin: '0 0 8px', fontSize: '1.2rem', fontWeight: 700 } }, '🔐 Set Shared Feature Lock PIN'),
+          React.createElement('p', { style: { margin: '0 0 18px', fontSize: '0.86rem', color: 'var(--text-secondary)', lineHeight: 1.5 } },
+            'A Shared Feature Lock PIN is required to protect HR and your selected sensitive modules before entering RupeeCRM.'
+          ),
+          error && React.createElement('div', { style: { background: 'var(--danger-light)', color: 'var(--danger)', padding: '10px 14px', borderRadius: 8, marginBottom: 14, fontSize: '0.85rem', textAlign: 'left' } }, error),
+          React.createElement('form', { onSubmit: handleSubmit, style: { display: 'flex', flexDirection: 'column', gap: 14, textAlign: 'left' } },
+            React.createElement('div', null,
+              React.createElement('label', { style: { display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 4 } }, 'New Feature Lock PIN (4–6 digits) *'),
+              React.createElement('input', { type: 'password', inputMode: 'numeric', maxLength: 6, className: 'input', value: pin, onChange: e => setPin(e.target.value.replace(/\D/g, '').slice(0, 6)), placeholder: '••••', required: true, style: { width: '100%', textAlign: 'center', letterSpacing: '0.25em', fontSize: '1.2rem' } })
+            ),
+            React.createElement('div', null,
+              React.createElement('label', { style: { display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 4 } }, 'Confirm Feature Lock PIN *'),
+              React.createElement('input', { type: 'password', inputMode: 'numeric', maxLength: 6, className: 'input', value: confirmPin, onChange: e => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6)), placeholder: '••••', required: true, style: { width: '100%', textAlign: 'center', letterSpacing: '0.25em', fontSize: '1.2rem' } })
+            ),
+            React.createElement('button', { type: 'submit', className: 'btn btn-primary w-full', disabled: busy }, busy ? 'Saving...' : 'Save PIN & Continue')
           )
         )
       );
@@ -41646,6 +41887,26 @@ function PartyDetailModal({
       const [error, setError] = useState('');
       const [loading, setLoading] = useState(false);
       const [showRecovery, setShowRecovery] = useState(false);
+      const [showRemoteRecovery, setShowRemoteRecovery] = useState(false);
+      const [hasRemoteRecovery, setHasRemoteRecovery] = useState(false);
+
+      useEffect(() => {
+        API._json('/api/auth/remote-recovery/status')
+          .then(st => {
+            if (st && (st.hasPendingReset || st.hasActiveEnvelope)) {
+              setHasRemoteRecovery(true);
+              if (st.hasPendingReset) setShowRemoteRecovery(true);
+            }
+          })
+          .catch(() => {});
+      }, []);
+
+      if (showRemoteRecovery) {
+        return React.createElement(CustomerRemoteRecovery, {
+          onBackToLogin: () => setShowRemoteRecovery(false),
+          onCompleted: () => { setHasRemoteRecovery(false); setShowRemoteRecovery(false); }
+        });
+      }
       if (showRecovery) {
         return React.createElement(ContactAdminRecovery, { onBackToLogin: () => setShowRecovery(false) });
       }
@@ -41657,7 +41918,7 @@ function PartyDetailModal({
         try {
           const res = await API.auth.login(null, password);
           if (res && res.success) {
-            onLogin(null);
+            await onLogin(null);
           } else {
             setError(res && res.message ? res.message : 'Incorrect password / PIN.');
           }
@@ -41689,6 +41950,12 @@ function PartyDetailModal({
 
           React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 4 } },
             React.createElement('button', { className: 'login-footer-link', onClick: () => setShowRecovery(true) }, 'Forgot Password? / Need Help?'),
+            React.createElement('button', {
+              type: 'button',
+              className: 'login-footer-link',
+              style: hasRemoteRecovery ? { color: 'var(--primary)', fontWeight: 700 } : undefined,
+              onClick: () => setShowRemoteRecovery(true)
+            }, hasRemoteRecovery ? '🔑 Complete Support Recovery' : 'Have a Recovery Code?'),
             React.createElement('button', {
               type: 'button',
               className: 'login-footer-link',
@@ -42041,9 +42308,11 @@ function PartyDetailModal({
       const [autoShareWhatsApp, setAutoShareWhatsApp] = useState(false);
       const [footerNote, setFooterNote] = useState('');
 
-      const [enableLock, setEnableLock] = useState(false);
+      const [enableLock] = useState(true);
       const [password, setPassword] = useState('');
       const [confirmPassword, setConfirmPassword] = useState('');
+      const [featurePin, setFeaturePin] = useState('');
+      const [confirmFeaturePin, setConfirmFeaturePin] = useState('');
       const [machineId, setMachineId] = useState('');
       const [qrDataStr, setQrDataStr] = useState('');
       const [checkingOnline, setCheckingOnline] = useState(false);
@@ -42150,6 +42419,7 @@ function PartyDetailModal({
         }
       };
 
+      const createdFirmRef = useRef(null);
       const goNext = () => { setAnimDir('forward'); setError(''); setStep(s => s + 1); };
       const goBack = () => { setAnimDir('back'); setError(''); setStep(s => s - 1); };
       const startMode = (mode) => {
@@ -42179,9 +42449,15 @@ function PartyDetailModal({
             }
           }
         }
-        if (s === 4 && enableLock) {
-          if (!password) { setError('Please enter a lock password.'); return false; }
-          if (password !== confirmPassword) { setError('Passwords do not match.'); return false; }
+        if (s === 4) {
+          if (!password || password.length < 4) { setError('Main App Lock password is required (minimum 4 characters).'); return false; }
+          if (password !== confirmPassword) { setError('Main App Lock passwords do not match.'); return false; }
+          if (!/^\d{4,6}$/.test(featurePin.trim()) || featurePin.trim() === '0000') {
+            setError('Feature Lock PIN is required (4-6 digits, cannot be 0000).');
+            return false;
+          }
+          if (featurePin.trim() !== confirmFeaturePin.trim()) { setError('Feature Lock PINs do not match.'); return false; }
+          if (featurePin.trim() === password) { setError('Feature Lock PIN must be independent from your Main App Lock password.'); return false; }
         }
         return true;
       };
@@ -42212,7 +42488,8 @@ function PartyDetailModal({
           };
 
           if (isTrial) {
-            const createdFirm = await API._json('/api/firm', { method: 'POST', body: firmPayload });
+            const createdFirm = createdFirmRef.current || await API._json('/api/firm', { method: 'POST', body: firmPayload });
+            createdFirmRef.current = createdFirm;
             API.firmId = createdFirm.id;
             if (whatsappPhone || autoShareWhatsApp) {
               try {
@@ -42222,15 +42499,20 @@ function PartyDetailModal({
                 }));
               } catch (e) { }
             }
-            if (enableLock) await API.auth.enable(password);
+            await API.auth.enable(password);
+            await API._json('/api/security/feature-lock/update', { method: 'POST', body: { enabled: true, pin: featurePin.trim(), features: ['hr'] } });
             await API.license.initTrial();
+            if (typeof window !== 'undefined' && window.FeatureLock && typeof window.FeatureLock.syncFromBackend === 'function') {
+              await window.FeatureLock.syncFromBackend();
+            }
             window.showToast && window.showToast('Setup complete! 30-day evaluation trial started.', 'success');
             onComplete();
           } else {
             setCheckingOnline(true);
             const syncRes = await API.license.checkOnline();
             if (syncRes && syncRes.isValid && syncRes.status === 'ACTIVE') {
-              const createdFirm = await API._json('/api/firm', { method: 'POST', body: firmPayload });
+              const createdFirm = createdFirmRef.current || await API._json('/api/firm', { method: 'POST', body: firmPayload });
+              createdFirmRef.current = createdFirm;
               API.firmId = createdFirm.id;
               if (whatsappPhone || autoShareWhatsApp) {
                 try {
@@ -42240,7 +42522,11 @@ function PartyDetailModal({
                   }));
                 } catch (e) { }
               }
-              if (enableLock) await API.auth.enable(password);
+              await API.auth.enable(password);
+              await API._json('/api/security/feature-lock/update', { method: 'POST', body: { enabled: true, pin: featurePin.trim(), features: ['hr'] } });
+              if (typeof window !== 'undefined' && window.FeatureLock && typeof window.FeatureLock.syncFromBackend === 'function') {
+                await window.FeatureLock.syncFromBackend();
+              }
               window.showToast && window.showToast(`Software activated! Tier: ${syncRes.plan}`, 'success');
               onComplete();
             } else {
@@ -42567,37 +42853,55 @@ function PartyDetailModal({
               })
             ),
 
-            // Optional Access Lock Card
+            // Mandatory Dual-Credential Security Setup Card
             React.createElement('div', {
               style: {
                 padding: '12px 16px', background: 'rgba(255, 255, 255, 0.04)', borderRadius: 10,
-                border: '1px solid rgba(255, 255, 255, 0.1)', display: 'flex', flexDirection: 'column', gap: 10
+                border: '1px solid rgba(16, 185, 129, 0.3)', display: 'flex', flexDirection: 'column', gap: 10
               }
             },
-              React.createElement('label', { style: { display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer' } },
-                React.createElement('input', {
-                  type: 'checkbox',
-                  checked: enableLock,
-                  onChange: e => setEnableLock(e.target.checked),
-                  style: { width: 16, height: 16, accentColor: '#D4AF37', cursor: 'pointer' }
-                }),
-                React.createElement('span', { style: { fontWeight: 600, color: '#fff', fontSize: '0.86rem' } }, 'Enable access lock / PIN protection')
+              React.createElement('div', { style: { fontWeight: 700, color: '#fff', fontSize: '0.88rem' } },
+                'Mandatory Security Setup (Main App Lock & Feature Lock PIN)'
               ),
-              enableLock && React.createElement('div', { className: 'onboarding-grid-2' },
-                React.createElement(FieldGroup, { label: 'Lock Password', required: true },
+              React.createElement('div', { className: 'onboarding-grid-2' },
+                React.createElement(FieldGroup, { label: 'Main App Lock Password', required: true },
                   React.createElement(WizardInput, {
+                    id: 'setup-main-lock-password',
                     type: 'password',
                     placeholder: '••••••',
                     value: password,
                     onChange: e => setPassword(e.target.value)
                   })
                 ),
-                React.createElement(FieldGroup, { label: 'Confirm Password', required: true },
+                React.createElement(FieldGroup, { label: 'Confirm Main Password', required: true },
                   React.createElement(WizardInput, {
+                    id: 'setup-main-lock-confirm',
                     type: 'password',
                     placeholder: '••••••',
                     value: confirmPassword,
                     onChange: e => setConfirmPassword(e.target.value)
+                  })
+                )
+              ),
+              React.createElement('div', { className: 'onboarding-grid-2' },
+                React.createElement(FieldGroup, { label: 'Feature Lock PIN (4-6 digits)', required: true },
+                  React.createElement(WizardInput, {
+                    id: 'setup-feature-lock-pin',
+                    type: 'password',
+                    inputMode: 'numeric',
+                    placeholder: '4-6 digits',
+                    value: featurePin,
+                    onChange: e => setFeaturePin(e.target.value)
+                  })
+                ),
+                React.createElement(FieldGroup, { label: 'Confirm Feature Lock PIN', required: true },
+                  React.createElement(WizardInput, {
+                    id: 'setup-feature-lock-confirm',
+                    type: 'password',
+                    inputMode: 'numeric',
+                    placeholder: '4-6 digits',
+                    value: confirmFeaturePin,
+                    onChange: e => setConfirmFeaturePin(e.target.value)
                   })
                 )
               )
@@ -44881,43 +45185,6 @@ function PartyDetailModal({
       const [modalError, setModalError] = useState('');
       const [loading, setLoading] = useState(false);
 
-      const [showEmployeePinModal, setShowEmployeePinModal] = useState(false);
-      const [empOldPin, setEmpOldPin] = useState('');
-      const [empNewPin, setEmpNewPin] = useState('');
-      const [empConfirmPin, setEmpConfirmPin] = useState('');
-      const [empPinLoading, setEmpPinLoading] = useState(false);
-      const [empPinError, setEmpPinError] = useState('');
-
-      const handleSaveEmployeePin = async (e) => {
-        if (e && e.preventDefault) e.preventDefault();
-        setEmpPinError('');
-        if (!empNewPin || empNewPin.length !== 4 || !/^\d{4}$/.test(empNewPin)) {
-          setEmpPinError('New PIN must be exactly 4 numeric digits.');
-          return;
-        }
-        if (empNewPin !== empConfirmPin) {
-          setEmpPinError('New PIN and Confirm PIN do not match.');
-          return;
-        }
-        setEmpPinLoading(true);
-        try {
-          const res = await API.employees.changePin(empOldPin || '0000', empNewPin);
-          if (res && res.status === 'success') {
-            window.showToast && window.showToast('Employee Module PIN updated successfully!', 'success');
-            setShowEmployeePinModal(false);
-            setEmpOldPin('');
-            setEmpNewPin('');
-            setEmpConfirmPin('');
-          } else {
-            setEmpPinError((res && res.message) || 'Failed to update PIN. Check current PIN.');
-          }
-        } catch (err) {
-          setEmpPinError(err.message || 'Error updating PIN. Verify current PIN.');
-        } finally {
-          setEmpPinLoading(false);
-        }
-      };
-
       // Session timeout state (in minutes)
       const [sessionTimeoutMins, setSessionTimeoutMins] = useState(() => {
         const saved = localStorage.getItem('sessionTimeoutMinutes');
@@ -45206,30 +45473,6 @@ function PartyDetailModal({
           )
         ),
 
-        // Employee & Payroll Module Security PIN Card
-        React.createElement('div', { className: 'card', style: { padding: '24px 28px' } },
-          React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16, flexWrap: 'wrap', gap: 12 } },
-            React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 12 } },
-              React.createElement('div', { style: { width: 40, height: 40, borderRadius: 10, background: 'rgba(99, 102, 241, 0.12)', color: 'var(--primary)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.3rem' } }, '👥'),
-              React.createElement('div', null,
-                React.createElement('h3', { style: { margin: 0, fontSize: '1.15rem', fontWeight: 700 } }, 'Employee & Payroll Module PIN'),
-                React.createElement('p', { style: { margin: '2px 0 0 0', fontSize: '0.85rem', color: 'var(--text-secondary)' } },
-                  '4-digit security PIN protecting employee salaries, attendance, leaves, and staff PII records.'
-                )
-              )
-            ),
-            React.createElement('button', {
-              type: 'button',
-              className: 'btn btn-outline btn-sm',
-              onClick: () => { setEmpPinError(''); setShowEmployeePinModal(true); }
-            }, 'Change Employee PIN')
-          ),
-          React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', borderTop: '1px solid var(--border)', paddingTop: 14, fontSize: '0.85rem', color: 'var(--text-secondary)' } },
-            React.createElement('span', null, 'Default initial PIN for new firms is ', React.createElement('code', { style: { fontWeight: 700, padding: '2px 6px', background: 'var(--bg-secondary)', borderRadius: 4 } }, '0000')),
-            React.createElement('span', { style: { color: 'var(--primary)', fontWeight: 600 } }, '● Protected')
-          )
-        ),
-
         // Enable Auth Modal
         modalState === 'enable' && React.createElement('div', {
           className: 'modal-overlay modal-confirm',
@@ -45378,70 +45621,6 @@ function PartyDetailModal({
               React.createElement('div', { className: 'modal-footer', style: { display: 'flex', justifyContent: 'flex-end', gap: 10 } },
                 React.createElement('button', { type: 'button', className: 'btn btn-outline', onClick: closeAction, disabled: loading }, 'Cancel'),
                 React.createElement('button', { type: 'submit', className: 'btn btn-primary', disabled: loading }, loading ? 'Updating...' : 'Update Password')
-              )
-            )
-          )
-        ),
-
-        // Employee PIN Modal
-        showEmployeePinModal && React.createElement('div', {
-          className: 'modal-overlay',
-          style: { zIndex: 10400 },
-          onClick: () => setShowEmployeePinModal(false)
-        },
-          React.createElement('div', {
-            className: 'modal-card',
-            style: { maxWidth: 420, width: '92%', borderRadius: 14, padding: 24, margin: '60px auto' },
-            onClick: e => e.stopPropagation()
-          },
-            React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 } },
-              React.createElement('h3', { style: { margin: 0, fontSize: '1.15rem', fontWeight: 700 } }, 'Change Employee Module PIN'),
-              React.createElement('button', { className: 'btn btn-ghost btn-xs', onClick: () => setShowEmployeePinModal(false) }, '✕')
-            ),
-            empPinError && React.createElement('div', { style: { color: 'var(--danger)', background: 'rgba(239,68,68,0.1)', padding: '8px 12px', borderRadius: 8, fontSize: '0.82rem', marginBottom: 14 } }, empPinError),
-            React.createElement('form', { onSubmit: handleSaveEmployeePin, style: { display: 'flex', flexDirection: 'column', gap: 14 } },
-              React.createElement('div', null,
-                React.createElement('label', { style: { display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 4 } }, 'Current PIN (Default: 0000)'),
-                React.createElement('input', {
-                  type: 'password',
-                  className: 'input',
-                  maxLength: 4,
-                  placeholder: 'Current 4-digit PIN',
-                  value: empOldPin,
-                  onChange: e => setEmpOldPin(e.target.value),
-                  required: true,
-                  style: { letterSpacing: 4, textAlign: 'center', fontWeight: 700 }
-                })
-              ),
-              React.createElement('div', null,
-                React.createElement('label', { style: { display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 4 } }, 'New 4-Digit PIN'),
-                React.createElement('input', {
-                  type: 'password',
-                  className: 'input',
-                  maxLength: 4,
-                  placeholder: 'New 4-digit PIN',
-                  value: empNewPin,
-                  onChange: e => setEmpNewPin(e.target.value),
-                  required: true,
-                  style: { letterSpacing: 4, textAlign: 'center', fontWeight: 700 }
-                })
-              ),
-              React.createElement('div', null,
-                React.createElement('label', { style: { display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 4 } }, 'Confirm New PIN'),
-                React.createElement('input', {
-                  type: 'password',
-                  className: 'input',
-                  maxLength: 4,
-                  placeholder: 'Repeat new PIN',
-                  value: empConfirmPin,
-                  onChange: e => setEmpConfirmPin(e.target.value),
-                  required: true,
-                  style: { letterSpacing: 4, textAlign: 'center', fontWeight: 700 }
-                })
-              ),
-              React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 10 } },
-                React.createElement('button', { type: 'button', className: 'btn btn-outline btn-sm', onClick: () => setShowEmployeePinModal(false) }, 'Cancel'),
-                React.createElement('button', { type: 'submit', className: 'btn btn-primary btn-sm', disabled: empPinLoading }, empPinLoading ? 'Saving...' : 'Update PIN')
               )
             )
           )
@@ -45816,42 +45995,6 @@ function PartyDetailModal({
             React.createElement('div', { style: { fontSize: '0.8rem', lineHeight: 1.5 } },
               'RupeeCRM is proprietary business billing, quotation, customer relationship, inventory & HR management software. Unauthorized distribution, copying, or reverse engineering is strictly prohibited.'
             )
-          )
-        ),
-
-        // Unobtrusive bottom-right diagnostics affordance
-        React.createElement('div', {
-          style: {
-            display: 'flex',
-            justifyContent: 'flex-end',
-            paddingRight: 6,
-            marginTop: -14
-          }
-        },
-          React.createElement('a', {
-            href: '/recovery.html',
-            title: 'System Diagnostics',
-            'aria-label': 'System Diagnostics',
-            style: {
-              fontSize: '11px',
-              color: 'var(--text-secondary, #94a3b8)',
-              opacity: 0.5,
-              textDecoration: 'none',
-              cursor: 'pointer',
-              lineHeight: 1.2,
-              padding: '2px 6px',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 4,
-              borderRadius: 4,
-              transition: 'opacity 0.2s ease, color 0.2s ease',
-              userSelect: 'none'
-            },
-            onMouseEnter: (e) => { e.currentTarget.style.opacity = '0.9'; },
-            onMouseLeave: (e) => { e.currentTarget.style.opacity = '0.5'; }
-          },
-            React.createElement('span', { style: { fontSize: '10px' } }, '⚙'),
-            'System Diagnostics'
           )
         )
       );
@@ -49025,14 +49168,7 @@ function PartyDetailModal({
       const [employees, setEmployees] = useState([]);
       const [staffError, setStaffError] = useState(null);
       const [loading, setLoading] = useState(false);
-      const [isUnlocked, setIsUnlocked] = useState(() => Boolean(sessionStorage.getItem('employeePin')));
-      const [pinInput, setPinInput] = useState('');
-      const [pinError, setPinError] = useState('');
-      const [pinVerifying, setPinVerifying] = useState(false);
-      const [showChangePinModal, setShowChangePinModal] = useState(false);
-      const [changePinForm, setChangePinForm] = useState({ oldPin: '', newPin: '', confirmPin: '' });
-      const [changePinError, setChangePinError] = useState('');
-      const [changePinLoading, setChangePinLoading] = useState(false);
+      const isUnlocked = !(typeof window !== 'undefined' && window.FeatureLock && typeof window.FeatureLock.isFeatureLocked === 'function' && window.FeatureLock.isFeatureLocked('hr'));
       const [selectedEmployee, setSelectedEmployee] = useState(null);
       const [showForm, setShowForm] = useState(false);
       const [searchTerm, setSearchTerm] = useState('');
@@ -49345,66 +49481,10 @@ function PartyDetailModal({
         'Other Document'
       ];
 
-      const handleVerifyPin = async (e) => {
-        if (e && e.preventDefault) e.preventDefault();
-        const pinToTest = (pinInput || '').trim();
-        if (!pinToTest) {
-          setPinError('Please enter the 4-digit HR PIN');
-          return;
-        }
-        setPinVerifying(true);
-        setPinError('');
-        try {
-          const res = await API.employees.verifyPin(pinToTest);
-          if (res && res.valid) {
-            setIsUnlocked(true);
-            setPinInput('');
-            showToast('✓ HR Module unlocked', 'success');
-          } else {
-            setPinError('Incorrect PIN. Please try again.');
-          }
-        } catch (err) {
-          setPinError(err.message || 'Unable to verify PIN. Please try again.');
-        } finally {
-          setPinVerifying(false);
-        }
-      };
-
-      const handleChangePinSubmit = async (e) => {
-        if (e && e.preventDefault) e.preventDefault();
-        if (!changePinForm.oldPin) {
-          setChangePinError('Current PIN is required');
-          return;
-        }
-        if (!changePinForm.newPin || changePinForm.newPin.trim().length < 4) {
-          setChangePinError('New PIN must be at least 4 digits');
-          return;
-        }
-        if (changePinForm.newPin !== changePinForm.confirmPin) {
-          setChangePinError('New PIN and Confirm PIN do not match');
-          return;
-        }
-        setChangePinLoading(true);
-        setChangePinError('');
-        try {
-          const res = await API.employees.changePin(changePinForm.oldPin.trim(), changePinForm.newPin.trim());
-          if (res && res.status === 'success') {
-            showToast('✓ HR PIN changed successfully', 'success');
-            setShowChangePinModal(false);
-            setChangePinForm({ oldPin: '', newPin: '', confirmPin: '' });
-          } else {
-            setChangePinError(res && res.error ? res.error : 'Failed to change PIN');
-          }
-        } catch (err) {
-          setChangePinError(err.message || 'Error changing PIN');
-        } finally {
-          setChangePinLoading(false);
-        }
-      };
-
       const handleLockModule = () => {
-        API.employeePin = '';
-        setIsUnlocked(false);
+        if (typeof window !== 'undefined' && window.FeatureLock && typeof window.FeatureLock.lock === 'function') {
+          window.FeatureLock.lock('hr');
+        }
         setEmployees([]);
         setStaffError(null);
         showToast('🔒 HR Module locked', 'info');
@@ -49414,8 +49494,7 @@ function PartyDetailModal({
         const isSilent = (typeof RupeeCRMSync !== 'undefined')
           ? RupeeCRMSync.isSilentRefresh(opts)
           : Boolean(opts && (opts.silent || (opts.detail && opts.detail.isSilent)));
-        if (!sessionStorage.getItem('employeePin')) {
-          setIsUnlocked(false);
+        if (typeof window !== 'undefined' && window.FeatureLock && typeof window.FeatureLock.isFeatureLocked === 'function' && window.FeatureLock.isFeatureLocked('hr')) {
           return;
         }
         if (!isSilent) {
@@ -49434,9 +49513,9 @@ function PartyDetailModal({
         } catch (e) {
           const errMsg = (e && (e.message || (typeof e === 'string' ? e : ''))) || '';
           if (errMsg.includes('PIN') || errMsg.includes('Forbidden') || (e && e.status === 403)) {
-            API.employeePin = '';
-            setIsUnlocked(false);
-            setPinError('HR session expired or PIN invalid. Please enter your PIN.');
+            if (typeof window !== 'undefined' && window.FeatureLock && typeof window.FeatureLock.lock === 'function') {
+              window.FeatureLock.lock('hr');
+            }
           } else if (!isSilent) {
             setStaffError('Unable to load staff');
             showToast('Unable to load staff', 'error');
@@ -49999,99 +50078,6 @@ function PartyDetailModal({
         });
       }, [employees, searchTerm, deptFilter, statusFilter]);
 
-      if (!isUnlocked) {
-        return React.createElement('div', {
-          style: {
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            justifyContent: 'center',
-            minHeight: '440px',
-            padding: '24px'
-          }
-        },
-          React.createElement('div', {
-            className: 'card',
-            style: {
-              maxWidth: '420px',
-              width: '100%',
-              padding: '36px 32px',
-              textAlign: 'center',
-              borderRadius: '14px',
-              border: '1px solid var(--border)',
-              boxShadow: '0 4px 20px rgba(0,0,0,0.06)'
-            }
-          },
-            React.createElement('div', {
-              style: {
-                width: 52,
-                height: 52,
-                borderRadius: '50%',
-                background: 'rgba(5, 150, 105, 0.1)',
-                color: 'var(--primary)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                margin: '0 auto 16px'
-              }
-            }, HRIcons.lock),
-            React.createElement('h3', { style: { margin: '0 0 8px', fontSize: '1.2rem', fontWeight: 700 } }, 'HR Security PIN'),
-            React.createElement('p', {
-              style: {
-                color: 'var(--text-secondary)',
-                fontSize: '0.84rem',
-                lineHeight: 1.5,
-                margin: '0 0 20px'
-              }
-            }, 'Access to staff master records, salaries, attendance, and banking details is restricted. Enter your 4-digit PIN to unlock.'),
-            React.createElement('form', {
-              onSubmit: handleVerifyPin,
-              style: { display: 'flex', flexDirection: 'column', gap: '14px' }
-            },
-              React.createElement('div', null,
-                React.createElement('input', {
-                  type: 'password',
-                  className: 'input',
-                  style: {
-                    textAlign: 'center',
-                    fontSize: '1.35rem',
-                    letterSpacing: '8px',
-                    fontWeight: 700,
-                    padding: '10px 16px',
-                    borderRadius: '8px'
-                  },
-                  placeholder: '••••',
-                  maxLength: 8,
-                  autoFocus: true,
-                  value: pinInput,
-                  onChange: e => { setPinInput(e.target.value); setPinError(''); }
-                })
-              ),
-              pinError && React.createElement('div', {
-                style: {
-                  color: 'var(--danger, #ef4444)',
-                  fontSize: '0.82rem',
-                  fontWeight: 500
-                }
-              }, pinError),
-              React.createElement('button', {
-                type: 'submit',
-                className: 'btn btn-primary',
-                style: { width: '100%', padding: '10px', fontSize: '0.92rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 },
-                disabled: pinVerifying || !pinInput.trim()
-              }, pinVerifying ? 'Verifying PIN...' : [HRIcons.key, ' Unlock HR Module']),
-              React.createElement('div', {
-                style: {
-                  fontSize: '0.76rem',
-                  color: 'var(--text-muted)',
-                  marginTop: '8px'
-                }
-              }, 'Default PIN for initial setup is 0000. You may change this PIN in the HR header once unlocked.')
-            )
-          )
-        );
-      }
-
       if (loading && employees.length === 0) {
         return React.createElement(RupeeCRMLoader, { message: 'Loading HR Suite...', size: 64, style: { minHeight: 360 } });
       }
@@ -50136,12 +50122,6 @@ function PartyDetailModal({
             style: { borderBottom: 'none', marginBottom: 0 }
           }),
           React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
-            React.createElement('button', {
-              className: 'btn btn-outline btn-sm',
-              style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.78rem' },
-              onClick: () => { setChangePinForm({ oldPin: '', newPin: '', confirmPin: '' }); setChangePinError(''); setShowChangePinModal(true); },
-              title: 'Change HR Security PIN'
-            }, HRIcons.key, 'Change PIN'),
             React.createElement('button', {
               className: 'btn btn-ghost btn-sm',
               style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.78rem', color: 'var(--text-muted)' },
@@ -51855,34 +51835,7 @@ function PartyDetailModal({
         exportModalHr && React.createElement(DocumentExportModal, {
           ...exportModalHr,
           onClose: () => setExportModalHr(null)
-        }),
-
-        // Change HR PIN Modal
-        showChangePinModal && React.createElement('div', { className: 'modal-overlay', onClick: () => setShowChangePinModal(false) },
-          React.createElement('div', { className: 'card modal-content', style: { maxWidth: 420, width: '92%', margin: '60px auto', padding: 24, borderRadius: 12 }, onClick: e => e.stopPropagation() },
-            React.createElement('h3', { style: { margin: '0 0 12px 0', fontSize: '1.1rem', fontWeight: 700 } }, 'Change HR Security PIN'),
-            React.createElement('p', { style: { color: 'var(--text-secondary)', fontSize: '0.84rem', margin: '0 0 16px' } }, 'Update your 4-digit HR access PIN for this firm.'),
-            React.createElement('form', { onSubmit: handleChangePinSubmit, style: { display: 'flex', flexDirection: 'column', gap: 12 } },
-              React.createElement('div', null,
-                React.createElement('label', { style: { fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: 4 } }, 'Current PIN *'),
-                React.createElement('input', { className: 'input w-full', type: 'password', maxLength: 8, placeholder: 'Current PIN', value: changePinForm.oldPin, onChange: e => { setChangePinForm({ ...changePinForm, oldPin: e.target.value }); setChangePinError(''); }, required: true })
-              ),
-              React.createElement('div', null,
-                React.createElement('label', { style: { fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: 4 } }, 'New PIN * (at least 4 digits)'),
-                React.createElement('input', { className: 'input w-full', type: 'password', maxLength: 8, placeholder: 'New PIN', value: changePinForm.newPin, onChange: e => { setChangePinForm({ ...changePinForm, newPin: e.target.value }); setChangePinError(''); }, required: true })
-              ),
-              React.createElement('div', null,
-                React.createElement('label', { style: { fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: 4 } }, 'Confirm New PIN *'),
-                React.createElement('input', { className: 'input w-full', type: 'password', maxLength: 8, placeholder: 'Confirm New PIN', value: changePinForm.confirmPin, onChange: e => { setChangePinForm({ ...changePinForm, confirmPin: e.target.value }); setChangePinError(''); }, required: true })
-              ),
-              changePinError && React.createElement('div', { style: { color: 'var(--danger, #ef4444)', fontSize: '0.82rem', fontWeight: 500 } }, changePinError),
-              React.createElement('div', { className: 'modal-actions', style: { display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 8 } },
-                React.createElement('button', { type: 'button', className: 'btn btn-outline', onClick: () => setShowChangePinModal(false) }, 'Cancel'),
-                React.createElement('button', { type: 'submit', className: 'btn btn-primary', disabled: changePinLoading }, changePinLoading ? 'Updating PIN...' : 'Update PIN')
-              )
-            )
-          )
-        )
+        })
       );
     }
 
@@ -52889,6 +52842,7 @@ function PartyDetailModal({
       const [demoPin, setDemoPin] = useState('');
       const [demoPinError, setDemoPinError] = useState('');
       const [isDemoBusy, setIsDemoBusy] = useState(false);
+      const [featurePinSetupRequired, setFeaturePinSetupRequired] = useState(false);
 
       useEffect(() => {
         if (typeof API !== 'undefined' && API.demo && typeof API.demo.getStatus === 'function') {
@@ -53300,6 +53254,23 @@ function PartyDetailModal({
             }
           }
 
+          if (typeof window !== 'undefined' && window.FeatureLock && typeof window.FeatureLock.syncFromBackend === 'function') {
+            const flCfg = await window.FeatureLock.syncFromBackend().catch(() => null);
+            if (!flCfg) {
+              API.token = null;
+              sessionStorage.removeItem('isAuthenticated');
+              localStorage.removeItem('isAuthenticated');
+              setIsAuthenticated(false);
+              setFeaturePinSetupRequired(false);
+              setAppLoaded(true);
+              return;
+            }
+            if (flCfg.setupState === 'FEATURE_PIN_REQUIRED' || (hasFirmInDb && !flCfg.hasPin && flCfg.enabled)) {
+              setFeaturePinSetupRequired(true);
+            } else {
+              setFeaturePinSetupRequired(false);
+            }
+          }
           setIsAuthenticated(true);
           sessionStorage.setItem('isAuthenticated', 'true');
           localStorage.setItem('isAuthenticated', 'true');
@@ -53354,10 +53325,20 @@ function PartyDetailModal({
             setShowReauthModal(true);
           }
         };
-        const handleAuthChanged = (e) => {
+        const handleAuthChanged = async (e) => {
           const enabled = e && e.detail && e.detail.enabled;
           setAuthEnabled(!!enabled);
           if (!enabled) {
+            if (typeof window !== 'undefined' && window.FeatureLock && typeof window.FeatureLock.syncFromBackend === 'function') {
+              const flCfg = await window.FeatureLock.syncFromBackend().catch(() => null);
+              if (!flCfg) {
+                setIsAuthenticated(false);
+                setFeaturePinSetupRequired(false);
+                if (window.showToast) window.showToast('Unable to synchronize security configuration with the server. Please retry.', 'error');
+                return;
+              }
+              setFeaturePinSetupRequired(flCfg.setupState === 'FEATURE_PIN_REQUIRED' || (!flCfg.hasPin && flCfg.enabled));
+            }
             sessionStorage.removeItem('isSessionLocked');
             localStorage.removeItem('isSessionLocked');
             setIsAuthenticated(true);
@@ -53376,27 +53357,49 @@ function PartyDetailModal({
       }, [authEnabled, isAuthenticated]);
 
       const handleLogin = (firmId) => {
-        setIsAuthenticated(true);
-        setIsSessionLocked(false);
-        setShowReauthModal(false);
-        sessionStorage.removeItem('isSessionLocked');
-        localStorage.removeItem('isSessionLocked');
-        const now = Date.now();
-        sessionStorage.setItem('billsoft_last_activity', String(now));
-        localStorage.setItem('billsoft_last_activity', String(now));
-        sessionStorage.setItem('isAuthenticated', 'true');
-        localStorage.setItem('isAuthenticated', 'true');
-        window.dispatchEvent(new CustomEvent('billsoft:reset-session-timer'));
-        if (firmId) API.firmId = firmId;
-        setFirmLoadKey(k => k + 1);
+        return (async () => {
+          if (firmId) API.firmId = firmId;
+          if (typeof window !== 'undefined' && window.FeatureLock && typeof window.FeatureLock.syncFromBackend === 'function') {
+            const flCfg = await window.FeatureLock.syncFromBackend().catch(() => null);
+            if (!flCfg) {
+              setFeaturePinSetupRequired(false);
+              throw new Error('Unable to synchronize security configuration with the server. Please retry.');
+            }
+            if (flCfg.setupState === 'FEATURE_PIN_REQUIRED' || (!flCfg.hasPin && flCfg.enabled)) {
+              setFeaturePinSetupRequired(true);
+            } else {
+              setFeaturePinSetupRequired(false);
+            }
+          }
+          setIsAuthenticated(true);
+          setIsSessionLocked(false);
+          setShowReauthModal(false);
+          sessionStorage.removeItem('isSessionLocked');
+          localStorage.removeItem('isSessionLocked');
+          const now = Date.now();
+          sessionStorage.setItem('billsoft_last_activity', String(now));
+          localStorage.setItem('billsoft_last_activity', String(now));
+          sessionStorage.setItem('isAuthenticated', 'true');
+          localStorage.setItem('isAuthenticated', 'true');
+          window.dispatchEvent(new CustomEvent('billsoft:reset-session-timer'));
+          setFirmLoadKey(k => k + 1);
 
-        // Automatic forecast check & resynchronisation on every successful user login
-        const targetFirmId = firmId || (typeof API !== 'undefined' ? API.firmId : null);
-        if (typeof window.ForecastSyncService !== 'undefined' && targetFirmId) {
-          window.ForecastSyncService.onLogin(targetFirmId);
-        }
+          // Automatic forecast check & resynchronisation on every successful user login
+          const targetFirmId = firmId || (typeof API !== 'undefined' ? API.firmId : null);
+          if (typeof window.ForecastSyncService !== 'undefined' && targetFirmId) {
+            window.ForecastSyncService.onLogin(targetFirmId);
+          }
+        })();
       };
       const handleLogout = (reason) => {
+        if (typeof API !== 'undefined' && typeof API._request === 'function' && API.token) {
+          API._request('/api/auth/logout', { method: 'POST' }).catch(() => { });
+        }
+        if (typeof window !== 'undefined' && window.FeatureLock) {
+          if (typeof window.FeatureLock.lockAll === 'function') window.FeatureLock.lockAll();
+          if (typeof window.FeatureLock.clearSessionToken === 'function') window.FeatureLock.clearSessionToken();
+        }
+        setFeaturePinSetupRequired(false);
         setIsAuthenticated(false);
         setIsSessionLocked(false);
         setShowReauthModal(false);
@@ -55231,6 +55234,7 @@ function PartyDetailModal({
       const isRestrictedGate = ['expired', 'EXPIRED', 'PAID_EXPIRED', 'TRIAL_EXPIRED', 'SUSPENDED', 'REVOKED', 'EMI_RESTRICTED', 'INVALID_SIGNATURE', 'CORRUPT_PAYLOAD', 'MACHINE_MISMATCH', 'PRODUCT_MISMATCH', 'CLOCK_ROLLBACK_SUSPECTED', 'UNKNOWN_RESTRICTED'].includes(licenseStatus) || (licenseInfo && licenseInfo.businessAccessPermitted === false);
       if (isRestrictedGate) return React.createElement(Fragment, null, React.createElement(TrialExpiredComponent, { onComplete: () => { API.license.status().then(lic => { setLicenseInfo(lic); const blocked = lic && (lic.businessAccessPermitted === false || ['TRIAL_EXPIRED', 'PAID_EXPIRED', 'EMI_RESTRICTED', 'SUSPENDED', 'REVOKED', 'INVALID_SIGNATURE', 'CORRUPT_PAYLOAD', 'MACHINE_MISMATCH', 'PRODUCT_MISMATCH', 'CLOCK_ROLLBACK_SUSPECTED', 'UNKNOWN_RESTRICTED'].includes(lic.accessState)); setLicenseStatus(blocked ? (lic.accessState || lic.validationResult || lic.status) : (lic.isValid && lic.status === 'ACTIVE' ? 'ACTIVE' : (lic.isTrial ? 'trial' : lic.status))); }); } }), devAccessModalEl, React.createElement(Toast, { toasts, removeToast }));
       if (!isAuthenticated) return React.createElement(Fragment, null, React.createElement(Login, { onLogin: handleLogin }), devAccessModalEl, React.createElement(Toast, { toasts, removeToast }));
+      if (featurePinSetupRequired) return React.createElement(Fragment, null, React.createElement(FeaturePinSetupGate, { onComplete: () => setFeaturePinSetupRequired(false) }), devAccessModalEl, React.createElement(Toast, { toasts, removeToast }));
 
       const appLayoutClasses = `app-layout${isFocusedActive ? ' focused-workspace' : ''}` + (isAutoHideSidebar ? ' auto-hide-sidebar' : '');
       return React.createElement('div', { className: appLayoutClasses },

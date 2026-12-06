@@ -7,6 +7,7 @@ public enum CheckType {
     LICENSE,
     ANNOUNCEMENTS,
     DATA_PROTECTION,
-    APP_UPDATES
+    APP_UPDATES,
+    RECOVERY
 }
 

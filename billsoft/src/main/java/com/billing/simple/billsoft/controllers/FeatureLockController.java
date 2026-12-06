@@ -53,6 +53,11 @@ public class FeatureLockController {
         return out;
     }
 
+    @jakarta.annotation.PostConstruct
+    public void clearSessionsOnStartup() {
+        invalidateAllFeatureSessions();
+    }
+
     public void invalidateAllFeatureSessions() {
         List<AppConfig> all = appConfigRepo.findAll();
         for (AppConfig cfg : all) {
@@ -133,33 +138,109 @@ public class FeatureLockController {
                 "expiresAt", expiresAt.toString()));
     }
 
+    private boolean isValidFeatureToken(String token) {
+        if (token == null || token.isBlank()) {
+            return false;
+        }
+        String sessionKey = SESSION_PREFIX + token.trim();
+        String expiryStr = appConfigRepo.findById(sessionKey).map(AppConfig::getConfigValue).orElse(null);
+        if (expiryStr == null || expiryStr.isBlank()) {
+            return false;
+        }
+        try {
+            LocalDateTime expiry = LocalDateTime.parse(expiryStr);
+            if (!LocalDateTime.now().isBefore(expiry)) {
+                appConfigRepo.deleteById(sessionKey);
+                return false;
+            }
+            return true;
+        } catch (Exception e) {
+            appConfigRepo.deleteById(sessionKey);
+            return false;
+        }
+    }
+
     @PostMapping("/update")
     @SuppressWarnings("unchecked")
-    public ResponseEntity<Map<String, Object>> updateConfig(@RequestBody Map<String, Object> payload) {
+    public ResponseEntity<Map<String, Object>> updateConfig(
+            @RequestBody Map<String, Object> payload,
+            jakarta.servlet.http.HttpServletRequest request) {
         if (payload == null) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Payload required."));
         }
+
+        String existingPinHash = getConfig(KEY_PIN_HASH, "");
+        boolean hasExistingPin = existingPinHash != null && !existingPinHash.isBlank();
+
+        if (hasExistingPin) {
+            String featureToken = request != null ? request.getHeader("X-Feature-Lock-Token") : null;
+            boolean tokenAuthorized = isValidFeatureToken(featureToken);
+            if (!tokenAuthorized) {
+                Object currentPinObj = payload.get("currentPin");
+                if (currentPinObj != null && !currentPinObj.toString().isBlank()) {
+                    if (!PasswordUtil.verifyPinPbkdf2(currentPinObj.toString().trim(), existingPinHash)) {
+                        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                                .body(Map.of("success", false, "error", "INVALID_FEATURE_PIN", "message", "Incorrect current Feature Lock PIN."));
+                    }
+                } else {
+                    String errCode = (featureToken != null && !featureToken.isBlank()) ? "FEATURE_LOCK_EXPIRED" : "FEATURE_LOCK_REQUIRED";
+                    return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                            .body(Map.of("success", false, "error", errCode, "message", "Feature Lock authorization is required to modify settings."));
+                }
+            }
+        }
+
         boolean enabled = payload.get("enabled") == null || Boolean.parseBoolean(payload.get("enabled").toString());
         String newPin = payload.get("pin") != null ? payload.get("pin").toString().trim() : null;
-        Collection<String> rawFeatures = payload.get("features") instanceof Collection
-                ? (Collection<String>) payload.get("features") : List.of("hr");
-        Set<String> normalized = normalizeFeatures(rawFeatures);
 
+        if (!hasExistingPin && (newPin == null || newPin.isEmpty())) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("success", false, "error", "Initial Feature Lock PIN is required."));
+        }
         if (newPin != null && !newPin.isEmpty()) {
             if (!newPin.matches("^\\d{4,6}$") || "0000".equals(newPin)) {
                 return ResponseEntity.badRequest().body(Map.of("success", false, "error", "PIN must be 4-6 digits and not 0000."));
             }
+        }
+
+        Integer parsedTimeout = null;
+        if (payload.get("timeoutMinutes") != null) {
+            try {
+                parsedTimeout = Integer.parseInt(payload.get("timeoutMinutes").toString().trim());
+                if (parsedTimeout < 0) {
+                    return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Timeout must be 0 or greater."));
+                }
+            } catch (NumberFormatException e) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Invalid timeoutMinutes value."));
+            }
+        }
+
+        Collection<String> rawFeatures;
+        if (payload.get("features") instanceof Collection<?> provided) {
+            rawFeatures = (Collection<String>) provided;
+        } else {
+            String existingFeatures = getConfig(KEY_FEATURES, "hr");
+            rawFeatures = Arrays.stream(existingFeatures.split(","))
+                    .map(String::trim).filter(s -> !s.isEmpty()).collect(Collectors.toList());
+        }
+        Set<String> normalized = normalizeFeatures(rawFeatures);
+
+        boolean pinChanged = newPin != null && !newPin.isEmpty();
+        if (pinChanged) {
             setConfig(KEY_PIN_HASH, PasswordUtil.hashPinPbkdf2(newPin));
-            invalidateAllFeatureSessions();
         }
 
         setConfig(KEY_ENABLED, String.valueOf(enabled));
         setConfig(KEY_FEATURES, String.join(",", normalized));
-        if (payload.get("timeoutMinutes") != null) {
-            setConfig(KEY_TIMEOUT, payload.get("timeoutMinutes").toString());
+        if (parsedTimeout != null) {
+            setConfig(KEY_TIMEOUT, String.valueOf(parsedTimeout));
         }
         setConfig(KEY_SETUP_STATE, "COMPLETE");
         setConfig(KEY_MIGRATED, "true");
+
+        if (pinChanged || !enabled) {
+            invalidateAllFeatureSessions();
+        }
 
         return ResponseEntity.ok(Map.of("success", true, "setupState", "COMPLETE"));
     }
@@ -167,14 +248,37 @@ public class FeatureLockController {
     @PostMapping("/migrate-local")
     @SuppressWarnings("unchecked")
     public ResponseEntity<Map<String, Object>> migrateLocal(@RequestBody(required = false) Map<String, Object> payload) {
-        if ("COMPLETE".equals(getConfig(KEY_SETUP_STATE, ""))) {
+        String currentSetupState = getConfig(KEY_SETUP_STATE, "");
+        String existingPinHash = getConfig(KEY_PIN_HASH, "");
+        boolean hasExistingPin = existingPinHash != null && !existingPinHash.isBlank();
+
+        if ("COMPLETE".equals(currentSetupState)) {
             return ResponseEntity.ok(Map.of("success", true, "setupState", "COMPLETE", "alreadyMigrated", true));
+        }
+
+        if (hasExistingPin) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of(
+                            "success", false,
+                            "error", "FEATURE_PIN_ALREADY_CONFIGURED",
+                            "setupState", currentSetupState.isBlank() ? "INCONSISTENT" : currentSetupState));
         }
 
         String localPin = payload != null && payload.get("pin") != null ? payload.get("pin").toString().trim() : "";
         boolean hasValidLocalPin = localPin.matches("^\\d{4,6}$") && !"0000".equals(localPin);
-        Collection<String> rawFeatures = payload != null && payload.get("features") instanceof Collection
-                ? (Collection<String>) payload.get("features") : List.of("hr");
+
+        if ("FEATURE_PIN_REQUIRED".equals(currentSetupState) && !hasValidLocalPin) {
+            return ResponseEntity.ok(Map.of("success", true, "setupState", "FEATURE_PIN_REQUIRED", "alreadyMigrated", true));
+        }
+
+        Collection<String> rawFeatures;
+        if (payload != null && payload.get("features") instanceof Collection<?> provided && !provided.isEmpty()) {
+            rawFeatures = (Collection<String>) provided;
+        } else {
+            String existingFeatures = getConfig(KEY_FEATURES, "hr");
+            rawFeatures = Arrays.stream(existingFeatures.split(","))
+                    .map(String::trim).filter(s -> !s.isEmpty()).collect(Collectors.toList());
+        }
         Set<String> normalized = normalizeFeatures(rawFeatures);
 
         setConfig(KEY_ENABLED, "true");

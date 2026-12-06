@@ -76,13 +76,6 @@ public class EmployeeController {
         this.leaveRepo = leaveRepo;
     }
 
-    public String getPin(Long firmId) {
-        Long safeFirmId = (firmId != null && firmId > 0) ? firmId : 1L;
-        return appConfigRepo.findById("EMPLOYEE_MODULE_PIN_" + safeFirmId)
-                .map(AppConfig::getConfigValue)
-                .orElse("0000");
-    }
-
     private Employee getAuthorizedEmployee(Long id) {
         Long firmId = com.billing.simple.billsoft.security.TenantContext.getCurrentFirmId();
         if (firmId != null) {
@@ -92,100 +85,6 @@ public class EmployeeController {
         }
         return employeeRepo.findById(id).orElseThrow(
                 () -> new com.billing.simple.billsoft.security.TenantSecurityException("Employee not found"));
-    }
-
-    // ─── PIN Endpoints ───
-
-    private final Map<String, Integer> pinFailedAttempts = new java.util.concurrent.ConcurrentHashMap<>();
-    private final Map<String, Long> pinLockoutUntil = new java.util.concurrent.ConcurrentHashMap<>();
-
-    private String getPinClientKey(Long firmId, jakarta.servlet.http.HttpServletRequest request) {
-        String clientIp = "local";
-        if (request != null) {
-            String forwarded = request.getHeader("X-Forwarded-For");
-            clientIp = (forwarded != null && !forwarded.isBlank()) ? forwarded.split(",")[0].trim() : request.getRemoteAddr();
-            if (clientIp == null || clientIp.isBlank()) {
-                clientIp = "client";
-            }
-        }
-        return "pin_" + firmId + "_" + clientIp;
-    }
-
-    private boolean isPinLocked(String clientKey) {
-        Long lockedUntil = pinLockoutUntil.get(clientKey);
-        if (lockedUntil != null) {
-            if (System.currentTimeMillis() < lockedUntil) {
-                return true;
-            } else {
-                pinLockoutUntil.remove(clientKey);
-                pinFailedAttempts.remove(clientKey);
-            }
-        }
-        return false;
-    }
-
-    private void recordPinFailure(String clientKey) {
-        int attempts = pinFailedAttempts.getOrDefault(clientKey, 0) + 1;
-        pinFailedAttempts.put(clientKey, attempts);
-        if (attempts >= 5) {
-            pinLockoutUntil.put(clientKey, System.currentTimeMillis() + 5 * 60 * 1000L); // 5 minutes client-scoped lockout
-        }
-    }
-
-    private void resetPinFailure(String clientKey) {
-        pinFailedAttempts.remove(clientKey);
-        pinLockoutUntil.remove(clientKey);
-    }
-
-    @PostMapping("/verify-pin")
-    public ResponseEntity<?> verifyPin(@RequestBody Map<String, String> body, jakarta.servlet.http.HttpServletRequest request) {
-        Long authoritativeFirmId = com.billing.simple.billsoft.security.TenantContext.getCurrentFirmId();
-        Long firmId = (authoritativeFirmId != null && authoritativeFirmId > 0) ? authoritativeFirmId : 1L;
-        String clientKey = getPinClientKey(firmId, request);
-        if (isPinLocked(clientKey)) {
-            return ResponseEntity.status(org.springframework.http.HttpStatus.TOO_MANY_REQUESTS)
-                    .body(Map.of("error", "Too many failed attempts. PIN verification locked for 5 minutes.", "valid", false));
-        }
-        String pin = body != null ? body.get("pin") : null;
-        boolean valid = getPin(firmId).equals(pin);
-        if (valid) {
-            resetPinFailure(clientKey);
-        } else {
-            recordPinFailure(clientKey);
-        }
-        Map<String, Boolean> res = new HashMap<>();
-        res.put("valid", valid);
-        return ResponseEntity.ok(res);
-    }
-
-    @PostMapping("/change-pin")
-    public ResponseEntity<Map<String, String>> changePin(@RequestBody Map<String, String> body, jakarta.servlet.http.HttpServletRequest request) {
-        Long authoritativeFirmId = com.billing.simple.billsoft.security.TenantContext.getCurrentFirmId();
-        Long firmId = (authoritativeFirmId != null && authoritativeFirmId > 0) ? authoritativeFirmId : 1L;
-        String clientKey = getPinClientKey(firmId, request);
-        if (isPinLocked(clientKey)) {
-            return ResponseEntity.status(org.springframework.http.HttpStatus.TOO_MANY_REQUESTS)
-                    .body(Map.of("error", "Too many failed attempts. PIN modification locked for 5 minutes."));
-        }
-        String oldPin = body != null ? body.get("oldPin") : null;
-        String newPin = body != null ? body.get("newPin") : null;
-        if (!getPin(firmId).equals(oldPin)) {
-            recordPinFailure(clientKey);
-            return ResponseEntity.badRequest().body(Map.of("error", "Incorrect old PIN"));
-        }
-        if (newPin == null || !newPin.trim().matches("^\\d{4}$")) {
-            return ResponseEntity.badRequest().body(Map.of("error", "New PIN must be exactly 4 numeric digits"));
-        }
-        resetPinFailure(clientKey);
-        String configKey = "EMPLOYEE_MODULE_PIN_" + firmId;
-        AppConfig config = appConfigRepo.findById(configKey).orElseGet(() -> {
-            AppConfig newConfig = new AppConfig();
-            newConfig.setConfigKey(configKey);
-            return newConfig;
-        });
-        config.setConfigValue(newPin.trim());
-        appConfigRepo.save(config);
-        return ResponseEntity.ok(Map.of("status", "success"));
     }
 
     // ─── Employee CRUD ───

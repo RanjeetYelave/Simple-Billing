@@ -100,7 +100,7 @@ public class Group5ComprehensiveRegressionTest {
         appConfigRepository.save(new AppConfig("feature_lock_features", "hr"));
 
         mockMvc.perform(get("/api/employees")
-                        .header("X-Firm-Id", FIRM_A.toString()))
+                .header("X-Firm-Id", FIRM_A.toString()))
                 .andExpect(status().isForbidden());
     }
 
@@ -112,8 +112,8 @@ public class Group5ComprehensiveRegressionTest {
         appConfigRepository.save(new AppConfig("feature_lock_features", "hr"));
 
         mockMvc.perform(get("/api/employees")
-                        .header("X-Firm-Id", FIRM_A.toString())
-                        .header("X-Feature-Lock-Token", "invalid-token"))
+                .header("X-Firm-Id", FIRM_A.toString())
+                .header("X-Feature-Lock-Token", "invalid-token"))
                 .andExpect(status().isForbidden());
     }
 
@@ -127,8 +127,8 @@ public class Group5ComprehensiveRegressionTest {
                 java.time.LocalDateTime.now().plusMinutes(5).toString()));
 
         mockMvc.perform(get("/api/employees")
-                        .header("X-Firm-Id", FIRM_A.toString())
-                        .header("X-Feature-Lock-Token", "valid-tok"))
+                .header("X-Firm-Id", FIRM_A.toString())
+                .header("X-Feature-Lock-Token", "valid-tok"))
                 .andExpect(status().isOk());
     }
 
@@ -140,8 +140,8 @@ public class Group5ComprehensiveRegressionTest {
 
         // Sending Firm A's PIN ("1234") to access Firm B must be rejected
         mockMvc.perform(get("/api/employees")
-                        .header("X-Firm-Id", FIRM_B.toString())
-                        .header("X-Employee-Pin", "1234"))
+                .header("X-Firm-Id", FIRM_B.toString())
+                .header("X-Employee-Pin", "1234"))
                 .andExpect(status().isForbidden());
     }
 
@@ -149,39 +149,24 @@ public class Group5ComprehensiveRegressionTest {
     @DisplayName("AUDIT-019: Request missing tenant context is rejected (403)")
     void testEmployeeRequestMissingTenantRejected() throws Exception {
         mockMvc.perform(get("/api/employees")
-                        .header("X-Employee-Pin", "1234"))
+                .header("X-Employee-Pin", "1234"))
                 .andExpect(status().isForbidden());
     }
 
     @Test
-    @DisplayName("AUDIT-019: Verify PIN and Change PIN endpoints are firm-scoped")
+    @DisplayName("AUDIT-019: Legacy employee PIN endpoints retired; HR uses shared Feature Lock")
     void testEmployeeVerifyAndChangePinFirmScoped() throws Exception {
-        appConfigRepository.save(new AppConfig("EMPLOYEE_MODULE_PIN_" + FIRM_A, "1111"));
-
-        appConfigRepository.save(new AppConfig("feature_session_valid-tok",
-                java.time.LocalDateTime.now().plusMinutes(5).toString()));
-
-        // Verify PIN for Firm A
         mockMvc.perform(post("/api/employees/verify-pin")
                         .header("X-Firm-Id", FIRM_A.toString())
-                        .header("X-Feature-Lock-Token", "valid-tok")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"pin\":\"1111\"}"))
-                .andExpect(status().isOk());
+                .andExpect(status().isMethodNotAllowed());
 
-        // Change PIN for Firm A
         mockMvc.perform(post("/api/employees/change-pin")
                         .header("X-Firm-Id", FIRM_A.toString())
-                        .header("X-Feature-Lock-Token", "valid-tok")
-                        .header("X-Employee-Pin", "1111")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"oldPin\":\"1111\",\"newPin\":\"2222\"}"))
-                .andExpect(status().isOk());
-
-        // Verify updated PIN
-        AppConfig updated = appConfigRepository.findById("EMPLOYEE_MODULE_PIN_" + FIRM_A).orElse(null);
-        assertThat(updated).isNotNull();
-        assertThat(updated.getConfigValue()).isEqualTo("2222");
+                .andExpect(status().isMethodNotAllowed());
     }
 
     // =========================================================================
@@ -257,7 +242,8 @@ public class Group5ComprehensiveRegressionTest {
             executor.submit(() -> {
                 try {
                     TenantContext.setCurrentFirmId(FIRM_A);
-                    String poNum = sequenceService.generateNextNumber(DocumentType.PURCHASE_ORDER, FIRM_A, LocalDate.now());
+                    String poNum = sequenceService.generateNextNumber(DocumentType.PURCHASE_ORDER, FIRM_A,
+                            LocalDate.now());
                     generatedNumbers.add(poNum);
                 } finally {
                     latch.countDown();
@@ -364,7 +350,8 @@ public class Group5ComprehensiveRegressionTest {
                     String invNum = sequenceService.generateNextNumber(DocumentType.INVOICE, FIRM_A, date);
                     generatedNumbers.add(invNum);
                 } catch (Exception e) {
-                    org.slf4j.LoggerFactory.getLogger(Group5ComprehensiveRegressionTest.class).error("Error in sequence generation", e);
+                    org.slf4j.LoggerFactory.getLogger(Group5ComprehensiveRegressionTest.class)
+                            .error("Error in sequence generation", e);
                 } finally {
                     latch.countDown();
                 }
@@ -484,14 +471,16 @@ public class Group5ComprehensiveRegressionTest {
         assertThat(adjusted.getStockQuantity()).isEqualByComparingTo("-3.000");
 
         // Programmatic movement of another -5 -> stock becomes -8
-        productService.recordStockMovement(p.getId(), FIRM_A, "INVOICE_SALE", BigDecimal.valueOf(-5.0), "INVOICE", "INV-TEST", "Invoice Sale");
+        productService.recordStockMovement(p.getId(), FIRM_A, "INVOICE_SALE", BigDecimal.valueOf(-5.0), "INVOICE",
+                "INV-TEST", "Invoice Sale");
         Product afterProgrammatic = productService.getById(p.getId());
         assertThat(afterProgrammatic.getStockQuantity()).isEqualByComparingTo("-8.000");
 
         // Ledger invariant: Opening stock (5) + movements (-8, -5) = current stock (-8)
         List<StockMovement> movements = stockMovementRepository.findByProductIdOrderByCreatedAtDesc(p.getId());
         BigDecimal totalChange = movements.stream()
-                .filter(m -> !"INITIAL_STOCK".equals(m.getMovementType()) && !"OPENING_STOCK".equals(m.getMovementType()))
+                .filter(m -> !"INITIAL_STOCK".equals(m.getMovementType())
+                        && !"OPENING_STOCK".equals(m.getMovementType()))
                 .map(StockMovement::getQuantityChange)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
@@ -514,7 +503,8 @@ public class Group5ComprehensiveRegressionTest {
                 .build());
 
         BigDecimal returnedQty = BigDecimal.valueOf(3.0);
-        productService.recordStockMovement(p.getId(), FIRM_A, "SALES_RETURN", returnedQty, "SALES_RETURN", "RET-001", "Return");
+        productService.recordStockMovement(p.getId(), FIRM_A, "SALES_RETURN", returnedQty, "SALES_RETURN", "RET-001",
+                "Return");
 
         Product afterReturn = productService.getById(p.getId());
         assertThat(afterReturn.getStockQuantity()).isEqualByComparingTo("5.000");

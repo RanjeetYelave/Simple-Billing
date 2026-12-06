@@ -178,11 +178,10 @@ runTest('6.1: Automatic Data Refresh is properly located in SettingsAppearance',
   assert(indexHtml.includes('Active interval: ${AutoRefreshConfig.formatInterval(autoRefreshInterval)}'), 'AutoRefresh interval display missing');
 });
 
-runTest('6.2: SettingsSecurity provides Employee & Payroll Module PIN card and modal', () => {
-  assert(indexHtml.includes('Employee & Payroll Module PIN'), 'Employee Module PIN card missing in SettingsSecurity');
-  assert(indexHtml.includes('Change Employee PIN'), 'Change Employee PIN button missing');
-  assert(indexHtml.includes('showEmployeePinModal'), 'showEmployeePinModal state missing');
-  assert(indexHtml.includes('API.employees.changePin'), 'API.employees.changePin call missing');
+runTest('6.2: SettingsSecurity uses shared FeatureLock.SettingsCard and retires legacy Employee Module PIN', () => {
+  assert(indexHtml.includes('FeatureLock.SettingsCard'), 'FeatureLock.SettingsCard missing in SettingsSecurity');
+  assert(!indexHtml.includes('Employee & Payroll Module PIN'), 'Legacy Employee Module PIN card must be removed');
+  assert(!indexHtml.includes('API.employees.changePin'), 'Legacy API.employees.changePin must be removed');
 });
 
 // ─── SUITE 7: INLINE JAVASCRIPT SYNTAX VALIDATION ───

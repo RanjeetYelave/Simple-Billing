@@ -52,15 +52,15 @@ public class EmployeeControllerTest {
         @Autowired
         private PromotionRecordRepository promotionRepo;
 
-    @BeforeEach
-    void setUp() {
-        appConfigRepo.deleteById("security_setup_state");
-        appConfigRepo.deleteById("feature_lock_enabled");
-        // Ensure default PIN is present for firm 1 and global fallback
-        AppConfig pinConfig1 = new AppConfig();
-        pinConfig1.setConfigKey("EMPLOYEE_MODULE_PIN_1");
-        pinConfig1.setConfigValue("0000");
-        appConfigRepo.save(pinConfig1);
+        @BeforeEach
+        void setUp() {
+                appConfigRepo.deleteById("security_setup_state");
+                appConfigRepo.deleteById("feature_lock_enabled");
+                // Ensure default PIN is present for firm 1 and global fallback
+                AppConfig pinConfig1 = new AppConfig();
+                pinConfig1.setConfigKey("EMPLOYEE_MODULE_PIN_1");
+                pinConfig1.setConfigValue("0000");
+                appConfigRepo.save(pinConfig1);
 
                 AppConfig pinConfig = new AppConfig();
                 pinConfig.setConfigKey("EMPLOYEE_MODULE_PIN");
@@ -69,13 +69,12 @@ public class EmployeeControllerTest {
         }
 
         @Test
-        void verifyPin_success() throws Exception {
+        void legacyVerifyPin_isRetired() throws Exception {
                 mockMvc.perform(post("/api/employees/verify-pin")
                                 .header("X-Firm-Id", "1")
                                 .contentType(MediaType.APPLICATION_JSON)
                                 .content("{\"pin\": \"0000\"}"))
-                                .andExpect(status().isOk())
-                                .andExpect(jsonPath("$.valid").value(true));
+                                .andExpect(status().isMethodNotAllowed());
         }
 
         @Test

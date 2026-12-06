@@ -3762,12 +3762,15 @@ public class BackupService {
             }
 
             // Restore Telegram Authorized Users
-            // Security Policy: Never grant new authorized access automatically from backups.
-            // Only accounts that already exist in the installation and are not REVOKED can update metadata.
+            // Security Policy: Never grant new authorized access automatically from
+            // backups.
+            // Only accounts that already exist in the installation and are not REVOKED can
+            // update metadata.
             if (backup.getTelegramAuthorizedUsers() != null && telegramUserRepo != null) {
                 for (com.billing.simple.billsoft.telegram.entities.TelegramAuthorizedUser u : backup
                         .getTelegramAuthorizedUsers()) {
-                    if (u == null || u.getUserId() == null) continue;
+                    if (u == null || u.getUserId() == null)
+                        continue;
                     com.billing.simple.billsoft.telegram.entities.TelegramAuthorizedUser existing = telegramUserRepo
                             .findById(u.getUserId()).orElse(null);
                     if (existing != null) {
@@ -3779,8 +3782,11 @@ public class BackupService {
                         }
                         telegramUserRepo.save(existing);
                     } else {
-                        // New account from backup: must NOT become AUTHORIZED automatically. Save as REVOKED/PENDING.
-                        log.info("Telegram account {} from backup does not exist locally; requiring explicit owner authorization.", u.getUserId());
+                        // New account from backup: must NOT become AUTHORIZED automatically. Save as
+                        // REVOKED/PENDING.
+                        log.info(
+                                "Telegram account {} from backup does not exist locally; requiring explicit owner authorization.",
+                                u.getUserId());
                         u.setStatus("REVOKED");
                         telegramUserRepo.save(u);
                     }
@@ -3890,7 +3896,8 @@ public class BackupService {
             // 23. Telegram Authorized Users (AUDIT-005)
             // Security Policy: The owner must explicitly authorize every Telegram account.
             // 1. Locally REVOKED accounts remain REVOKED.
-            // 2. Previously unknown accounts in an old backup must NOT become AUTHORIZED automatically.
+            // 2. Previously unknown accounts in an old backup must NOT become AUTHORIZED
+            // automatically.
             if (backup.getTelegramAuthorizedUsers() != null && telegramUserRepo != null) {
                 for (com.billing.simple.billsoft.telegram.entities.TelegramAuthorizedUser tau : backup
                         .getTelegramAuthorizedUsers()) {
@@ -3900,7 +3907,9 @@ public class BackupService {
                             .findById(tau.getUserId()).orElse(null);
                     if (existing == null) {
                         // Previously unknown account: do not grant authorized access automatically.
-                        log.info("Telegram account {} from backup does not exist in current installation; saving as REVOKED pending explicit owner authorization.", tau.getUserId());
+                        log.info(
+                                "Telegram account {} from backup does not exist in current installation; saving as REVOKED pending explicit owner authorization.",
+                                tau.getUserId());
                         tau.setStatus("REVOKED");
                         telegramUserRepo.save(tau);
                     } else {
@@ -4162,7 +4171,11 @@ public class BackupService {
             // database backups
             return false;
         }
-        if (upper.startsWith("EMPLOYEE_MODULE_PIN_")) {
+        if (upper.startsWith("EMPLOYEE_MODULE_PIN_") || upper.startsWith("FEATURE_LOCK_")
+                || upper.startsWith("FEATURE_SESSION_") || upper.equals("SECURITY_SETUP_STATE")
+                || upper.startsWith("REMOTE_RECOVERY_") || upper.startsWith("RECOVERY_")
+                || upper.equals("CONSUMED_RECOVERY_IDS") || upper.equals("PENDING_RECOVERY_ACKS")
+                || upper.contains("REVOKED")) {
             return true;
         }
         if (upper.equals("GLOBAL_PASSWORD") || upper.equals("BACKUP_CLOUD_CREDENTIALS")

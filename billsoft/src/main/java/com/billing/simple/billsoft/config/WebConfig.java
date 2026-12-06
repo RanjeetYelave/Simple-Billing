@@ -29,12 +29,23 @@ public class WebConfig implements WebMvcConfigurer {
                 .excludePathPatterns("/api/recovery/**");
 
         registry.addInterceptor(featureLockInterceptor)
-                .addPathPatterns("/api/employees/**", "/api/notifications/**", "/api/invoices/**", "/api/firm/**")
+                .addPathPatterns(
+                        "/api/employees/**",
+                        "/api/notifications/**",
+                        "/api/invoices/**",
+                        "/api/returns/**",
+                        "/api/firm/**",
+                        "/api/products/**",
+                        "/api/customers/**",
+                        "/api/parties/**",
+                        "/api/purchase-orders/**",
+                        "/api/statements/**",
+                        "/api/letters/**"
+                )
                 .order(1);
 
         registry.addInterceptor(employeeSecurityInterceptor)
                 .addPathPatterns("/api/employees/**")
-                .excludePathPatterns("/api/employees/verify-pin", "/api/employees/change-pin")
                 .order(2);
     }
 

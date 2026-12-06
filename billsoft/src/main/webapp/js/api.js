@@ -38,15 +38,6 @@ const API = {
     }
   },
 
-  get employeePin() {
-    return sessionStorage.getItem('employeePin') || '';
-  },
-
-  set employeePin(p) {
-    if (p) sessionStorage.setItem('employeePin', p);
-    else sessionStorage.removeItem('employeePin');
-  },
-
   // helper to inject firmId into query strings
   _qs(url, extraParams = {}) {
     const params = new URLSearchParams();
@@ -158,6 +149,13 @@ const API = {
           && typeof window !== 'undefined'
           && typeof window.dispatchEvent === 'function') {
         window.dispatchEvent(new CustomEvent('billsoft:unauthorized'));
+      }
+      if (response.status === 403
+          && (errorMsg === 'FEATURE_LOCK_EXPIRED' || errorMsg === 'FEATURE_LOCK_REQUIRED')
+          && typeof window !== 'undefined'
+          && window.FeatureLock
+          && typeof window.FeatureLock.lockAll === 'function') {
+        window.FeatureLock.lockAll();
       }
       throw err;
     }
@@ -1555,20 +1553,6 @@ const API = {
 
   // ─── Employees ───
   employees: {
-    verifyPin: async (pin) => {
-      const res = await API._json('/api/employees/verify-pin', { method: 'POST', body: { pin } });
-      if (res && res.valid) {
-        API.employeePin = pin;
-      }
-      return res;
-    },
-    changePin: async (oldPin, newPin) => {
-      const res = await API._json('/api/employees/change-pin', { method: 'POST', body: { oldPin, newPin } });
-      if (res && res.status === 'success') {
-        API.employeePin = newPin;
-      }
-      return res;
-    },
     getAll: () => API._ensureFirmReady().then(() => API._json(API._qs('/api/employees'))),
     list: () => API._ensureFirmReady().then(() => API._json(API._qs('/api/employees'))),
     create: (data) => API._json('/api/employees', { method: 'POST', body: data }),
@@ -1621,7 +1605,6 @@ const API = {
     },
     // F10: Employee Analytics
     analytics: () => {
-      if (!API.employeePin) return Promise.resolve(null);
       return API._ensureFirmReady().then(() => API._json(API._qs('/api/employees/analytics')));
     },
     // F2: Bulk Salary Processing

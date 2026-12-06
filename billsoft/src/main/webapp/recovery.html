@@ -1177,11 +1177,17 @@
             <span class="badge-warning">CLIENT STORAGE</span>
           </div>
           <p style="color:var(--text-secondary); font-size:12px; line-height:1.5; margin-bottom:14px;">
-            Clears the browser-local Feature Lock PIN stored in this browser's local storage (<code style="color:var(--accent-cyan);">billsoft_feature_lock_v1</code>).<br>
-            Protected modules (HR, Planner, Invoices, Firm Profile) will no longer prompt for a feature PIN on this machine. This does not modify server-side master credentials.
+            Resets the server-side Feature Lock PIN (<code style="color:var(--accent-cyan);">feature_lock_pin_hash</code>) and sets setup state to <code style="color:var(--accent-cyan);">FEATURE_PIN_REQUIRED</code> while preserving protected module selections (including HR).<br>
+            Also clears any legacy browser storage (<code style="color:var(--accent-cyan);">billsoft_feature_lock_v1</code>).
           </p>
           <button class="ctrl-btn" style="border-color:#eab308; color:#fde047;" onclick="resetLocalFeatureLockPin()">
             [ RESET LOCAL FEATURE LOCK PIN ]
+          </button>
+          <button class="ctrl-btn" style="border-color:#f97316; color:#fdba74; margin-left:8px;" onclick="resetBothLocalCredentials()">
+            [ RESET BOTH CREDENTIALS ]
+          </button>
+          <button class="ctrl-btn" style="border-color:#38bdf8; color:#7dd3fc; margin-left:8px;" onclick="applySignedRemoteRecovery()">
+            [ APPLY SIGNED REMOTE RECOVERY ]
           </button>
         </div>
 
@@ -2143,6 +2149,58 @@
         }
       } catch (err) {
         alert('Error during Feature Lock reset: ' + (err.message || 'Network error'));
+      }
+    }
+
+    async function resetBothLocalCredentials() {
+      const confirmation = prompt('Type CONFIRM to reset BOTH Main App Lock and Feature Lock PIN (protected feature selections remain preserved):');
+      if (!confirmation || confirmation.trim().toUpperCase() !== 'CONFIRM') {
+        alert('Combined reset cancelled. CONFIRM is required.');
+        return;
+      }
+      const newPassword = prompt('Enter new Main App Lock password (or leave blank to require re-setup):');
+      try {
+        const resp = await apiFetch('/api/recovery/auth/reset-both', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            confirmation: confirmation.trim(),
+            newPassword: newPassword && newPassword.trim() ? newPassword.trim() : undefined
+          })
+        });
+        const data = await resp.json();
+        if (resp.ok && data.success) {
+          try { localStorage.removeItem('billsoft_feature_lock_v1'); } catch (_) {}
+          alert('Both Main App Lock and Feature Lock PIN have been reset.\nProtected feature selections remain preserved.');
+        } else {
+          alert('Combined reset failed: ' + (data.message || data.error || 'Unknown error'));
+        }
+      } catch (err) {
+        alert('Error during combined reset: ' + (err.message || 'Network error'));
+      }
+    }
+
+    async function applySignedRemoteRecovery() {
+      const rawJson = prompt('Paste the signed SMT Remote Recovery Authorization JSON payload:');
+      if (!rawJson || !rawJson.trim()) return;
+      try {
+        const parsed = JSON.parse(rawJson.trim());
+        const resp = await apiFetch('/api/recovery/remote/verify-and-reset', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(parsed)
+        });
+        const data = await resp.json();
+        if (resp.ok && data.success) {
+          if (data.scope === 'FEATURE_PIN' || data.scope === 'BOTH') {
+            try { localStorage.removeItem('billsoft_feature_lock_v1'); } catch (_) {}
+          }
+          alert('Remote recovery verified and executed for scope: ' + data.scope + ' (Request ID: ' + data.requestId + ').');
+        } else {
+          alert('Remote recovery rejected: ' + (data.error || data.message || 'Verification failed'));
+        }
+      } catch (err) {
+        alert('Invalid remote recovery payload or network error: ' + (err.message || 'Error'));
       }
     }
 

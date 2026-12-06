@@ -26,6 +26,29 @@
   let lastActivityTime = Date.now();
   let isSettingsSessionAuthorized = false;
   let inactivityTimerId = null;
+  let inFlightSyncPromise = null;
+  let backendConfig = {
+    loaded: false,
+    setupState: null,
+    enabled: true,
+    hasPin: false,
+    lockedFeatures: ['hr'],
+    timeoutMinutes: 5
+  };
+
+  function getEffectiveConfig() {
+    if (backendConfig && backendConfig.loaded) {
+      return {
+        enabled: Boolean(backendConfig.enabled && backendConfig.hasPin),
+        hasPin: Boolean(backendConfig.hasPin),
+        setupState: backendConfig.setupState,
+        pin: backendConfig.hasPin ? '__BACKEND__' : '',
+        lockedFeatures: Array.isArray(backendConfig.lockedFeatures) ? backendConfig.lockedFeatures : ['hr'],
+        timeoutMinutes: typeof backendConfig.timeoutMinutes === 'number' ? backendConfig.timeoutMinutes : 5
+      };
+    }
+    return getRawConfig();
+  }
 
   function scheduleInactivityCheck() {
     if (typeof window === 'undefined') return;
@@ -33,7 +56,7 @@
       clearTimeout(inactivityTimerId);
       inactivityTimerId = null;
     }
-    const cfg = getRawConfig();
+    const cfg = getEffectiveConfig();
     if (!cfg.enabled || !cfg.pin || cfg.timeoutMinutes <= 0) return;
     if (Object.keys(inMemoryUnlocked).length === 0) return;
 
@@ -42,6 +65,7 @@
       const now = Date.now();
       if (now - lastActivityTime >= timeoutMs) {
         inMemoryUnlocked = {};
+        inMemoryFeatureToken = null;
         window.dispatchEvent(new CustomEvent('billsoft:feature-lock-changed', { detail: { timedOut: true } }));
       } else {
         scheduleInactivityCheck();
@@ -301,22 +325,26 @@
     LOCKABLE_FEATURES,
 
     isEnabled: function () {
-      const cfg = getRawConfig();
-      return Boolean(cfg.enabled && cfg.pin);
+      const cfg = getEffectiveConfig();
+      return Boolean(cfg.enabled && (cfg.hasPin || cfg.pin));
     },
 
     getConfig: function () {
-      return getRawConfig();
+      return getEffectiveConfig();
     },
 
     normalizeFeatureId: normalizeFeatureId,
 
     isFeatureLocked: function (featureId) {
-      const cfg = getRawConfig();
-      if (!cfg.enabled || !cfg.pin) return false;
+      const cfg = getEffectiveConfig();
+      if (!cfg.enabled || (!cfg.hasPin && !cfg.pin)) return false;
       const normId = normalizeFeatureId(featureId);
       if (!normId || normId === 'settings' || normId === 'dashboard') return false;
       if (!cfg.lockedFeatures.includes(normId)) return false;
+
+      if (backendConfig.loaded && backendConfig.hasPin && !inMemoryFeatureToken) {
+        return true;
+      }
 
       const now = Date.now();
       const timeoutMs = cfg.timeoutMinutes * 60 * 1000;
@@ -324,6 +352,7 @@
       // Inactivity timeout: if idle time exceeds configured threshold, relock all features
       if (cfg.timeoutMinutes > 0 && (now - lastActivityTime > timeoutMs)) {
         inMemoryUnlocked = {};
+        inMemoryFeatureToken = null;
         return true;
       }
 
@@ -331,14 +360,12 @@
       const unlockedAt = inMemoryUnlocked[normId];
       if (unlockedAt) {
         if (cfg.timeoutMinutes === 0) {
-          // In immediate mode, it stays unlocked while active in current view
           return false;
         }
         if (now - unlockedAt > timeoutMs) {
           delete inMemoryUnlocked[normId];
           return true;
         }
-        // Active within timeout window: keep alive
         inMemoryUnlocked[normId] = now;
         return false;
       }
@@ -393,6 +420,7 @@
 
     lockAll: function () {
       inMemoryUnlocked = {};
+      inMemoryFeatureToken = null;
       if (inactivityTimerId) {
         clearTimeout(inactivityTimerId);
         inactivityTimerId = null;
@@ -400,6 +428,68 @@
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('billsoft:feature-lock-changed', { detail: { lockedAll: true } }));
       }
+    },
+
+    syncFromBackend: async function () {
+      if (typeof window === 'undefined' || !window.API || typeof window.API._json !== 'function') return null;
+      if (inFlightSyncPromise) return inFlightSyncPromise;
+      inFlightSyncPromise = (async () => {
+        try {
+          let res = await window.API._json('/api/security/feature-lock/config');
+          if (res && res.setupState === 'EXISTING_NEEDS_MIGRATION') {
+            await FeatureLockService.migrateLocalToBackend();
+            res = await window.API._json('/api/security/feature-lock/config');
+          }
+          if (res && typeof res === 'object') {
+            const features = Array.isArray(res.features) ? res.features.slice() : ['hr'];
+            if (!features.includes('hr')) features.unshift('hr');
+            backendConfig = {
+              loaded: true,
+              setupState: res.setupState || 'COMPLETE',
+              enabled: res.enabled !== false,
+              hasPin: Boolean(res.hasPin),
+              lockedFeatures: features,
+              timeoutMinutes: typeof res.timeoutMinutes === 'number' ? res.timeoutMinutes : 5
+            };
+            window.dispatchEvent(new CustomEvent('billsoft:feature-lock-changed', { detail: backendConfig }));
+            return backendConfig;
+          }
+          return null;
+        } catch (_) {
+          return null;
+        } finally {
+          inFlightSyncPromise = null;
+        }
+      })();
+      return inFlightSyncPromise;
+    },
+
+    unlockWithBackend: async function (featureId, enteredPin) {
+      const pinStr = String(enteredPin || '').trim();
+      if (!pinStr) return { success: false, message: 'Please enter your Feature Lock PIN.' };
+      if (typeof window !== 'undefined' && window.API && typeof window.API._json === 'function') {
+        try {
+          const res = await window.API._json('/api/security/feature-lock/verify', {
+            method: 'POST',
+            body: { pin: pinStr }
+          });
+          if (res && res.success && res.featureToken) {
+            inMemoryFeatureToken = res.featureToken;
+            const normId = normalizeFeatureId(featureId);
+            const now = Date.now();
+            inMemoryUnlocked[normId] = now;
+            if (normId === 'planner') inMemoryUnlocked['personal'] = now;
+            lastActivityTime = now;
+            window.dispatchEvent(new CustomEvent('billsoft:feature-lock-changed', { detail: { unlocked: normId } }));
+            if (getEffectiveConfig().timeoutMinutes > 0) scheduleInactivityCheck();
+            return { success: true };
+          }
+          return { success: false, message: (res && (res.error || res.message)) || 'Incorrect PIN. Please try again.' };
+        } catch (err) {
+          return { success: false, message: (err && err.message) || 'Incorrect PIN. Please try again.' };
+        }
+      }
+      return FeatureLockService.unlock(featureId, pinStr);
     },
 
     setupInitialPin: function (newPin, lockedFeatures, timeoutMinutes) {
@@ -517,6 +607,72 @@
       return { success: true };
     },
 
+    authorizeSettingsSessionAsync: async function (pin) {
+      const pinStr = String(pin || '').trim();
+      if (!pinStr) return { success: false, message: 'Incorrect Feature Lock PIN.' };
+      if (typeof window !== 'undefined' && window.API && typeof window.API._json === 'function') {
+        try {
+          const res = await window.API._json('/api/security/feature-lock/verify', {
+            method: 'POST',
+            body: { pin: pinStr }
+          });
+          if (res && res.success && res.featureToken) {
+            inMemoryFeatureToken = res.featureToken;
+            isSettingsSessionAuthorized = true;
+            return { success: true };
+          }
+          return { success: false, message: (res && (res.error || res.message)) || 'Incorrect Feature Lock PIN.' };
+        } catch (err) {
+          return { success: false, message: (err && err.message) || 'Incorrect Feature Lock PIN.' };
+        }
+      }
+      return FeatureLockService.authorizeSettingsSession(pinStr);
+    },
+
+    saveToBackend: async function (payload) {
+      if (typeof window === 'undefined' || !window.API || typeof window.API._json !== 'function') {
+        return { success: false, message: 'API client unavailable.' };
+      }
+      try {
+        const res = await window.API._json('/api/security/feature-lock/update', {
+          method: 'POST',
+          body: payload
+        });
+        if (res && res.success) {
+          if (payload && (payload.pin || payload.enabled === false)) {
+            inMemoryUnlocked = {};
+            inMemoryFeatureToken = null;
+          }
+          await FeatureLockService.syncFromBackend();
+          return { success: true, setupState: res.setupState };
+        }
+        return { success: false, message: (res && (res.error || res.message)) || 'Failed to update Feature Lock settings.' };
+      } catch (err) {
+        return { success: false, message: (err && err.message) || 'Failed to update Feature Lock settings.' };
+      }
+    },
+
+    resetWithAppPasswordAsync: async function (appPassword, newPin) {
+      if (typeof window === 'undefined' || !window.API || typeof window.API._json !== 'function') {
+        return { success: false, message: 'API client unavailable.' };
+      }
+      try {
+        const res = await window.API._json('/api/security/feature-lock/reset-with-app-password', {
+          method: 'POST',
+          body: { appPassword, newPin }
+        });
+        if (res && res.success) {
+          inMemoryUnlocked = {};
+          inMemoryFeatureToken = null;
+          await FeatureLockService.syncFromBackend();
+          return { success: true };
+        }
+        return { success: false, message: (res && (res.error || res.message)) || 'Failed to reset Feature Lock PIN.' };
+      } catch (err) {
+        return { success: false, message: (err && err.message) || 'Failed to reset Feature Lock PIN.' };
+      }
+    },
+
     authorizeSettingsSession: function (pin) {
       const cfg = getRawConfig();
       if (!cfg.pin) {
@@ -563,59 +719,82 @@
   // REUSABLE CUSTOMER-FACING RECOVERY DIALOG
   function FeatureLockRecoveryModal({ isOpen, onClose }) {
     if (!isOpen || !React) return null;
+    const [appPassword, setAppPassword] = React.useState('');
+    const [newPin, setNewPin] = React.useState('');
+    const [confirmPin, setConfirmPin] = React.useState('');
+    const [err, setErr] = React.useState('');
+    const [busy, setBusy] = React.useState(false);
 
     const handleGoToSupport = () => {
       onClose();
       navigateToSupport();
     };
 
+    const handleResetWithAppPassword = async (e) => {
+      e.preventDefault();
+      setErr('');
+      if (!appPassword) {
+        setErr('System App Password is required.');
+        return;
+      }
+      if (!/^\d{4,6}$/.test(newPin) || newPin === '0000') {
+        setErr('New Feature Lock PIN must be 4–6 numeric digits and not 0000.');
+        return;
+      }
+      if (newPin !== confirmPin) {
+        setErr('New PIN and Confirm PIN do not match.');
+        return;
+      }
+      setBusy(true);
+      const res = await FeatureLockService.resetWithAppPasswordAsync(appPassword, newPin);
+      setBusy(false);
+      if (res && res.success) {
+        if (window.showToast) window.showToast('Feature Lock PIN reset successfully!', 'success');
+        onClose();
+      } else {
+        setErr((res && res.message) || 'Failed to reset Feature Lock PIN.');
+      }
+    };
+
     return React.createElement('div', { className: 'modal-overlay', style: { zIndex: 100000, textAlign: 'left' } },
-      React.createElement('div', { className: 'modal', style: { maxWidth: 440 } },
+      React.createElement('div', { className: 'modal', style: { maxWidth: 460 } },
         React.createElement('div', { className: 'modal-header' },
           React.createElement('div', { className: 'modal-title', style: { display: 'flex', alignItems: 'center', gap: 8 } },
-            React.createElement('span', null, '🔑'), ' Feature Lock PIN Recovery'
+            React.createElement('span', null, '🔑'), ' Reset Feature Lock PIN'
           ),
           React.createElement('button', { className: 'modal-close', onClick: onClose }, '✕')
         ),
-        React.createElement('div', { className: 'modal-body', style: { display: 'flex', flexDirection: 'column', gap: 14 } },
-          React.createElement('div', { style: { fontWeight: 700, fontSize: '1rem', color: 'var(--text)' } },
-            'Forgot your Feature Lock PIN?'
-          ),
-          React.createElement('p', { style: { margin: 0, fontSize: '0.88rem', color: 'var(--text-secondary)', lineHeight: 1.5 } },
-            "Feature Lock PIN recovery requires authorization from Support using the application's master credentials."
-          ),
-          React.createElement('div', {
-            style: {
-              padding: '14px 16px',
-              background: 'rgba(245, 158, 11, 0.1)',
-              border: '1px solid rgba(245, 158, 11, 0.35)',
-              borderRadius: 10,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 6
-            }
-          },
-            React.createElement('div', { style: { fontWeight: 700, fontSize: '0.88rem', color: '#b45309', display: 'flex', alignItems: 'center', gap: 6 } },
-              '⚠️ The master password is not provided to end customers.'
+        React.createElement('form', { onSubmit: handleResetWithAppPassword },
+          React.createElement('div', { className: 'modal-body', style: { display: 'flex', flexDirection: 'column', gap: 12 } },
+            React.createElement('p', { style: { margin: 0, fontSize: '0.86rem', color: 'var(--text-secondary)', lineHeight: 1.5 } },
+              'Authorize a Feature Lock PIN reset using your System App Password. Protected feature selections (including HR) will be preserved.'
             ),
-            React.createElement('div', { style: { fontSize: '0.84rem', color: 'var(--text)' } },
-              'Please contact Support to recover your PIN.'
+            err && React.createElement('div', { style: { padding: '8px 12px', borderRadius: 8, background: 'rgba(239,68,68,0.1)', color: 'var(--danger, #ef4444)', fontSize: '0.82rem', fontWeight: 600 } }, err),
+            React.createElement('div', null,
+              React.createElement('label', { className: 'label', style: { fontWeight: 600, marginBottom: 4 } }, 'System App Password *'),
+              React.createElement('input', { type: 'password', className: 'input', value: appPassword, onChange: e => setAppPassword(e.target.value), placeholder: 'Enter System App Password', required: true, style: { width: '100%' } })
+            ),
+            React.createElement('div', null,
+              React.createElement('label', { className: 'label', style: { fontWeight: 600, marginBottom: 4 } }, 'New Feature Lock PIN (4–6 digits) *'),
+              React.createElement('input', { type: 'password', inputMode: 'numeric', maxLength: 6, className: 'input', value: newPin, onChange: e => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6)), placeholder: '••••', required: true, style: { width: '100%', textAlign: 'center', letterSpacing: '0.2em' } })
+            ),
+            React.createElement('div', null,
+              React.createElement('label', { className: 'label', style: { fontWeight: 600, marginBottom: 4 } }, 'Confirm New PIN *'),
+              React.createElement('input', { type: 'password', inputMode: 'numeric', maxLength: 6, className: 'input', value: confirmPin, onChange: e => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6)), placeholder: '••••', required: true, style: { width: '100%', textAlign: 'center', letterSpacing: '0.2em' } })
+            )
+          ),
+          React.createElement('div', { className: 'modal-footer', style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 } },
+            React.createElement('button', {
+              type: 'button',
+              id: 'btn-go-to-support',
+              className: 'btn btn-ghost btn-sm',
+              onClick: handleGoToSupport
+            }, 'Contact Support'),
+            React.createElement('div', { style: { display: 'flex', gap: 8 } },
+              React.createElement('button', { type: 'button', className: 'btn btn-outline', onClick: onClose, disabled: busy }, 'Cancel'),
+              React.createElement('button', { type: 'submit', className: 'btn btn-primary', disabled: busy }, busy ? 'Resetting...' : 'Reset PIN')
             )
           )
-        ),
-        React.createElement('div', { className: 'modal-footer', style: { display: 'flex', justifyContent: 'flex-end', gap: 10 } },
-          React.createElement('button', {
-            type: 'button',
-            className: 'btn btn-outline',
-            onClick: onClose
-          }, 'Cancel'),
-          React.createElement('button', {
-            type: 'button',
-            id: 'btn-go-to-support',
-            className: 'btn btn-primary',
-            onClick: handleGoToSupport,
-            style: { display: 'inline-flex', alignItems: 'center', gap: 6, fontWeight: 600 }
-          }, 'Go to Support Page')
         )
       )
     );
@@ -641,7 +820,7 @@
       }
     }, [featureId]);
 
-    const handleUnlockSubmit = (e) => {
+    const handleUnlockSubmit = async (e) => {
       e.preventDefault();
       setError('');
       if (!pin) {
@@ -649,13 +828,13 @@
         return;
       }
       setLoading(true);
-      const res = FeatureLockService.unlock(featureId, pin);
+      const res = await FeatureLockService.unlockWithBackend(featureId, pin);
       setLoading(false);
-      if (res.success) {
+      if (res && res.success) {
         setPin('');
         if (typeof onUnlock === 'function') onUnlock();
       } else {
-        setError(res.message || 'Incorrect PIN. Please try again.');
+        setError((res && res.message) || 'Incorrect PIN. Please try again.');
         setPin('');
         if (inputRef.current) inputRef.current.focus();
       }
@@ -777,9 +956,14 @@
     const [loading, setLoading] = useState(false);
 
     useEffect(() => {
-      // Clear temporary Settings session authorization on mount
+      // Clear temporary Settings session authorization on mount and sync authoritative backend config
       FeatureLockService.setSettingsSessionAuthorized(false);
       setIsAuthorized(false);
+      if (typeof FeatureLockService.syncFromBackend === 'function') {
+        FeatureLockService.syncFromBackend().then(() => {
+          setConfig(FeatureLockService.getConfig());
+        }).catch(() => {});
+      }
 
       const syncConfig = () => {
         setConfig(FeatureLockService.getConfig());
@@ -811,8 +995,7 @@
 
     // Helper to guard mutations: if authorized in current session, execute directly; else prompt for PIN
     const withAuthorization = (action) => {
-      if (!config.pin) {
-        // Initial setup exception: no PIN configured yet
+      if (!config.hasPin && !config.pin) {
         action();
       } else if (FeatureLockService.isSettingsSessionAuthorized()) {
         action();
@@ -823,14 +1006,16 @@
       }
     };
 
-    const handleChallengeSubmit = (e) => {
+    const handleChallengeSubmit = async (e) => {
       e.preventDefault();
       setModalError('');
       if (!challengePin) {
         setModalError('Please enter your Feature Lock PIN.');
         return;
       }
-      const authRes = FeatureLockService.authorizeSettingsSession(challengePin);
+      setLoading(true);
+      const authRes = await FeatureLockService.authorizeSettingsSessionAsync(challengePin);
+      setLoading(false);
       if (!authRes.success) {
         setModalError(authRes.message || 'Incorrect Feature Lock PIN.');
         return;
@@ -845,55 +1030,80 @@
 
     const handleMasterToggle = (checked) => {
       if (checked) {
-        if (!config.pin) {
-          setSetupFeatures(Array.isArray(config.lockedFeatures) && config.lockedFeatures.length > 0 ? [...config.lockedFeatures] : []);
+        if (!config.hasPin && !config.pin) {
+          setSetupFeatures(Array.isArray(config.lockedFeatures) && config.lockedFeatures.length > 0 ? [...config.lockedFeatures] : ['hr']);
           setSetupTimeout(typeof config.timeoutMinutes === 'number' ? config.timeoutMinutes : 5);
           setModal('setup');
         } else {
-          withAuthorization(() => {
-            FeatureLockService.updateConfig({ enabled: true });
-            if (window.showToast) window.showToast('App-Based Feature Lock enabled', 'success');
+          withAuthorization(async () => {
+            const res = await FeatureLockService.saveToBackend({
+              enabled: true,
+              features: config.lockedFeatures || ['hr'],
+              timeoutMinutes: typeof config.timeoutMinutes === 'number' ? config.timeoutMinutes : 5
+            });
+            if (res.success) {
+              if (window.showToast) window.showToast('App-Based Feature Lock enabled', 'success');
+            } else if (window.showToast) {
+              window.showToast(res.message || 'Failed to enable Feature Lock', 'error');
+            }
           });
         }
       } else {
-        // Disabling requires PIN verification explicitly
         setModal('disable');
       }
     };
 
-    const handleDisableSubmit = (e) => {
+    const handleDisableSubmit = async (e) => {
       e.preventDefault();
       setModalError('');
       if (!currentPin) {
         setModalError('Enter your Feature Lock PIN to disable protection.');
         return;
       }
-      const res = FeatureLockService.disableLock(currentPin);
+      setLoading(true);
+      const authRes = await FeatureLockService.authorizeSettingsSessionAsync(currentPin);
+      if (!authRes.success) {
+        setLoading(false);
+        setModalError(authRes.message || 'Incorrect PIN.');
+        return;
+      }
+      const res = await FeatureLockService.saveToBackend({
+        enabled: false,
+        features: config.lockedFeatures || ['hr'],
+        timeoutMinutes: typeof config.timeoutMinutes === 'number' ? config.timeoutMinutes : 5
+      });
+      setLoading(false);
       if (res.success) {
+        FeatureLockService.lockAll();
         if (window.showToast) window.showToast('App-Based Feature Lock disabled', 'info');
         setIsAuthorized(false);
         closeModal();
       } else {
-        setModalError(res.message || 'Incorrect PIN.');
+        setModalError(res.message || 'Failed to disable Feature Lock.');
       }
     };
 
-    const handleSetupSubmit = (e) => {
+    const handleSetupSubmit = async (e) => {
       e.preventDefault();
       setModalError('');
-      if (!setupPin || !/^\d{4,6}$/.test(setupPin)) {
-        setModalError('PIN must be 4–6 numeric digits.');
+      if (!setupPin || !/^\d{4,6}$/.test(setupPin) || setupPin === '0000') {
+        setModalError('PIN must be 4–6 numeric digits and not 0000.');
         return;
       }
       if (setupPin !== setupConfirmPin) {
         setModalError('PINs do not match.');
         return;
       }
-      if (!setupFeatures || setupFeatures.length === 0) {
-        setModalError('Please select at least one feature to lock.');
-        return;
-      }
-      const res = FeatureLockService.setupInitialPin(setupPin, setupFeatures, setupTimeout);
+      const normalized = Array.isArray(setupFeatures) ? [...setupFeatures] : ['hr'];
+      if (!normalized.includes('hr')) normalized.unshift('hr');
+      setLoading(true);
+      const res = await FeatureLockService.saveToBackend({
+        enabled: true,
+        pin: setupPin,
+        features: normalized,
+        timeoutMinutes: setupTimeout
+      });
+      setLoading(false);
       if (res.success) {
         if (window.showToast) window.showToast('App-Based Feature Lock configured and enabled!', 'success');
         setIsAuthorized(true);
@@ -904,55 +1114,88 @@
     };
 
     const handleFeatureToggle = (featureId) => {
-      withAuthorization(() => {
-        const currentList = Array.isArray(config.lockedFeatures) ? [...config.lockedFeatures] : [];
+      if (featureId === 'hr') {
+        if (window.showToast) window.showToast('HR protection is mandatory when Feature Lock is enabled.', 'info');
+        return;
+      }
+      withAuthorization(async () => {
+        const currentList = Array.isArray(config.lockedFeatures) ? [...config.lockedFeatures] : ['hr'];
         const idx = currentList.indexOf(featureId);
         if (idx >= 0) {
           currentList.splice(idx, 1);
         } else {
           currentList.push(featureId);
         }
-        FeatureLockService.updateConfig({ lockedFeatures: currentList });
+        if (!currentList.includes('hr')) currentList.unshift('hr');
+        const res = await FeatureLockService.saveToBackend({
+          enabled: Boolean(config.enabled),
+          features: currentList,
+          timeoutMinutes: typeof config.timeoutMinutes === 'number' ? config.timeoutMinutes : 5
+        });
+        if (!res.success && window.showToast) {
+          window.showToast(res.message || 'Failed to update protected features', 'error');
+        }
       });
     };
 
     const handleTimeoutChange = (timeoutMins) => {
       if (timeoutMins === config.timeoutMinutes) return;
-      withAuthorization(() => {
-        FeatureLockService.updateConfig({ timeoutMinutes: timeoutMins });
-        if (window.showToast) {
-          if (timeoutMins === 0) window.showToast('Features will lock immediately upon leaving', 'info');
-          else window.showToast(`Lock timeout set to ${timeoutMins} minute${timeoutMins > 1 ? 's' : ''}`, 'success');
+      withAuthorization(async () => {
+        const res = await FeatureLockService.saveToBackend({
+          enabled: Boolean(config.enabled),
+          features: config.lockedFeatures || ['hr'],
+          timeoutMinutes: timeoutMins
+        });
+        if (res.success) {
+          if (window.showToast) {
+            if (timeoutMins === 0) window.showToast('Features will lock immediately upon leaving', 'info');
+            else window.showToast(`Lock timeout set to ${timeoutMins} minute${timeoutMins > 1 ? 's' : ''}`, 'success');
+          }
+        } else if (window.showToast) {
+          window.showToast(res.message || 'Failed to update lock timeout', 'error');
         }
       });
     };
 
-    const handleChangePinSubmit = (e) => {
+    const handleChangePinSubmit = async (e) => {
       e.preventDefault();
       setModalError('');
       if (!currentPin) {
         setModalError('Please enter your current PIN.');
         return;
       }
-      if (!newPin || !/^\d{4,6}$/.test(newPin)) {
-        setModalError('New PIN must be 4–6 numeric digits.');
+      if (!newPin || !/^\d{4,6}$/.test(newPin) || newPin === '0000') {
+        setModalError('New PIN must be 4–6 numeric digits and not 0000.');
         return;
       }
       if (newPin !== confirmNewPin) {
         setModalError('New PINs do not match.');
         return;
       }
-      const res = FeatureLockService.changePin(currentPin, newPin);
+      setLoading(true);
+      const authRes = await FeatureLockService.authorizeSettingsSessionAsync(currentPin);
+      if (!authRes.success) {
+        setLoading(false);
+        setModalError(authRes.message || 'Current PIN is incorrect.');
+        return;
+      }
+      const res = await FeatureLockService.saveToBackend({
+        enabled: Boolean(config.enabled),
+        pin: newPin,
+        features: config.lockedFeatures || ['hr'],
+        timeoutMinutes: typeof config.timeoutMinutes === 'number' ? config.timeoutMinutes : 5
+      });
+      setLoading(false);
       if (res.success) {
-        if (window.showToast) window.showToast('Feature Lock PIN updated successfully!', 'success');
+        if (window.showToast) window.showToast('Feature Lock PIN updated successfully! Please re-unlock protected modules.', 'success');
         closeModal();
       } else {
         setModalError(res.message || 'Failed to change PIN.');
       }
     };
 
-    const isConfigured = Boolean(config.pin);
-    const isEnabled = Boolean(config.enabled && config.pin);
+    const isConfigured = Boolean(config.hasPin || config.pin);
+    const isEnabled = Boolean(config.enabled && (config.hasPin || config.pin));
 
     // UNAUTHORIZED VIEW: When configured but session is NOT authorized -> Show minimal locked security card
     if (isConfigured && !isAuthorized) {
@@ -1557,7 +1800,7 @@
     try {
       const res = await window.API._json('/api/security/feature-lock/migrate-local', {
         method: 'POST',
-        body: JSON.stringify(raw || {})
+        body: raw || {}
       });
       if (res && res.success && res.setupState === 'COMPLETE' && window.localStorage) {
         try { window.localStorage.removeItem('billsoft_feature_lock_v1'); } catch (_) {}

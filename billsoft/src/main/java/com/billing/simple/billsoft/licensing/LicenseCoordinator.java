@@ -865,6 +865,14 @@ public class LicenseCoordinator implements DataProtectionEntitlement {
         return active;
     }
 
+    public ClassifiedFetchResult fetchRecoveryEnvelope(String machineId) {
+        if (machineId == null || machineId.isBlank()) {
+            return null;
+        }
+        long deadlineNanos = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(15);
+        return fetchWithClassification("recovery/" + machineId.trim().toUpperCase(java.util.Locale.ROOT) + ".json", deadlineNanos);
+    }
+
     private int countActiveCachedMessages(String machineId) {
         return getActiveInboxMessages().size();
     }

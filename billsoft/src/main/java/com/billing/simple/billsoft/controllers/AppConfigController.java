@@ -50,6 +50,13 @@ public class AppConfigController {
         String upper = key.trim().toUpperCase();
         if (BLOCKED_EXACT_KEYS.contains(key.trim().toLowerCase())) return true;
         if (key.trim().toLowerCase().startsWith("session_")) return true;
+        if (upper.startsWith("FEATURE_LOCK_") || upper.startsWith("FEATURE_SESSION_")
+                || upper.equals("SECURITY_SETUP_STATE")
+                || upper.startsWith("REMOTE_RECOVERY_") || upper.startsWith("RECOVERY_")
+                || upper.equals("CONSUMED_RECOVERY_IDS") || upper.equals("PENDING_RECOVERY_ACKS")
+                || upper.contains("REVOKED")) {
+            return true;
+        }
         if (upper.contains("PASSWORD")) return true;
         if (upper.contains("SECRET")) return true;
         if (upper.contains("CREDENTIAL")) return true;

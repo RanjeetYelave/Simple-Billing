@@ -42,6 +42,9 @@ public class RemoteRecoverySyncService {
     @Autowired(required = false)
     private LicenseCoordinator licenseCoordinator;
 
+    @Autowired(required = false)
+    private RemoteRecoveryExecutionService executionService;
+
     @Value("${smt.server.base-url:http://127.0.0.1:8090}")
     private String smtBaseUrl;
 
@@ -114,7 +117,14 @@ public class RemoteRecoverySyncService {
                     machineId,
                     Instant.now());
             if (valid) {
-                appConfigRepo.save(new AppConfig(KEY_ACTIVE_ENVELOPE, res.getBody()));
+                if (executionService != null && Boolean.TRUE.equals(env.get("autoReset"))) {
+                    boolean executed = executionService.executeAutomaticReset(env, localLicenseId, machineId, this);
+                    if (executed) {
+                        retryPendingAcknowledgements();
+                    }
+                } else {
+                    appConfigRepo.save(new AppConfig(KEY_ACTIVE_ENVELOPE, res.getBody()));
+                }
             }
             return true;
         } catch (Exception e) {

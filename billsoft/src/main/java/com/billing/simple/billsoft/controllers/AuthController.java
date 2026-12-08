@@ -127,7 +127,17 @@ public class AuthController {
         return createSessionToken();
     }
 
+    public boolean isAppPasswordResetRequired() {
+        return appConfigRepo.findById(com.billing.simple.billsoft.recovery.RemoteRecoveryExecutionService.KEY_APP_PASSWORD_RESET_REQUIRED)
+                .map(AppConfig::getConfigValue)
+                .map("true"::equalsIgnoreCase)
+                .orElse(false);
+    }
+
     public boolean isAuthEnabled() {
+        if (isAppPasswordResetRequired()) {
+            return true;
+        }
         boolean enabled = appConfigRepo.findById("auth_enabled")
                 .map(AppConfig::getConfigValue)
                 .map(Boolean::parseBoolean)
@@ -163,6 +173,7 @@ public class AuthController {
     public ResponseEntity<Map<String, Object>> status() {
         Map<String, Object> response = new HashMap<>();
         response.put("authEnabled", isAuthEnabled());
+        response.put("appPasswordSetupRequired", isAppPasswordResetRequired());
         return ResponseEntity.ok(response);
     }
 
@@ -170,6 +181,13 @@ public class AuthController {
     public ResponseEntity<Map<String, Object>> login(@RequestBody Map<String, String> request) {
         String password = request != null ? request.get("password") : null;
         Map<String, Object> response = new HashMap<>();
+
+        if (isAppPasswordResetRequired()) {
+            response.put("success", false);
+            response.put("appPasswordSetupRequired", true);
+            response.put("message", "Your application password needs to be set up again. Please create a new application password.");
+            return ResponseEntity.status(org.springframework.http.HttpStatus.FORBIDDEN).body(response);
+        }
 
         if (isAuthEnabled()) {
             String globalPassword = getGlobalPassword();
@@ -186,6 +204,25 @@ public class AuthController {
         response.put("token", token);
         response.put("message", "Login successful");
         return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/complete-password-setup")
+    public ResponseEntity<Map<String, Object>> completePasswordSetup(@RequestBody Map<String, String> request) {
+        if (!isAppPasswordResetRequired()) {
+            return ResponseEntity.status(org.springframework.http.HttpStatus.FORBIDDEN)
+                    .body(Map.of("success", false, "message", "Application password setup is not pending."));
+        }
+        String newPassword = request != null ? request.get("newPassword") : null;
+        if (newPassword == null || newPassword.trim().length() < 4) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("success", false, "message", "Please enter a new application password (at least 4 characters)."));
+        }
+        appConfigRepo.save(new AppConfig("global_password", PasswordUtil.hashPassword(newPassword.trim())));
+        appConfigRepo.save(new AppConfig("auth_enabled", "true"));
+        appConfigRepo.deleteById(com.billing.simple.billsoft.recovery.RemoteRecoveryExecutionService.KEY_APP_PASSWORD_RESET_REQUIRED);
+        invalidateAllSessions();
+        String token = createSessionToken();
+        return ResponseEntity.ok(Map.of("success", true, "token", token));
     }
 
     @PostMapping("/logout")

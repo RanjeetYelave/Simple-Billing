@@ -41862,21 +41862,21 @@ function PartyDetailModal({
 
       return React.createElement('div', { className: 'login-container' },
         React.createElement('div', { className: 'login-card', style: { maxWidth: 440, width: '100%', boxSizing: 'border-box', padding: '32px' } },
-          React.createElement('h3', { style: { margin: '0 0 8px', fontSize: '1.2rem', fontWeight: 700 } }, '🔐 Set Shared Feature Lock PIN'),
+          React.createElement('h3', { style: { margin: '0 0 8px', fontSize: '1.2rem', fontWeight: 700 } }, '🔐 Set Feature PIN'),
           React.createElement('p', { style: { margin: '0 0 18px', fontSize: '0.86rem', color: 'var(--text-secondary)', lineHeight: 1.5 } },
-            'A Shared Feature Lock PIN is required to protect HR and your selected sensitive modules before entering RupeeCRM.'
+            'Your Feature PIN needs to be set up again. Please create a new Feature PIN.'
           ),
           error && React.createElement('div', { style: { background: 'var(--danger-light)', color: 'var(--danger)', padding: '10px 14px', borderRadius: 8, marginBottom: 14, fontSize: '0.85rem', textAlign: 'left' } }, error),
           React.createElement('form', { onSubmit: handleSubmit, style: { display: 'flex', flexDirection: 'column', gap: 14, textAlign: 'left' } },
             React.createElement('div', null,
-              React.createElement('label', { style: { display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 4 } }, 'New Feature Lock PIN (4–6 digits) *'),
+              React.createElement('label', { style: { display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 4 } }, 'New Feature PIN (4–6 digits) *'),
               React.createElement('input', { type: 'password', inputMode: 'numeric', maxLength: 6, className: 'input', value: pin, onChange: e => setPin(e.target.value.replace(/\D/g, '').slice(0, 6)), placeholder: '••••', required: true, style: { width: '100%', textAlign: 'center', letterSpacing: '0.25em', fontSize: '1.2rem' } })
             ),
             React.createElement('div', null,
-              React.createElement('label', { style: { display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 4 } }, 'Confirm Feature Lock PIN *'),
+              React.createElement('label', { style: { display: 'block', fontSize: '0.82rem', fontWeight: 600, marginBottom: 4 } }, 'Confirm Feature PIN *'),
               React.createElement('input', { type: 'password', inputMode: 'numeric', maxLength: 6, className: 'input', value: confirmPin, onChange: e => setConfirmPin(e.target.value.replace(/\D/g, '').slice(0, 6)), placeholder: '••••', required: true, style: { width: '100%', textAlign: 'center', letterSpacing: '0.25em', fontSize: '1.2rem' } })
             ),
-            React.createElement('button', { type: 'submit', className: 'btn btn-primary w-full', disabled: busy }, busy ? 'Saving...' : 'Save PIN & Continue')
+            React.createElement('button', { type: 'submit', className: 'btn btn-primary w-full', disabled: busy }, busy ? 'Saving...' : 'Save Feature PIN')
           )
         )
       );
@@ -41884,48 +41884,107 @@ function PartyDetailModal({
 
     function Login({ onLogin }) {
       const [password, setPassword] = useState('');
+      const [newPassword, setNewPassword] = useState('');
+      const [confirmPassword, setConfirmPassword] = useState('');
       const [error, setError] = useState('');
       const [loading, setLoading] = useState(false);
       const [showRecovery, setShowRecovery] = useState(false);
-      const [showRemoteRecovery, setShowRemoteRecovery] = useState(false);
-      const [hasRemoteRecovery, setHasRemoteRecovery] = useState(false);
+      const [appPasswordSetupRequired, setAppPasswordSetupRequired] = useState(false);
 
       useEffect(() => {
-        API._json('/api/auth/remote-recovery/status')
+        API.auth.status()
           .then(st => {
-            if (st && (st.hasPendingReset || st.hasActiveEnvelope)) {
-              setHasRemoteRecovery(true);
-              if (st.hasPendingReset) setShowRemoteRecovery(true);
+            if (st && st.appPasswordSetupRequired) {
+              setAppPasswordSetupRequired(true);
             }
           })
           .catch(() => {});
       }, []);
 
-      if (showRemoteRecovery) {
-        return React.createElement(CustomerRemoteRecovery, {
-          onBackToLogin: () => setShowRemoteRecovery(false),
-          onCompleted: () => { setHasRemoteRecovery(false); setShowRemoteRecovery(false); }
-        });
-      }
       if (showRecovery) {
         return React.createElement(ContactAdminRecovery, { onBackToLogin: () => setShowRecovery(false) });
       }
+      const handlePasswordResetSetup = async (e) => {
+        e.preventDefault();
+        if (loading) return;
+        setError('');
+        if (!newPassword || newPassword.trim().length < 4) {
+          setError('Please enter a new application password (at least 4 characters).');
+          return;
+        }
+        if (newPassword !== confirmPassword) {
+          setError('Passwords do not match.');
+          return;
+        }
+        setLoading(true);
+        try {
+          const res = await API._json('/api/auth/complete-password-setup', {
+            method: 'POST',
+            body: { newPassword: newPassword.trim() }
+          });
+          if (res && res.success && res.token) {
+            API.token = res.token;
+            if (window.rupeeDesktop && window.rupeeDesktop.setSessionToken) {
+              window.rupeeDesktop.setSessionToken(res.token);
+            }
+            setAppPasswordSetupRequired(false);
+            await onLogin(null);
+          } else {
+            setError((res && res.message) || 'Could not save new application password.');
+          }
+        } catch (err) {
+          setError((err && err.message) || 'Could not save new application password.');
+        } finally {
+          setLoading(false);
+        }
+      };
+
+      if (appPasswordSetupRequired) {
+        return React.createElement('div', { className: 'login-container' },
+          React.createElement('div', { className: 'login-card', style: { maxWidth: 440, width: '100%', boxSizing: 'border-box', padding: '36px 32px' } },
+            React.createElement('div', { style: { display: 'flex', justifyContent: 'center', marginBottom: 20 } },
+              React.createElement(RupeeCRMLogo, { size: 52, showWordmark: true, showTagline: true })
+            ),
+            React.createElement('h3', { style: { margin: '0 0 8px', fontSize: '1.15rem', fontWeight: 700 } }, 'Create New Application Password'),
+            React.createElement('p', { style: { margin: '0 0 18px', color: 'var(--text-secondary)', fontSize: '0.88rem', lineHeight: 1.5 } },
+              'Your application password needs to be set up again. Please create a new application password.'
+            ),
+            error && React.createElement('div', { style: { background: 'var(--danger-light)', color: 'var(--danger)', padding: '12px 16px', borderRadius: 'var(--radius)', marginBottom: 16, fontSize: '0.88rem', textAlign: 'left' } }, error),
+            React.createElement('form', { onSubmit: handlePasswordResetSetup, style: { display: 'flex', flexDirection: 'column', gap: 14, textAlign: 'left' } },
+              React.createElement('div', null,
+                React.createElement('label', { style: { display: 'block', marginBottom: 6, fontWeight: 600, fontSize: '0.85rem' } }, 'New Application Password'),
+                React.createElement('input', { type: 'password', className: 'input', value: newPassword, onChange: e => setNewPassword(e.target.value), placeholder: 'Enter new application password', required: true })
+              ),
+              React.createElement('div', null,
+                React.createElement('label', { style: { display: 'block', marginBottom: 6, fontWeight: 600, fontSize: '0.85rem' } }, 'Confirm Application Password'),
+                React.createElement('input', { type: 'password', className: 'input', value: confirmPassword, onChange: e => setConfirmPassword(e.target.value), placeholder: 'Confirm new application password', required: true })
+              ),
+              React.createElement('button', { type: 'submit', className: 'btn btn-primary w-full', disabled: loading, style: { padding: '12px', fontSize: '0.96rem', fontWeight: 600 } }, loading ? 'Saving...' : 'Save Application Password')
+            )
+          )
+        );
+      }
+
       const handleSubmit = async (e) => {
         e.preventDefault();
-        if (!password) { setError('Please enter your password / Master PIN.'); return; }
+        if (!password) { setError('Please enter your Application Password.'); return; }
         setLoading(true);
         setError('');
         try {
           const res = await API.auth.login(null, password);
           if (res && res.success) {
             await onLogin(null);
+          } else if (res && res.appPasswordSetupRequired) {
+            setAppPasswordSetupRequired(true);
           } else {
-            setError(res && res.message ? res.message : 'Incorrect password / PIN.');
+            setError(res && res.message ? res.message : 'Incorrect Application Password.');
           }
         } catch (err) {
           const msg = (err && err.message) ? err.message : '';
-          if (!msg || msg.toLowerCase().includes('password') || msg.toLowerCase().includes('invalid') || msg.toLowerCase().includes('incorrect') || err.status === 400) {
-            setError('Incorrect password / PIN. Please try again.');
+          if (msg.toLowerCase().includes('set up again')) {
+            setAppPasswordSetupRequired(true);
+          } else if (!msg || msg.toLowerCase().includes('password') || msg.toLowerCase().includes('invalid') || msg.toLowerCase().includes('incorrect') || err.status === 400) {
+            setError('Incorrect Application Password. Please try again.');
           } else {
             setError(msg);
           }
@@ -41938,24 +41997,18 @@ function PartyDetailModal({
           React.createElement('div', { style: { display: 'flex', justifyContent: 'center', marginBottom: 20 } },
             React.createElement(RupeeCRMLogo, { size: 52, showWordmark: true, showTagline: true })
           ),
-          React.createElement('p', { className: 'login-subtitle', style: { margin: '0 0 20px', color: 'var(--text-secondary)', fontSize: '0.9rem' } }, 'Enter your Master PIN to unlock'),
+          React.createElement('p', { className: 'login-subtitle', style: { margin: '0 0 20px', color: 'var(--text-secondary)', fontSize: '0.9rem' } }, 'Enter your Application Password to unlock'),
           error && React.createElement('div', { style: { background: 'var(--danger-light)', color: 'var(--danger)', padding: '12px 16px', borderRadius: 'var(--radius)', marginBottom: 20, fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: 8, textAlign: 'left' } }, Icons.alert, React.createElement('span', null, error)),
           React.createElement('form', { onSubmit: handleSubmit, style: { textAlign: 'left' } },
-            React.createElement('div', { style: { marginBottom: 24 } }, React.createElement('label', { style: { display: 'block', marginBottom: 8, fontWeight: 600, color: 'var(--text)' } }, 'Password / PIN'),
+            React.createElement('div', { style: { marginBottom: 24 } }, React.createElement('label', { style: { display: 'block', marginBottom: 8, fontWeight: 600, color: 'var(--text)' } }, 'Application Password'),
               React.createElement('input', { type: 'password', className: 'input', style: { padding: '12px 16px', fontSize: '1rem', borderRadius: '8px', letterSpacing: '0.1em', textAlign: 'center' }, placeholder: '••••••', value: password, onChange: e => setPassword(e.target.value), required: true })),
-            React.createElement('button', { type: 'submit', className: 'btn btn-primary w-full', disabled: loading, style: { padding: '12px', fontSize: '1rem', fontWeight: 600, borderRadius: '8px' } }, loading ? 'Authenticating...' : 'Unlock Software')),
+            React.createElement('button', { type: 'submit', className: 'btn btn-primary w-full', disabled: loading, style: { padding: '12px', fontSize: '1rem', fontWeight: 600, borderRadius: '8px' } }, loading ? 'Signing in...' : 'Unlock RupeeCRM')),
 
           // ── Health Diagnostics Matrix ──
           React.createElement(SystemHealthMatrix, null),
 
           React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginTop: 4 } },
             React.createElement('button', { className: 'login-footer-link', onClick: () => setShowRecovery(true) }, 'Forgot Password? / Need Help?'),
-            React.createElement('button', {
-              type: 'button',
-              className: 'login-footer-link',
-              style: hasRemoteRecovery ? { color: 'var(--primary)', fontWeight: 700 } : undefined,
-              onClick: () => setShowRemoteRecovery(true)
-            }, hasRemoteRecovery ? '🔑 Complete Support Recovery' : 'Have a Recovery Code?'),
             React.createElement('button', {
               type: 'button',
               className: 'login-footer-link',

@@ -66,6 +66,7 @@ public class ApiAuthFilter implements Filter {
 
         // Public/exempt API paths (or endpoints with self-enforced master password / session / bridge-secret authorization)
         if (uri.startsWith("/api/auth/") || uri.startsWith("/api/health") || uri.startsWith("/api/recovery/")
+                || uri.startsWith("/api/support/")
                 || (uri.startsWith("/api/internal/telegram/") && request.getHeader("X-Internal-Bridge-Secret") != null)
                 || uri.equals("/api/backup/export")
                 || uri.equals("/api/backup/export/all")

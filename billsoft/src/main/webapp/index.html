@@ -69,7 +69,7 @@
   <script src="js/components/SettingsTelegram.js?v=20261127_v2"></script>
   <script src="js/components/DiagnosticsWorkspace.js?v=20261202_v2"></script>
   <script src="js/components/DemoModeWorkspace.js?v=20261202_v1"></script>
-  <script src="js/components/SupportCentre.js?v=20261202_v1"></script>
+  <script src="js/components/SupportCentre.js?v=20261209_v2"></script>
   <script src="js/featureLock.js"></script>
   <script src="js/modalLayerManager.js?v=20261112_v1"></script>
 
@@ -55415,6 +55415,17 @@ function PartyDetailModal({
             },
               Icons.calculator,
               React.createElement('span', { className: 'calc-btn-label' }, 'Calculator')
+            ),
+            React.createElement('button', {
+              type: 'button',
+              id: 'topbar-support-btn',
+              className: 'topbar-calc-button',
+              onClick: () => window.openRupeeSupportCentre && window.openRupeeSupportCentre({ defaultCategory: 'Other', initialContext: licenseInfo }),
+              title: 'Open RupeeCRM Support & Recovery Package',
+              'aria-label': 'Support'
+            },
+              React.createElement('span', null, '🎧'),
+              React.createElement('span', { className: 'calc-btn-label' }, 'Support')
             ),
             React.createElement('div', { className: 'topbar-right', style: { display: 'flex', alignItems: 'center', gap: 10 } },
               // ── CLUSTER 1: Status Capsule (License Tier + Network Telemetry) ──

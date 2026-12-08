@@ -28,14 +28,17 @@ import java.util.concurrent.ConcurrentHashMap;
 @Service
 public class RemoteRecoveryVerifierService {
 
-    public static final String DEFAULT_KEY_ID = "recovery-ed25519-v1";
-    private static final String DEFAULT_PUBLIC_KEY_X509_B64 = "MCowBQYDK2VwAyEAGHVqWIMJehImh6lNtzKuzPHL1iqxjMiahnuy98n04XU=";
+    public static final String DEFAULT_KEY_ID = "recovery-ed25519-v2";
+    private static final String DEFAULT_PUBLIC_KEY_X509_B64 = "MCowBQYDK2VwAyEAwxRCA2kD96WueP1iNvS3v+fzH2YFGgCA45fdUtfPo6E=";
+    private static final String LEGACY_KEY_ID_V1 = "recovery-ed25519-v1";
+    private static final String LEGACY_PUBLIC_KEY_V1_X509_B64 = "MCowBQYDK2VwAyEAGHVqWIMJehImh6lNtzKuzPHL1iqxjMiahnuy98n04XU=";
     private static final String CONSUMED_PREFIX = "remote_recovery_consumed_";
     private static final String REVOKED_KID_PREFIX = "remote_recovery_revoked_kid_";
     private static final String REVOKED_REQ_PREFIX = "remote_recovery_revoked_req_";
 
     private final Map<String, String> trustedKeys = new ConcurrentHashMap<>(Map.of(
-            DEFAULT_KEY_ID, DEFAULT_PUBLIC_KEY_X509_B64));
+            DEFAULT_KEY_ID, DEFAULT_PUBLIC_KEY_X509_B64,
+            LEGACY_KEY_ID_V1, LEGACY_PUBLIC_KEY_V1_X509_B64));
     private final Set<String> revokedKeyIdsFallback = ConcurrentHashMap.newKeySet();
     private final Set<String> revokedRequestIdsFallback = ConcurrentHashMap.newKeySet();
     private final Set<String> consumedRequestIdsFallback = ConcurrentHashMap.newKeySet();

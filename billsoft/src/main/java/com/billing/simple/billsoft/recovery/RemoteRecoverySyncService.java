@@ -125,6 +125,9 @@ public class RemoteRecoverySyncService {
                 } else {
                     appConfigRepo.save(new AppConfig(KEY_ACTIVE_ENVELOPE, res.getBody()));
                 }
+            } else {
+                log.warn("Rejected recovery envelope {} for {} (envLicenseId={}, localLicenseId={})",
+                        requestId, machineId, env.get("licenseId"), localLicenseId);
             }
             return true;
         } catch (Exception e) {

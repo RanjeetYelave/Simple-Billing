@@ -119,4 +119,36 @@ class RemoteRecoveryVerifierServiceTest {
                 "req-rev-1", "LIC-1", "MID-1", "APP_PASSWORD", issued, expires, "pbkdf2:100000:s:h", "kid-1", sign(kp, canonicalRev), "LIC-1", "MID-1", now),
                 "Revoked requestId must remain rejected after restart");
     }
+
+    @Test
+    void acceptsNumericLicenseIdMatchingPrefixedLocalLicenseIdAndRejectsMismatch() throws Exception {
+        KeyPairGenerator kpg = KeyPairGenerator.getInstance("Ed25519");
+        KeyPair kp = kpg.generateKeyPair();
+        String pubB64 = Base64.getEncoder().encodeToString(kp.getPublic().getEncoded());
+
+        RemoteRecoveryVerifierService svc = new RemoteRecoveryVerifierService();
+        svc.registerTrustedKeyForTest("kid-1", pubB64);
+
+        Instant now = Instant.parse("2026-12-09T06:00:00Z");
+        String issued = now.toString();
+        String expires = now.plus(24, ChronoUnit.HOURS).toString();
+        String canonical = String.join("\n", "req-num-10", "10", "QKNG-VJEX-W2XW-R1TW", "APP_PASSWORD",
+                issued, expires, "pbkdf2:100000:s:h", "kid-1");
+        String sig = sign(kp, canonical);
+
+        assertTrue(svc.verifySignatureAndState(
+                "req-num-10", "10", "QKNG-VJEX-W2XW-R1TW", "APP_PASSWORD",
+                issued, expires, "pbkdf2:100000:s:h", "kid-1", sig,
+                "LIC-10", "QKNG-VJEX-W2XW-R1TW", now));
+
+        assertFalse(svc.verifySignatureAndState(
+                "req-num-10", "10", "QKNG-VJEX-W2XW-R1TW", "APP_PASSWORD",
+                issued, expires, "pbkdf2:100000:s:h", "kid-1", sig,
+                "LIC-1", "QKNG-VJEX-W2XW-R1TW", now));
+
+        assertFalse(svc.verifySignatureAndState(
+                "req-num-10", "10", "QKNG-VJEX-W2XW-R1TW", "APP_PASSWORD",
+                issued, expires, "pbkdf2:100000:s:h", "kid-1", sig,
+                "LIC-10", "OTHER-MACHINE-ID", now));
+    }
 }

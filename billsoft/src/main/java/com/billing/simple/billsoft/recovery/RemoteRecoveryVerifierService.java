@@ -138,7 +138,7 @@ public class RemoteRecoveryVerifierService {
             String localMachineId,
             Instant now) {
         if (requestId == null || requestId.isBlank()
-                || licenseId == null || !licenseId.equals(localLicenseId)
+                || !isEquivalentLicenseId(licenseId, localLicenseId)
                 || machineId == null || !machineId.equals(localMachineId)
                 || scope == null || !Set.of("APP_PASSWORD", "FEATURE_PIN", "BOTH").contains(scope)
                 || keyId == null || isKeyRevoked(keyId)
@@ -164,6 +164,23 @@ public class RemoteRecoveryVerifierService {
         } catch (Exception e) {
             return false;
         }
+    }
+
+    private static boolean isEquivalentLicenseId(String envelopeLicenseId, String localLicenseId) {
+        if (envelopeLicenseId == null || localLicenseId == null) {
+            return false;
+        }
+        String a = envelopeLicenseId.trim().toUpperCase(java.util.Locale.ROOT);
+        String b = localLicenseId.trim().toUpperCase(java.util.Locale.ROOT);
+        if (a.isEmpty() || b.isEmpty()) {
+            return false;
+        }
+        if (a.equals(b)) {
+            return true;
+        }
+        String sa = a.startsWith("LIC-") ? a.substring(4) : a;
+        String sb = b.startsWith("LIC-") ? b.substring(4) : b;
+        return !sa.isEmpty() && sa.equals(sb);
     }
 
     @Transactional

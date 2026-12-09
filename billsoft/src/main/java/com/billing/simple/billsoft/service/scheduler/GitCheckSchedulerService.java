@@ -108,6 +108,10 @@ public class GitCheckSchedulerService {
     private volatile Instant lastSyncSuccessAt;
     private volatile String lastSyncOutcome = "IDLE";
     private volatile String lastSyncError;
+    private volatile Integer remotePollingIntervalHours;
+    private final Object schedulerLifecycleLock = new Object();
+    private java.util.concurrent.ScheduledFuture<?> scheduledEvaluationFuture;
+    private volatile long scheduledCadenceSeconds = 900L;
 
     private GitSchedulerState currentState;
     private java.util.function.Supplier<LicensePayload> licenseSupplier;
@@ -127,6 +131,10 @@ public class GitCheckSchedulerService {
     @Autowired(required = false)
     @org.springframework.context.annotation.Lazy
     private com.billing.simple.billsoft.service.UpdateService updateService;
+
+    @Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    private com.billing.simple.billsoft.service.config.RemoteAppConfigManager remoteAppConfigManager;
 
     @Autowired(required = false)
     @org.springframework.context.annotation.Lazy
@@ -218,8 +226,80 @@ public class GitCheckSchedulerService {
             });
         }
 
-        // Schedule periodic evaluation every 15 minutes (initial delay 5 seconds)
-        scheduler.scheduleWithFixedDelay(this::evaluateDueChecks, 5, 900, TimeUnit.SECONDS);
+        if (remoteAppConfigManager != null && !handlers.containsKey(CheckType.APP_CONFIG)) {
+            remoteAppConfigManager.setSchedulerService(this);
+            registerHandler(CheckType.APP_CONFIG,
+                    (type, currentEtag) -> remoteAppConfigManager.syncFromRemote(currentEtag));
+            Integer persistedHours = remoteAppConfigManager.getPollingIntervalHours();
+            if (persistedHours != null) {
+                this.remotePollingIntervalHours = persistedHours;
+                log.info("Loaded persisted remote polling interval: {} hours", persistedHours);
+            }
+        }
+
+        startOrRescheduleEvaluationLoop(5L);
+    }
+
+    private void startOrRescheduleEvaluationLoop(long initialDelaySeconds) {
+        synchronized (schedulerLifecycleLock) {
+            if (scheduler.isShutdown()) {
+                return;
+            }
+            if (scheduledEvaluationFuture != null) {
+                scheduledEvaluationFuture.cancel(false);
+            }
+            long cadence = computeEvaluationCadenceSeconds();
+            this.scheduledCadenceSeconds = cadence;
+            this.scheduledEvaluationFuture = scheduler.scheduleWithFixedDelay(
+                    this::evaluateDueChecks, initialDelaySeconds, cadence, TimeUnit.SECONDS);
+        }
+    }
+
+    private long computeEvaluationCadenceSeconds() {
+        Integer hours = this.remotePollingIntervalHours;
+        if (hours == null) {
+            return 900L;
+        }
+        return Math.max(60L, Math.min(900L, TimeUnit.HOURS.toSeconds(hours)));
+    }
+
+    public Integer getRemotePollingIntervalHours() {
+        return remotePollingIntervalHours;
+    }
+
+    public long getScheduledCadenceSeconds() {
+        return scheduledCadenceSeconds;
+    }
+
+    /**
+     * Dynamically applies a validated remote polling interval (1–720 hours) without restart.
+     * Reconciles existing check schedules safely without cancelling any in-flight sync.
+     */
+    public void applyRemotePollingIntervalHours(Integer hours) {
+        if (hours == null || hours < 1 || hours > 720) {
+            return;
+        }
+        boolean changed = !java.util.Objects.equals(this.remotePollingIntervalHours, hours);
+        this.remotePollingIntervalHours = hours;
+        Duration newInterval = Duration.ofHours(hours);
+        Instant now = Instant.now(clock);
+
+        synchronized (this) {
+            for (GitCheckState state : currentState.getChecks().values()) {
+                if (state.getConsecutiveFailures() == 0 && state.getLastSuccessAt() != null) {
+                    state.setNextScheduledAt(state.getLastSuccessAt().plus(newInterval));
+                } else if (state.getNextScheduledAt() != null && state.getNextScheduledAt().isAfter(now.plus(newInterval))) {
+                    state.setNextScheduledAt(now.plus(newInterval));
+                }
+            }
+            saveState();
+        }
+
+        if (changed) {
+            long cadence = computeEvaluationCadenceSeconds();
+            startOrRescheduleEvaluationLoop(cadence);
+            log.info("Applied global remote polling interval: {} hours (evaluation cadence={}s)", hours, cadence);
+        }
     }
 
     @PreDestroy
@@ -261,6 +341,10 @@ public class GitCheckSchedulerService {
             checkAndHandleClockRollback(now);
             GitCheckState state = currentState.getCheckState(type);
             String todayKolkata = java.time.LocalDate.ofInstant(now, INDIA_ZONE).toString();
+
+            if (remotePollingIntervalHours != null) {
+                return state.isDue(now);
+            }
 
             if (type == CheckType.LICENSE) {
                 LicensePayload lic = licenseSupplier != null ? licenseSupplier.get()
@@ -450,6 +534,7 @@ public class GitCheckSchedulerService {
         status.put("lastSuccessAt", resolvedSuccess != null ? resolvedSuccess.toString() : null);
         status.put("outcome", this.lastSyncOutcome);
         status.put("error", this.lastSyncError);
+        status.put("remotePollingIntervalHours", this.remotePollingIntervalHours);
         status.put("checks", checksSummary);
         return status;
     }
@@ -630,7 +715,10 @@ public class GitCheckSchedulerService {
             }
 
             Instant nextAt;
-            if (type == CheckType.LICENSE) {
+            Integer globalHours = this.remotePollingIntervalHours;
+            if (globalHours != null) {
+                nextAt = now.plus(Duration.ofHours(globalHours));
+            } else if (type == CheckType.LICENSE) {
                 LicensePayload lic = licenseSupplier != null ? licenseSupplier.get()
                         : (licenseCoordinator != null ? licenseCoordinator.getActiveLicense() : null);
                 if (isHourlyEscalationActive(lic, now)) {
@@ -680,6 +768,10 @@ public class GitCheckSchedulerService {
      * plan and lifecycle state.
      */
     public Duration calculateInterval(CheckType type) {
+        Integer globalHours = this.remotePollingIntervalHours;
+        if (globalHours != null) {
+            return Duration.ofHours(globalHours);
+        }
         switch (type) {
             case LICENSE:
                 LicensePayload lic = licenseSupplier != null ? licenseSupplier.get()

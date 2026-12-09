@@ -55,6 +55,42 @@ public class TelegramSecurityManager {
         return userRepo.findByUserIdAndStatus(userId, "ACTIVE").isPresent();
     }
 
+    public boolean isFirmAuthorized(Long userId, Long firmId) {
+        if (userId == null || firmId == null || firmId <= 0) return false;
+        Optional<TelegramAuthorizedUser> opt = userRepo.findByUserIdAndStatus(userId, "ACTIVE");
+        if (opt.isEmpty()) return false;
+        String allowed = opt.get().getAllowedFirmIds();
+        if (allowed == null || allowed.isBlank()) return false;
+        String trimmed = allowed.trim();
+        if ("*".equals(trimmed)) return true;
+        String target = String.valueOf(firmId);
+        for (String token : trimmed.split(",")) {
+            if (target.equals(token.trim())) return true;
+        }
+        return false;
+    }
+
+    @Transactional
+    public void setAuthorizedFirms(Long userId, String allowedFirmIds) {
+        if (userId == null) return;
+        userRepo.findById(userId).ifPresent(u -> {
+            u.setAllowedFirmIds(allowedFirmIds);
+            userRepo.save(u);
+        });
+    }
+
+    @Transactional
+    public boolean togglePlannerNotifications(Long userId) {
+        if (userId == null) return false;
+        Optional<TelegramAuthorizedUser> opt = userRepo.findById(userId);
+        if (opt.isEmpty()) return false;
+        TelegramAuthorizedUser u = opt.get();
+        boolean next = !u.isPlannerNotificationsEnabled();
+        u.setPlannerNotificationsEnabled(next);
+        userRepo.save(u);
+        return next;
+    }
+
     public void updateLastActive(Long userId) {
         if (userId == null) return;
         userRepo.findById(userId).ifPresent(u -> {
@@ -167,11 +203,13 @@ public class TelegramSecurityManager {
         boolean isDirectApproval = (challenge.getTargetUserId() != null);
         if (isDirectApproval) {
             user.setStatus("ACTIVE");
+            user.setAllowedFirmIds("*");
             userRepo.save(user);
             tracker.reset();
             return PairingResult.success(user);
         } else {
             user.setStatus("PENDING_APPROVAL");
+            user.setAllowedFirmIds(null);
             userRepo.save(user);
             tracker.reset();
             return PairingResult.pendingApproval(user);
@@ -185,9 +223,20 @@ public class TelegramSecurityManager {
 
     @Transactional
     public void approveUser(Long userId) {
+        approveUser(userId, "*");
+    }
+
+    @Transactional
+    public void approveUser(Long userId, String allowedFirmIds) {
         if (userId == null) return;
         userRepo.updateStatus(userId, "ACTIVE");
-        log.info("Approved Telegram user {}", userId);
+        userRepo.findById(userId).ifPresent(u -> {
+            if (u.getAllowedFirmIds() == null || u.getAllowedFirmIds().isBlank()) {
+                u.setAllowedFirmIds(allowedFirmIds != null && !allowedFirmIds.isBlank() ? allowedFirmIds : "*");
+                userRepo.save(u);
+            }
+        });
+        log.info("Approved Telegram user {} with firms={}", userId, allowedFirmIds);
     }
 
     @Transactional

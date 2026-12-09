@@ -60,9 +60,7 @@ public class Comprehensive10FirmDatasetImportIntegrationTest {
     private PurchaseOrderRepository purchaseOrderRepo;
 
     @Autowired
-    private ExpenseRepository expenseRepo;
 
-    @Autowired
     private EmployeeRepository employeeRepo;
 
     @Autowired
@@ -140,7 +138,6 @@ public class Comprehensive10FirmDatasetImportIntegrationTest {
         assertEquals(120, backup.getLeaveRecords().size());
         assertEquals(100, backup.getAdvances().size());
         assertEquals(50, backup.getPromotions().size());
-        assertEquals(200, backup.getSavings().size());
         assertEquals(400, backup.getGoalLogs().size());
         assertEquals(200, backup.getReminders().size());
         assertEquals(150, backup.getNotes().size());

@@ -33,6 +33,10 @@ public class FeatureLockInterceptor implements HandlerInterceptor {
         if (uri == null) return null;
         if (uri.startsWith("/api/employees")) return "hr";
         if (uri.startsWith("/api/notifications")) return "inbox";
+        if (uri.startsWith("/api/reminders")
+                || uri.startsWith("/api/notes")
+                || uri.startsWith("/api/goals")
+                || uri.startsWith("/api/planner")) return "planner";
         if (uri.startsWith("/api/invoices") || uri.startsWith("/api/returns")) return "invoices";
         if (uri.startsWith("/api/firm")
                 || uri.startsWith("/api/products")

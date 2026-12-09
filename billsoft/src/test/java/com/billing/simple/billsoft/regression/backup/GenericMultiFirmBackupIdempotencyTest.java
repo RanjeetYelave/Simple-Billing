@@ -44,8 +44,6 @@ public class GenericMultiFirmBackupIdempotencyTest {
     @Autowired
     private PurchaseOrderRepository purchaseOrderRepo;
     @Autowired
-    private ExpenseRepository expenseRepo;
-    @Autowired
     private EmployeeRepository employeeRepo;
     @Autowired
     private NotificationRepository notificationRepo;

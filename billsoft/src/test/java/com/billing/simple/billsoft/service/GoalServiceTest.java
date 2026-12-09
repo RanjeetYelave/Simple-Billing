@@ -1,21 +1,22 @@
 package com.billing.simple.billsoft.service;
 
 import com.billing.simple.billsoft.entities.Goal;
+import com.billing.simple.billsoft.entities.GoalLog;
 import com.billing.simple.billsoft.entities.GoalType;
-import com.billing.simple.billsoft.entities.SavingRecord;
+import com.billing.simple.billsoft.repo.GoalLogRepository;
 import com.billing.simple.billsoft.repo.GoalRepository;
-import com.billing.simple.billsoft.repo.SavingRepository;
 import com.billing.simple.billsoft.security.TenantContext;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.InjectMocks;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
-import org.mockito.MockitoAnnotations;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.time.DayOfWeek;
 import java.time.LocalDate;
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 
@@ -23,24 +24,21 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 
+@ExtendWith(MockitoExtension.class)
 class GoalServiceTest {
 
     @Mock
     private GoalRepository goalRepository;
 
     @Mock
-    private SavingRepository savingRepository;
+    private GoalLogRepository goalLogRepository;
 
-    @Mock
-    private com.billing.simple.billsoft.repo.GoalLogRepository goalLogRepository;
-
-    @InjectMocks
     private GoalService goalService;
 
     @BeforeEach
     void setUp() {
-        MockitoAnnotations.openMocks(this);
         TenantContext.setCurrentFirmId(1L);
+        goalService = new GoalService(goalRepository, goalLogRepository);
     }
 
     @AfterEach
@@ -49,232 +47,77 @@ class GoalServiceTest {
     }
 
     @Test
-    void testCreateGoal() {
+    void testGoalProgressAndCompletion() {
         Goal goal = Goal.builder()
-                .title("Save 1 Lakh")
-                .goalType(GoalType.SAVINGS_TARGET)
-                .targetValue(new BigDecimal("100000.00"))
+                .id(1L).firmId(1L).title("Read 12 Books").goalType(GoalType.GOAL)
+                .targetValue(BigDecimal.valueOf(12)).currentValue(BigDecimal.ZERO).status("ACTIVE")
+                .build();
+        when(goalRepository.findByIdAndFirmId(1L, 1L)).thenReturn(Optional.of(goal));
+        when(goalRepository.save(any(Goal.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(goalLogRepository.save(any(GoalLog.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Goal updated = goalService.incrementProgress(1L, BigDecimal.valueOf(12), LocalDate.now(), "Finished all 12");
+        assertEquals(BigDecimal.valueOf(12), updated.getCurrentValue());
+        assertEquals("ACHIEVED", updated.getStatus());
+    }
+
+    @Test
+    void testWeekdayHabitScheduleSkipsWeekendsAndSupportsBackdatedCheckIn() {
+        // Find a Monday-Wednesday window
+        LocalDate monday = LocalDate.now().minusDays(7);
+        while (monday.getDayOfWeek() != DayOfWeek.MONDAY) {
+            monday = monday.minusDays(1);
+        }
+        LocalDate fridayBefore = monday.minusDays(3); // Friday before that weekend
+
+        Goal habit = Goal.builder()
+                .id(2L).firmId(1L).title("Exercise").goalType(GoalType.HABIT)
+                .frequency("WEEKDAYS").startDate(fridayBefore).status("ACTIVE")
+                .currentStreak(0).longestStreak(0)
                 .build();
 
-        when(goalRepository.save(any(Goal.class))).thenAnswer(invocation -> {
-            Goal g = invocation.getArgument(0);
-            g.setId(50L);
-            return g;
+        List<GoalLog> logs = new ArrayList<>();
+        logs.add(GoalLog.builder().firmId(1L).goalId(2L).actionType("CHECK_IN").logDate(fridayBefore).build());
+
+        when(goalRepository.findByIdAndFirmId(2L, 1L)).thenReturn(Optional.of(habit));
+        when(goalRepository.save(any(Goal.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(goalLogRepository.findByGoalIdAndFirmIdOrderByLogDateAscCreatedAtAsc(2L, 1L)).thenAnswer(inv -> logs);
+        when(goalLogRepository.save(any(GoalLog.class))).thenAnswer(inv -> {
+            GoalLog l = inv.getArgument(0);
+            logs.add(l);
+            return l;
         });
 
-        Goal created = goalService.createGoal(goal);
-
-        assertNotNull(created);
-        assertEquals(50L, created.getId());
-        assertEquals(1L, created.getFirmId());
-        assertEquals("ACTIVE", created.getStatus());
-        assertEquals(BigDecimal.ZERO, created.getCurrentValue());
+        // Backdated check-in on Monday -> Friday + Monday across Sat/Sun = streak of 2
+        Goal afterMon = goalService.checkInHabit(2L, monday, "Backdated Monday");
+        assertTrue(afterMon.getLongestStreak() >= 2);
+        assertEquals(monday, afterMon.getLastCheckInDate());
     }
 
     @Test
-    void testCheckInHabitConsecutiveStreak() {
-        LocalDate yesterday = LocalDate.now().minusDays(1);
-        Goal habit = Goal.builder()
-                .id(10L)
-                .firmId(1L)
-                .title("Daily Exercise")
-                .goalType(GoalType.HABIT_STREAK)
-                .currentStreak(4)
-                .longestStreak(5)
-                .lastCheckInDate(yesterday)
-                .build();
-
-        when(goalRepository.findByIdAndFirmId(10L, 1L)).thenReturn(Optional.of(habit));
-        when(goalRepository.save(any(Goal.class))).thenAnswer(invocation -> invocation.getArgument(0));
-
-        Goal checkedIn = goalService.checkInHabit(10L);
-
-        assertEquals(5, checkedIn.getCurrentStreak());
-        assertEquals(5, checkedIn.getLongestStreak());
-        assertEquals(LocalDate.now(), checkedIn.getLastCheckInDate());
+    void testCustomDaysScheduleRecognition() {
+        Goal custom = Goal.builder()
+                .goalType(GoalType.HABIT).frequency("CUSTOM_DAYS").daysOfWeek("MON,WED,FRI").build();
+        LocalDate mon = LocalDate.of(2026, 12, 7); // Monday
+        LocalDate tue = LocalDate.of(2026, 12, 8); // Tuesday
+        LocalDate wed = LocalDate.of(2026, 12, 9); // Wednesday
+        assertTrue(GoalService.isScheduledOn(custom, mon));
+        assertFalse(GoalService.isScheduledOn(custom, tue));
+        assertTrue(GoalService.isScheduledOn(custom, wed));
     }
 
     @Test
-    void testCheckInHabitSameDayDoesNotDoubleCount() {
-        LocalDate today = LocalDate.now();
-        Goal habit = Goal.builder()
-                .id(10L)
-                .firmId(1L)
-                .title("Daily Exercise")
-                .goalType(GoalType.HABIT_STREAK)
-                .currentStreak(4)
-                .longestStreak(5)
-                .lastCheckInDate(today)
+    void testQuitHabitReset() {
+        Goal quit = Goal.builder()
+                .id(3L).firmId(1L).title("No Junk Food").goalType(GoalType.QUIT_HABIT)
+                .startDate(LocalDate.now().minusDays(10)).currentStreak(10).status("ACTIVE")
                 .build();
+        when(goalRepository.findByIdAndFirmId(3L, 1L)).thenReturn(Optional.of(quit));
+        when(goalRepository.save(any(Goal.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(goalLogRepository.save(any(GoalLog.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        when(goalRepository.findByIdAndFirmId(10L, 1L)).thenReturn(Optional.of(habit));
-
-        Goal checkedIn = goalService.checkInHabit(10L);
-
-        assertEquals(4, checkedIn.getCurrentStreak());
-        verify(goalRepository, never()).save(any(Goal.class));
-    }
-
-    @Test
-    void testIncrementProgressMilestone() {
-        Goal milestone = Goal.builder()
-                .id(20L)
-                .firmId(1L)
-                .title("Onboard 50 Clients")
-                .goalType(GoalType.LIFE_MILESTONE)
-                .currentValue(new BigDecimal("10.00"))
-                .targetValue(new BigDecimal("50.00"))
-                .status("ACTIVE")
-                .build();
-
-        when(goalRepository.findByIdAndFirmId(20L, 1L)).thenReturn(Optional.of(milestone));
-        when(goalRepository.save(any(Goal.class))).thenAnswer(invocation -> invocation.getArgument(0));
-
-        Goal updated = goalService.incrementProgress(20L, new BigDecimal("1.00"));
-
-        assertEquals(new BigDecimal("11.00"), updated.getCurrentValue());
-        assertEquals("ACTIVE", updated.getStatus());
-
-        // Increment to target completes goal
-        Goal achieved = goalService.incrementProgress(20L, new BigDecimal("39.00"));
-        assertEquals(new BigDecimal("50.00"), achieved.getCurrentValue());
-        assertEquals("ACHIEVED", achieved.getStatus());
-    }
-
-    @Test
-    void testIncrementProgressWithDateAndNotes() {
-        Goal tracker = Goal.builder()
-                .id(25L)
-                .firmId(1L)
-                .title("HDFC Car Loan")
-                .goalType(GoalType.LIFE_MILESTONE)
-                .currentValue(new BigDecimal("11.00"))
-                .targetValue(new BigDecimal("60.00"))
-                .unit("EMIs")
-                .status("ACTIVE")
-                .build();
-
-        when(goalRepository.findByIdAndFirmId(25L, 1L)).thenReturn(Optional.of(tracker));
-        when(goalRepository.save(any(Goal.class))).thenAnswer(invocation -> invocation.getArgument(0));
-
-        LocalDate customDate = LocalDate.of(2026, 10, 10);
-        Goal updated = goalService.incrementProgress(25L, new BigDecimal("1.00"), customDate, "HDFC Txn #48912 - ₹14,850");
-
-        assertNotNull(updated);
-        assertEquals(new BigDecimal("12.00"), updated.getCurrentValue());
-        assertEquals("ACTIVE", updated.getStatus());
-        verify(goalLogRepository, times(1)).save(argThat(log ->
-                log.getGoalId().equals(25L) &&
-                log.getDeltaValue().compareTo(new BigDecimal("1.00")) == 0 &&
-                log.getResultingValue().compareTo(new BigDecimal("12.00")) == 0 &&
-                log.getLogDate().equals(customDate) &&
-                "HDFC Txn #48912 - ₹14,850".equals(log.getNotes())
-        ));
-    }
-
-    @Test
-    void testResetQuitHabit() {
-        Goal quitGoal = Goal.builder()
-                .id(30L)
-                .firmId(1L)
-                .title("No Smoking")
-                .goalType(GoalType.QUIT_HABIT)
-                .currentStreak(25)
-                .longestStreak(30)
-                .startDate(LocalDate.now().minusDays(25))
-                .build();
-
-        when(goalRepository.findByIdAndFirmId(30L, 1L)).thenReturn(Optional.of(quitGoal));
-        when(goalRepository.save(any(Goal.class))).thenAnswer(invocation -> invocation.getArgument(0));
-
-        Goal reset = goalService.resetQuitHabit(30L);
-
+        Goal reset = goalService.resetQuitHabit(3L, LocalDate.now(), "Slip up");
         assertEquals(0, reset.getCurrentStreak());
-        assertEquals(30, reset.getLongestStreak()); // Longest streak preserved
         assertEquals(LocalDate.now(), reset.getStartDate());
-    }
-
-    @Test
-    void testRecalculateSavingsGoal() {
-        Goal savingsGoal = Goal.builder()
-                .id(40L)
-                .firmId(1L)
-                .title("Emergency Fund")
-                .goalType(GoalType.SAVINGS_TARGET)
-                .targetValue(new BigDecimal("50000.00"))
-                .currentValue(BigDecimal.ZERO)
-                .status("ACTIVE")
-                .build();
-
-        SavingRecord s1 = SavingRecord.builder().amount(new BigDecimal("30000.00")).build();
-        SavingRecord s2 = SavingRecord.builder().amount(new BigDecimal("20000.00")).build();
-
-        when(goalRepository.findByIdAndFirmId(40L, 1L)).thenReturn(Optional.of(savingsGoal));
-        when(savingRepository.findByFirmIdAndGoalId(1L, 40L)).thenReturn(List.of(s1, s2));
-        when(goalRepository.save(any(Goal.class))).thenAnswer(invocation -> invocation.getArgument(0));
-
-        goalService.recalculateSavingsGoal(1L, 40L);
-
-        verify(goalRepository, times(1)).save(argThat(g ->
-                new BigDecimal("50000.00").compareTo(g.getCurrentValue()) == 0 && "ACHIEVED".equals(g.getStatus())
-        ));
-    }
-
-    @Test
-    void testDeleteGoalDeLinksSavings() {
-        when(goalRepository.existsByIdAndFirmId(40L, 1L)).thenReturn(true);
-
-        boolean deleted = goalService.deleteGoal(40L);
-
-        assertTrue(deleted);
-        verify(savingRepository, times(1)).clearGoalIdByFirmIdAndGoalId(1L, 40L);
-        verify(goalRepository, times(1)).deleteByIdAndFirmId(40L, 1L);
-    }
-
-    @Test
-    void testAddSavingsToGoal() {
-        Goal savingsGoal = Goal.builder()
-                .id(40L)
-                .firmId(1L)
-                .title("Car Fund")
-                .goalType(GoalType.SAVINGS_TARGET)
-                .targetValue(new BigDecimal("500000.00"))
-                .tags("Car,Auto")
-                .build();
-
-        when(goalRepository.findByIdAndFirmId(40L, 1L)).thenReturn(Optional.of(savingsGoal));
-        when(savingRepository.save(any(SavingRecord.class))).thenAnswer(invocation -> invocation.getArgument(0));
-        when(savingRepository.findByFirmIdAndGoalId(1L, 40L)).thenReturn(List.of(
-                SavingRecord.builder().amount(new BigDecimal("5000.00")).build()
-        ));
-
-        Goal updatedGoal = goalService.addSavingsToGoal(40L, new BigDecimal("5000.00"), "UPI", "Quick save");
-
-        assertNotNull(updatedGoal);
-        assertEquals(40L, updatedGoal.getId());
-        verify(savingRepository, atLeastOnce()).save(any(SavingRecord.class));
-        verify(goalRepository, atLeastOnce()).save(any(Goal.class));
-    }
-
-    @Test
-    void testAddStreakDays() {
-        Goal streakGoal = Goal.builder()
-                .id(60L)
-                .firmId(1L)
-                .title("Morning Yoga")
-                .goalType(GoalType.HABIT_STREAK)
-                .currentStreak(5)
-                .longestStreak(10)
-                .targetValue(new BigDecimal("30"))
-                .build();
-
-        when(goalRepository.findByIdAndFirmId(60L, 1L)).thenReturn(Optional.of(streakGoal));
-        when(goalRepository.save(any(Goal.class))).thenAnswer(invocation -> invocation.getArgument(0));
-
-        Goal updated = goalService.addStreakDays(60L, 30);
-
-        assertEquals(35, updated.getCurrentStreak());
-        assertEquals(35, updated.getLongestStreak());
-        assertEquals("ACHIEVED", updated.getStatus());
     }
 }

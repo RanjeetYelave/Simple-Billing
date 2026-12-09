@@ -37,7 +37,7 @@ class ServiceBoosterCoverageTest {
     private NoteService noteService;
 
     @Autowired
-    private ExpenseService expenseService;
+    private PlannerMoneyService plannerMoneyService;
 
 
     @Autowired
@@ -60,6 +60,12 @@ class ServiceBoosterCoverageTest {
         testFirm.setBankAccount("50200012345678");
         testFirm.setBankIfsc("HDFC0001234");
         testFirm = firmService.create(testFirm);
+        com.billing.simple.billsoft.security.TenantContext.setCurrentFirmId(testFirmId);
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void tearDown() {
+        com.billing.simple.billsoft.security.TenantContext.clear();
     }
 
     @Test
@@ -116,7 +122,6 @@ class ServiceBoosterCoverageTest {
         assertThat(rem.getId()).isNotNull();
 
         // Query methods
-        assertThat(reminderService.getAll()).isNotEmpty();
         assertThat(reminderService.getByFirm(testFirmId)).isNotEmpty();
         assertThat(reminderService.getActiveByFirm(testFirmId)).isNotEmpty();
 
@@ -129,6 +134,7 @@ class ServiceBoosterCoverageTest {
 
         // Toggle back to not completed
         updated.setCompleted(false);
+        updated.setStatus("TO_DO");
         updated.setDueDate(LocalDateTime.now().plusDays(15));
         Reminder toggled = reminderService.update(updated.getId(), updated);
         assertThat(toggled.isCompleted()).isFalse();
@@ -163,31 +169,24 @@ class ServiceBoosterCoverageTest {
     }
 
     @Test
-    @DisplayName("Should test ExpenseService creation without date and comprehensive updates")
+    @DisplayName("Should test PlannerMoneyService expense creation and updates")
     void testExpenseServiceBranches() {
-        // Create without date (should default to today)
-        Expense exp = new Expense();
-        exp.setTitle("Office Stationery");
-        exp.setAmount(BigDecimal.valueOf(1250.75));
-        exp.setCategory("Admin");
-        exp.setPaymentMode("UPI");
-        exp.setNotes("Printer papers and pens");
-        exp.setFirmId(testFirmId);
-
-        exp = expenseService.createExpense(exp);
+        PlannerAccount acc = plannerMoneyService.createAccount(PlannerAccount.builder()
+                .firmId(testFirmId).name("Cash").accountType("CASH").openingBalance(BigDecimal.valueOf(10000)).build());
+        PlannerTransaction exp = plannerMoneyService.createTransaction(PlannerTransaction.builder()
+                .firmId(testFirmId).type("EXPENSE").accountId(acc.getId()).title("Office Stationery")
+                .amount(BigDecimal.valueOf(1250.75)).category("Admin").notes("Printer papers and pens")
+                .transactionDate(LocalDate.now()).build());
         assertThat(exp.getId()).isNotNull();
-        assertThat(exp.getExpenseDate()).isEqualTo(LocalDate.now());
 
-        // Update
         exp.setTitle("Office Stationery & Ink Cartridges");
         exp.setAmount(BigDecimal.valueOf(3200.00));
-        Expense updated = expenseService.updateExpense(exp.getId(), exp);
+        PlannerTransaction updated = plannerMoneyService.updateTransaction(exp.getId(), exp);
         assertThat(updated.getTitle()).contains("Cartridges");
 
-        assertThat(expenseService.getExpensesByFirm(testFirmId)).isNotEmpty();
+        assertThat(plannerMoneyService.listTransactions(testFirmId, null, null, null, "EXPENSE")).isNotEmpty();
 
-        boolean deleted = expenseService.deleteExpense(exp.getId());
-        assertThat(deleted).isTrue();
+        plannerMoneyService.deleteTransaction(exp.getId());
     }
 
 

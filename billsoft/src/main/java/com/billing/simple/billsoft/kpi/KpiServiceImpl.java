@@ -15,11 +15,10 @@ import com.billing.simple.billsoft.repo.InvoiceRepository;
 import com.billing.simple.billsoft.repo.SalesReturnRepository;
 import com.billing.simple.billsoft.security.TenantContext;
 import com.billing.simple.billsoft.security.TenantSecurityException;
-import com.billing.simple.billsoft.service.ExpenseService;
+import com.billing.simple.billsoft.service.PlannerMoneyService;
 import com.billing.simple.billsoft.service.InvoiceService;
 import com.billing.simple.billsoft.service.PartyService;
 import com.billing.simple.billsoft.service.ProductService;
-import com.billing.simple.billsoft.service.SavingService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -49,8 +48,7 @@ public class KpiServiceImpl implements KpiService {
     private final InvoiceService invoiceService;
     private final PartyService partyService;
     private final ProductService productService;
-    private final ExpenseService expenseService;
-    private final SavingService savingService;
+    private final PlannerMoneyService plannerMoneyService;
 
     private final CustomerRepository customerRepo;
     private final InvoiceRepository invoiceRepo;
@@ -61,8 +59,7 @@ public class KpiServiceImpl implements KpiService {
             InvoiceService invoiceService,
             PartyService partyService,
             ProductService productService,
-            ExpenseService expenseService,
-            SavingService savingService,
+            PlannerMoneyService plannerMoneyService,
             CustomerRepository customerRepo,
             InvoiceRepository invoiceRepo,
             InvoicePaymentRepository invoicePaymentRepo,
@@ -71,8 +68,7 @@ public class KpiServiceImpl implements KpiService {
         this.invoiceService = invoiceService;
         this.partyService = partyService;
         this.productService = productService;
-        this.expenseService = expenseService;
-        this.savingService = savingService;
+        this.plannerMoneyService = plannerMoneyService;
         this.customerRepo = customerRepo;
         this.invoiceRepo = invoiceRepo;
         this.invoicePaymentRepo = invoicePaymentRepo;
@@ -106,11 +102,12 @@ public class KpiServiceImpl implements KpiService {
         // 3. Authoritative Inventory Summary from ProductService
         Map<String, Object> invSummary = productService.getInventorySummary(targetFirmId);
 
-        // 4. Authoritative Expense Summary from ExpenseService
-        Map<String, Object> expSummary = expenseService.getSummaryByFirm(targetFirmId);
-
-        // 5. Authoritative Savings Summary from SavingService
-        Map<String, Object> savSummary = savingService.getSummaryByFirm(targetFirmId);
+        // 4. Authoritative Planner Money Summary from PlannerMoneyService
+        Map<String, Object> moneySummary = plannerMoneyService.getMoneySummary(targetFirmId, null, null);
+        Double totalBalance = toDouble(moneySummary != null ? moneySummary.get("totalBalance") : null);
+        Double moneyIn = toDouble(moneySummary != null ? moneySummary.get("moneyIn") : null);
+        Double moneyOut = toDouble(moneySummary != null ? moneySummary.get("moneyOut") : null);
+        Double netCashflow = toDouble(moneySummary != null ? moneySummary.get("netCashflow") : null);
 
         return KpiDashboardResponse.builder()
                 .totalBusiness(analytics != null && analytics.getTotalBusiness() != null ? analytics.getTotalBusiness() : 0.0)
@@ -134,10 +131,14 @@ public class KpiServiceImpl implements KpiService {
                 .lowStockCount(toLong(invSummary != null ? invSummary.get("lowStockCount") : null))
                 .outOfStockCount(toLong(invSummary != null ? invSummary.get("outOfStockCount") : null))
                 .totalProducts(toLong(invSummary != null ? invSummary.get("totalProducts") : null))
-                .totalExpenses(toDouble(expSummary != null ? expSummary.get("totalAllTime") : null))
-                .currentMonthExpenses(toDouble(expSummary != null ? expSummary.get("totalCurrentMonth") : null))
-                .totalSavings(toDouble(savSummary != null ? savSummary.get("totalAllTime") : null))
-                .currentMonthSavings(toDouble(savSummary != null ? savSummary.get("totalCurrentMonth") : null))
+                .totalExpenses(moneyOut)
+                .currentMonthExpenses(moneyOut)
+                .totalSavings(totalBalance)
+                .currentMonthSavings(netCashflow)
+                .totalAccountBalance(totalBalance)
+                .moneyInThisMonth(moneyIn)
+                .moneyOutThisMonth(moneyOut)
+                .netCashflowThisMonth(netCashflow)
                 .build();
     }
 

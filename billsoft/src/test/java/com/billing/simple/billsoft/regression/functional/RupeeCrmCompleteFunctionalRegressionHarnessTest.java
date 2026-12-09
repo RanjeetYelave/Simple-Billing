@@ -89,9 +89,7 @@ public class RupeeCrmCompleteFunctionalRegressionHarnessTest {
     private PurchaseOrderRepository poRepo;
 
     @Autowired
-    private ExpenseRepository expenseRepo;
 
-    @Autowired
     private NoteRepository noteRepo;
 
     @Autowired
@@ -116,9 +114,7 @@ public class RupeeCrmCompleteFunctionalRegressionHarnessTest {
     private GoalRepository goalRepo;
 
     @Autowired
-    private SavingRepository savingRepo;
 
-    @Autowired
     private AppConfigRepository appConfigRepo;
 
     @Autowired
@@ -146,7 +142,7 @@ public class RupeeCrmCompleteFunctionalRegressionHarnessTest {
     private InvoicePdfService invoicePdfService;
 
     @Autowired
-    private ExpenseService expenseService;
+    private com.billing.simple.billsoft.service.PlannerMoneyService plannerMoneyService;
 
     @Autowired
     private TenantDataIntegrityAuditService auditService;
@@ -598,36 +594,21 @@ public class RupeeCrmCompleteFunctionalRegressionHarnessTest {
     }
 
     @Test
-    @DisplayName("10. Expense Management & Firm Financial Analytics Reconciliation")
+    @DisplayName("10. Planner Money Expense Management & Firm Financial Analytics Reconciliation")
     void test10_expensesAndFinancialSummaries() throws Exception {
-        // Record Expenses
-        Expense exp1 = new Expense();
-        exp1.setFirmId(primaryFirmId);
-        exp1.setTitle("Stationery and toner");
-        exp1.setCategory("Office Supplies");
-        exp1.setAmount(new BigDecimal("4500.00"));
-        exp1.setExpenseDate(LocalDate.now());
-        exp1.setPaymentMode("CREDIT_CARD");
-        exp1.setNotes("Stationery and printer toner");
-        expenseService.createExpense(exp1);
+        PlannerAccount acc = plannerMoneyService.createAccount(PlannerAccount.builder()
+                .firmId(primaryFirmId).name("Bank").accountType("BANK").openingBalance(new BigDecimal("50000.00")).build());
+        plannerMoneyService.createTransaction(PlannerTransaction.builder()
+                .firmId(primaryFirmId).type("EXPENSE").accountId(acc.getId()).title("Stationery and toner")
+                .category("Office Supplies").amount(new BigDecimal("4500.00")).transactionDate(LocalDate.now())
+                .notes("Stationery and printer toner").build());
+        plannerMoneyService.createTransaction(PlannerTransaction.builder()
+                .firmId(primaryFirmId).type("EXPENSE").accountId(acc.getId()).title("Fiber internet")
+                .category("Utilities").amount(new BigDecimal("8200.00")).transactionDate(LocalDate.now())
+                .notes("High speed fiber internet").build());
 
-        Expense exp2 = new Expense();
-        exp2.setFirmId(primaryFirmId);
-        exp2.setTitle("Fiber internet");
-        exp2.setCategory("Utilities");
-        exp2.setAmount(new BigDecimal("8200.00"));
-        exp2.setExpenseDate(LocalDate.now());
-        exp2.setPaymentMode("NET_BANKING");
-        exp2.setNotes("High speed fiber internet");
-        expenseService.createExpense(exp2);
-
-        // Fetch Expenses & Categories
-        List<Expense> expenses = expenseService.getExpensesByFirm(primaryFirmId);
+        List<PlannerTransaction> expenses = plannerMoneyService.listTransactions(primaryFirmId, null, null, null, "EXPENSE");
         assertTrue(expenses.size() >= 2);
-
-        List<String> categories = expenseService.getCategoriesByFirm(primaryFirmId);
-        assertTrue(categories.contains("Office Supplies"));
-        assertTrue(categories.contains("Utilities"));
 
         // Query Firm Analytics
         FirmAnalyticsResponse analytics = invoiceService.getFirmAnalytics(primaryFirmId);
@@ -695,26 +676,22 @@ public class RupeeCrmCompleteFunctionalRegressionHarnessTest {
         reminderRepo.save(reminder);
         assertTrue(reminderRepo.findById(reminder.getId()).orElseThrow().isCompleted());
 
-        // Goals & Savings
+        // Goals & Planner Accounts
         Goal goal = goalRepo.save(Goal.builder()
                 .firmId(primaryFirmId)
                 .title("Factory Solar Installation")
-                .goalType(GoalType.SAVINGS_TARGET)
+                .goalType(GoalType.GOAL)
                 .targetValue(new BigDecimal("500000.00"))
                 .currentValue(BigDecimal.ZERO)
                 .targetDate(LocalDate.now().plusMonths(6))
                 .status("ACTIVE")
                 .build());
+        assertNotNull(goal.getId());
 
-        SavingRecord saving = savingRepo.save(SavingRecord.builder()
-                .firmId(primaryFirmId)
-                .goalId(goal.getId())
-                .title("Monthly Solar Deposit")
-                .amount(new BigDecimal("50000.00"))
-                .savingDate(LocalDate.now())
-                .category("Emergency Fund")
-                .build());
-        assertNotNull(saving.getId());
+        PlannerAccount reserveAcc = plannerMoneyService.createAccount(PlannerAccount.builder()
+                .firmId(primaryFirmId).name("Solar Reserve").accountType("INVESTMENT")
+                .openingBalance(new BigDecimal("50000.00")).build());
+        assertNotNull(reserveAcc.getId());
 
         // Business Letters
         BusinessLetter letter = letterRepo.save(BusinessLetter.builder()

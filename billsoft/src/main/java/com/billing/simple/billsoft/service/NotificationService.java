@@ -454,7 +454,7 @@ public class NotificationService {
                     try {
                         Long reminderId = Long.parseLong(parts[2]);
                         if (reminderService != null) {
-                            reminderService.markDone(reminderId);
+                            reminderService.markDoneInternal(reminderId, n.getFirmId());
                         }
                     } catch (Exception e) {
                         log.warn("Failed to mark linked reminder done: {}", e.getMessage());

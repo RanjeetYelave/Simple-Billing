@@ -55,7 +55,8 @@ class SupportPackageAndRecoveryIntegrationTest {
     @Autowired private CustomerRepository customerRepo;
     @Autowired private PartyRepository partyRepo;
     @Autowired private ProductRepository productRepo;
-    @Autowired private ExpenseRepository expenseRepo;
+    @Autowired private PlannerAccountRepository plannerAccountRepo;
+    @Autowired private PlannerTransactionRepository plannerTxnRepo;
     @Autowired private EmployeeRepository employeeRepo;
     @Autowired private EmployeeDocumentRepository employeeDocRepo;
 
@@ -96,12 +97,14 @@ class SupportPackageAndRecoveryIntegrationTest {
         prod.setStockQuantity(new BigDecimal("25"));
         productRepo.save(prod);
 
-        Expense exp = new Expense();
-        exp.setFirmId(firm1.getId());
-        exp.setTitle("Transport");
-        exp.setAmount(new BigDecimal("1200.00"));
-        exp.setExpenseDate(LocalDate.now());
-        expenseRepo.save(exp);
+        PlannerAccount acc = plannerAccountRepo.save(PlannerAccount.builder()
+                .firmId(firm1.getId()).name("Cash").accountType("CASH")
+                .openingBalance(new BigDecimal("5000.00")).calculatedBalance(new BigDecimal("5000.00")).build());
+        PlannerTransaction txn = PlannerTransaction.builder()
+                .firmId(firm1.getId()).type("EXPENSE").title("Transport")
+                .amount(new BigDecimal("1200.00")).transactionDate(LocalDate.now())
+                .accountId(acc.getId()).build();
+        plannerTxnRepo.save(txn);
 
         Employee emp = new Employee();
         emp.setFirmId(firm1.getId());

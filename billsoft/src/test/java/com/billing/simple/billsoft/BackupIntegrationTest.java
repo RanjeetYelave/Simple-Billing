@@ -48,8 +48,6 @@ public class BackupIntegrationTest {
     @Autowired
     private NoteRepository noteRepo;
     @Autowired
-    private ExpenseRepository expenseRepo;
-    @Autowired
     private EmployeeRepository employeeRepo;
     @Autowired
     private AttendanceRecordRepository attendanceRecordRepo;
@@ -65,8 +63,6 @@ public class BackupIntegrationTest {
     private BusinessLetterRepository businessLetterRepo;
     @Autowired
     private NotificationRepository notificationRepo;
-    @Autowired
-    private SavingRepository savingRepo;
     @Autowired
     private GoalRepository goalRepo;
     @Autowired
@@ -201,14 +197,6 @@ public class BackupIntegrationTest {
                 .build();
         noteRepo.save(note);
 
-        Expense expense = Expense.builder()
-                .firmId(firmId)
-                .title("Office Internet")
-                .amount(BigDecimal.valueOf(1200.0))
-                .category("Utilities")
-                .expenseDate(LocalDate.now())
-                .build();
-        expenseRepo.save(expense);
 
         // 10. Create Employee & Sub-records
         Employee emp = new Employee();
@@ -260,7 +248,7 @@ public class BackupIntegrationTest {
         Goal goal = Goal.builder()
                 .firmId(firmId)
                 .title("Annual Revenue Target")
-                .goalType(GoalType.SAVINGS_TARGET)
+                .goalType(GoalType.GOAL)
                 .targetValue(new BigDecimal("1000000.00"))
                 .currentValue(new BigDecimal("250000.00"))
                 .unit("INR")
@@ -282,15 +270,6 @@ public class BackupIntegrationTest {
                 .build();
         goalLogRepo.save(goalLog);
 
-        SavingRecord saving = SavingRecord.builder()
-                .firmId(firmId)
-                .title("Fixed Deposit Q3")
-                .amount(new BigDecimal("50000.00"))
-                .category("FD")
-                .savingDate(LocalDate.now())
-                .goalId(goal.getId())
-                .build();
-        savingRepo.save(saving);
 
         // ─── EXECUTE EXPORT ───
         BackupDTO export = backupService.exportData(firmId);
@@ -309,7 +288,6 @@ public class BackupIntegrationTest {
         assertEquals(1, export.getPartyPayments().size());
         assertEquals(1, export.getReminders().size());
         assertEquals(1, export.getNotes().size());
-        assertEquals(1, export.getExpenses().size());
         assertEquals(1, export.getEmployees().size());
         assertEquals(1, export.getAttendanceRecords().size());
         assertEquals(1, export.getSalaryRecords().size());
@@ -317,7 +295,6 @@ public class BackupIntegrationTest {
         assertEquals(1, export.getNotifications().size());
         assertEquals(1, export.getGoals().size());
         assertEquals(1, export.getGoalLogs().size());
-        assertEquals(1, export.getSavings().size());
 
         // ─── EXECUTE IMPORT AS NEW RESTORED FIRM ───
         backupService.importData(export, null, false);
@@ -375,10 +352,6 @@ public class BackupIntegrationTest {
         assertEquals("INCREMENT", restoredGoalLogs.get(0).getActionType());
         assertEquals(new BigDecimal("50000.00"), restoredGoalLogs.get(0).getDeltaValue());
 
-        List<SavingRecord> restoredSavings = savingRepo.findByFirmIdOrderBySavingDateDescIdDesc(restoredFirmId);
-        assertEquals(1, restoredSavings.size());
-        assertEquals(restoredGoalId, restoredSavings.get(0).getGoalId());
-
         // ─── EXECUTE FACTORY RESET ───
         backupService.factoryReset();
 
@@ -391,6 +364,5 @@ public class BackupIntegrationTest {
         assertEquals(0, stockMovementRepo.count());
         assertEquals(0, goalRepo.count());
         assertEquals(0, goalLogRepo.count());
-        assertEquals(0, savingRepo.count());
     }
 }

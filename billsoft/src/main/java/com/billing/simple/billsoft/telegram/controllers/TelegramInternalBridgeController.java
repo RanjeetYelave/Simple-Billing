@@ -38,7 +38,8 @@ public class TelegramInternalBridgeController {
     private ActivityRecorderService activityRecorder;
 
     private void recordTelegramActivity(String operation, String status, String summary) {
-        if (activityRecorder == null) return;
+        if (activityRecorder == null)
+            return;
         try {
             activityRecorder.recordLifecycle(operation, status, summary);
         } catch (Exception ignored) {
@@ -87,7 +88,8 @@ public class TelegramInternalBridgeController {
         String botToken = payload.get("botToken") != null ? payload.get("botToken") : payload.get("token");
         if (botToken == null || !botToken.trim().matches("^[0-9]+:[a-zA-Z0-9_-]+$")) {
             recordTelegramActivity("TelegramConfigure", "FAILED", "Invalid Telegram Bot Token format");
-            return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Invalid Telegram Bot Token format."));
+            return ResponseEntity.badRequest()
+                    .body(Map.of("success", false, "error", "Invalid Telegram Bot Token format."));
         }
 
         try {
@@ -129,6 +131,8 @@ public class TelegramInternalBridgeController {
                         Map.of("command", "stock", "description", "Inventory stock lookup"),
                         Map.of("command", "customers", "description", "Customer directory"),
                         Map.of("command", "debtors", "description", "Debtors & collections summary"),
+                        Map.of("command", "planner", "description", "Planner (Tasks, Money, Goals, Notes)"),
+                        Map.of("command", "record", "description", "Quick record via Planner"),
                         Map.of("command", "cancel", "description", "Cancel active workflow")));
             } catch (Exception cmdEx) {
                 log.warn("Could not set bot commands: {}", cmdEx.getMessage());
@@ -198,7 +202,8 @@ public class TelegramInternalBridgeController {
         }
 
         recordTelegramActivity("TelegramToggle", "SUCCESS", "Telegram poller enabled=" + config.getIsEnabled());
-        return ResponseEntity.ok(Map.of("success", true, "isEnabled", config.getIsEnabled(), "isRunning", pollerService.isRunning()));
+        return ResponseEntity.ok(
+                Map.of("success", true, "isEnabled", config.getIsEnabled(), "isRunning", pollerService.isRunning()));
     }
 
     @PostMapping("/generate-challenge")

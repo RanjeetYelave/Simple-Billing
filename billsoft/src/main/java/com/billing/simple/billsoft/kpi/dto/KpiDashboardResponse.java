@@ -43,11 +43,13 @@ public class KpiDashboardResponse {
     private Long outOfStockCount;
     private Long totalProducts;
 
-    // Expenses (Source: ExpenseService.getSummaryByFirm)
+    // Planner Money (Source: PlannerMoneyService.getMoneySummary)
     private Double totalExpenses;
     private Double currentMonthExpenses;
-
-    // Savings (Source: SavingService.getSummaryByFirm)
     private Double totalSavings;
     private Double currentMonthSavings;
+    private Double totalAccountBalance;
+    private Double moneyInThisMonth;
+    private Double moneyOutThisMonth;
+    private Double netCashflowThisMonth;
 }

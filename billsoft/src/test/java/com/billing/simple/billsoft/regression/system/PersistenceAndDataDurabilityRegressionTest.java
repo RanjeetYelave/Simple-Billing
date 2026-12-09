@@ -59,9 +59,7 @@ class PersistenceAndDataDurabilityRegressionTest {
     private SalaryRecordRepository salaryRepo;
 
     @Autowired
-    private ExpenseRepository expenseRepo;
 
-    @Autowired
     private NoteRepository noteRepo;
 
     @Autowired
@@ -177,12 +175,6 @@ class PersistenceAndDataDurabilityRegressionTest {
         emp.setIsActive(true);
         Employee savedEmp = employeeRepo.save(emp);
 
-        Expense exp = new Expense();
-        exp.setFirmId(firmAId);
-        exp.setTitle("Cloud Hosting Infrastructure");
-        exp.setAmount(new BigDecimal("15000.00"));
-        exp.setExpenseDate(LocalDate.now());
-        expenseRepo.save(exp);
 
         Note note = new Note();
         note.setFirmId(firmAId);
@@ -204,7 +196,6 @@ class PersistenceAndDataDurabilityRegressionTest {
         assertThat(backup.getInvoicePayments()).hasSize(1);
         assertThat(backup.getParties()).hasSize(1);
         assertThat(backup.getEmployees()).hasSize(1);
-        assertThat(backup.getExpenses()).hasSize(1);
         assertThat(backup.getNotes()).hasSize(1);
         assertThat(backup.getReminders()).hasSize(1);
 

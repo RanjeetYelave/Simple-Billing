@@ -20,8 +20,10 @@ public class BackupDTO {
     private List<PurchaseOrder> purchaseOrders;
     private List<Reminder> reminders;
     private List<Note> notes;
-    private List<Expense> expenses;
-    private List<SavingRecord> savings;
+    private List<PlannerAccount> plannerAccounts;
+    private List<PlannerRecurringRule> plannerRecurringRules;
+    private List<PlannerTransaction> plannerTransactions;
+    private List<PlannerAccountValuation> plannerAccountValuations;
     private List<Goal> goals;
     private List<Employee> employees;
     private List<AttendanceRecord> attendanceRecords;
@@ -76,12 +78,36 @@ public class BackupDTO {
         metadata.put("sourceFirmId", sourceFirmId);
     }
 
-    public List<SavingRecord> getSavings() {
-        return savings;
+    public List<PlannerAccount> getPlannerAccounts() {
+        return plannerAccounts;
     }
 
-    public void setSavings(List<SavingRecord> savings) {
-        this.savings = savings;
+    public void setPlannerAccounts(List<PlannerAccount> plannerAccounts) {
+        this.plannerAccounts = plannerAccounts;
+    }
+
+    public List<PlannerRecurringRule> getPlannerRecurringRules() {
+        return plannerRecurringRules;
+    }
+
+    public void setPlannerRecurringRules(List<PlannerRecurringRule> plannerRecurringRules) {
+        this.plannerRecurringRules = plannerRecurringRules;
+    }
+
+    public List<PlannerTransaction> getPlannerTransactions() {
+        return plannerTransactions;
+    }
+
+    public void setPlannerTransactions(List<PlannerTransaction> plannerTransactions) {
+        this.plannerTransactions = plannerTransactions;
+    }
+
+    public List<PlannerAccountValuation> getPlannerAccountValuations() {
+        return plannerAccountValuations;
+    }
+
+    public void setPlannerAccountValuations(List<PlannerAccountValuation> plannerAccountValuations) {
+        this.plannerAccountValuations = plannerAccountValuations;
     }
 
     public List<Goal> getGoals() {
@@ -228,13 +254,7 @@ public class BackupDTO {
         this.notes = notes;
     }
 
-    public List<Expense> getExpenses() {
-        return expenses;
-    }
 
-    public void setExpenses(List<Expense> expenses) {
-        this.expenses = expenses;
-    }
 
     public List<Employee> getEmployees() {
         return employees;

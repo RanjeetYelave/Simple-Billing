@@ -37,8 +37,7 @@ public class TelegramDraftService {
     private final ProductService productService;
     private final PurchaseOrderService poService;
     private final PartyRepository partyRepository;
-    private final ExpenseService expenseService;
-    private final SavingService savingService;
+    private final PlannerMoneyService plannerMoneyService;
     private final LeaveRecordRepository leaveRecordRepository;
     private final EmployeeAdvanceRepository employeeAdvanceRepository;
     private final SalaryRecordRepository salaryRecordRepository;
@@ -52,8 +51,7 @@ public class TelegramDraftService {
             ProductService productService,
             PurchaseOrderService poService,
             PartyRepository partyRepository,
-            ExpenseService expenseService,
-            SavingService savingService,
+            PlannerMoneyService plannerMoneyService,
             LeaveRecordRepository leaveRecordRepository,
             EmployeeAdvanceRepository employeeAdvanceRepository,
             SalaryRecordRepository salaryRecordRepository,
@@ -66,8 +64,7 @@ public class TelegramDraftService {
         this.productService = productService;
         this.poService = poService;
         this.partyRepository = partyRepository;
-        this.expenseService = expenseService;
-        this.savingService = savingService;
+        this.plannerMoneyService = plannerMoneyService;
         this.leaveRecordRepository = leaveRecordRepository;
         this.employeeAdvanceRepository = employeeAdvanceRepository;
         this.salaryRecordRepository = salaryRecordRepository;
@@ -409,19 +406,29 @@ public class TelegramDraftService {
     }
 
     @Transactional
-    public Expense recordExpense(Long firmId, BigDecimal amount, String title, String category) {
+    public PlannerTransaction recordExpense(Long firmId, BigDecimal amount, String title, String category) {
         Long prev = TenantContext.getCurrentFirmId();
         try {
             TenantContext.setCurrentFirmId(firmId);
-            Expense exp = Expense.builder()
+            List<PlannerAccount> accounts = plannerMoneyService.listAccounts(firmId, false);
+            if (accounts.isEmpty()) {
+                throw new IllegalStateException("No active Money account found. Create an account in Planner -> Money first.");
+            }
+            Long accountId = accounts.stream()
+                    .filter(a -> "CASH".equalsIgnoreCase(a.getAccountType()))
+                    .map(PlannerAccount::getId)
+                    .findFirst()
+                    .orElse(accounts.get(0).getId());
+            PlannerTransaction txn = PlannerTransaction.builder()
                     .firmId(firmId)
+                    .type("EXPENSE")
                     .amount(amount)
                     .title(title != null ? title : "Expense")
                     .category(category != null ? category : "General")
-                    .expenseDate(LocalDate.now())
-                    .paymentMode("Cash")
+                    .transactionDate(LocalDate.now())
+                    .accountId(accountId)
                     .build();
-            return expenseService.createExpense(exp);
+            return plannerMoneyService.createTransaction(txn);
         } finally {
             if (prev != null)
                 TenantContext.setCurrentFirmId(prev);
@@ -431,19 +438,29 @@ public class TelegramDraftService {
     }
 
     @Transactional
-    public SavingRecord recordSaving(Long firmId, BigDecimal amount, String title) {
+    public PlannerTransaction recordSaving(Long firmId, BigDecimal amount, String title) {
         Long prev = TenantContext.getCurrentFirmId();
         try {
             TenantContext.setCurrentFirmId(firmId);
-            SavingRecord rec = SavingRecord.builder()
+            List<PlannerAccount> accounts = plannerMoneyService.listAccounts(firmId, false);
+            if (accounts.isEmpty()) {
+                throw new IllegalStateException("No active Money account found. Create an account in Planner -> Money first.");
+            }
+            Long accountId = accounts.stream()
+                    .filter(a -> PlannerMoneyService.INVESTMENT_TYPES.contains(a.getAccountType()))
+                    .map(PlannerAccount::getId)
+                    .findFirst()
+                    .orElse(accounts.get(0).getId());
+            PlannerTransaction txn = PlannerTransaction.builder()
                     .firmId(firmId)
+                    .type("INCOME")
                     .amount(amount)
-                    .title(title != null ? title : "Savings Deposit")
-                    .category("Business Reserves")
-                    .savingDate(LocalDate.now())
-                    .paymentMode("Bank Transfer")
+                    .title(title != null ? title : "Deposit")
+                    .category("Contribution")
+                    .transactionDate(LocalDate.now())
+                    .accountId(accountId)
                     .build();
-            return savingService.createSaving(rec);
+            return plannerMoneyService.createTransaction(txn);
         } finally {
             if (prev != null)
                 TenantContext.setCurrentFirmId(prev);
@@ -492,11 +509,13 @@ public class TelegramDraftService {
     @Transactional
     public SalaryRecord processSalary(Long firmId, Long employeeId, String monthYear, Double advanceDeduct,
             String installationId, Long userId, Long chatId) {
-        return processSalary(firmId, employeeId, monthYear, advanceDeduct, installationId, userId, chatId, "INDIVIDUAL");
+        return processSalary(firmId, employeeId, monthYear, advanceDeduct, installationId, userId, chatId,
+                "INDIVIDUAL");
     }
 
     @Transactional
-    public SalaryRecord processSalary(Long firmId, Long employeeId, String monthYear, Double advanceDeduct, String installationId, Long userId, Long chatId, String operationType) {
+    public SalaryRecord processSalary(Long firmId, Long employeeId, String monthYear, Double advanceDeduct,
+            String installationId, Long userId, Long chatId, String operationType) {
         Employee emp = employeeRepository.findByIdAndFirmId(employeeId, firmId)
                 .orElseThrow(() -> new IllegalArgumentException("Employee not found: " + employeeId));
 

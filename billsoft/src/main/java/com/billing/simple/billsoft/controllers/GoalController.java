@@ -2,6 +2,7 @@ package com.billing.simple.billsoft.controllers;
 
 import com.billing.simple.billsoft.entities.Goal;
 import com.billing.simple.billsoft.security.TenantContext;
+import com.billing.simple.billsoft.security.TenantSecurityException;
 import com.billing.simple.billsoft.service.GoalService;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -22,20 +23,16 @@ public class GoalController {
 
     @GetMapping
     public List<Goal> listByFirm(@RequestParam(required = false) Long firmId) {
-        Long authoritativeFirmId = TenantContext.getCurrentFirmId();
-        if (authoritativeFirmId != null && firmId != null && !authoritativeFirmId.equals(firmId)) {
-            throw new com.billing.simple.billsoft.security.TenantSecurityException("Cross-firm access prohibited");
+        Long authFirmId = TenantContext.getCurrentFirmId();
+        if (authFirmId != null && firmId != null && !authFirmId.equals(firmId)) {
+            throw new TenantSecurityException("Cross-firm access prohibited");
         }
-        if (authoritativeFirmId != null) {
-            return service.getGoalsByFirm(authoritativeFirmId);
-        }
-        return java.util.Collections.emptyList();
+        return service.getGoalsByFirm(authFirmId != null ? authFirmId : firmId);
     }
 
     @GetMapping("/{id}")
     public ResponseEntity<Goal> getById(@PathVariable Long id) {
-        Long authoritativeFirmId = TenantContext.getCurrentFirmId();
-        Goal g = service.getGoalById(id, authoritativeFirmId);
+        Goal g = service.getGoalById(id, TenantContext.getCurrentFirmId());
         return g != null ? ResponseEntity.ok(g) : ResponseEntity.notFound().build();
     }
 
@@ -49,59 +46,36 @@ public class GoalController {
         return service.updateGoal(id, goal);
     }
 
+    @PostMapping("/{id}/pause")
+    public Goal pause(@PathVariable Long id, @RequestParam(defaultValue = "true") boolean paused) {
+        return service.setPaused(id, paused);
+    }
+
+    @PostMapping("/{id}/archive")
+    public Goal archive(@PathVariable Long id, @RequestParam(defaultValue = "true") boolean archived) {
+        return service.setArchived(id, archived);
+    }
+
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
-        boolean deleted = service.deleteGoal(id);
-        return deleted ? ResponseEntity.ok().build() : ResponseEntity.notFound().build();
+        return service.deleteGoal(id) ? ResponseEntity.ok().build() : ResponseEntity.notFound().build();
     }
 
     @PostMapping("/{id}/check-in")
-    public Goal checkIn(@PathVariable Long id) {
-        return service.checkInHabit(id);
-    }
-
-    @PostMapping("/{id}/increment-streak")
-    public Goal incrementStreak(@PathVariable Long id, @RequestParam(defaultValue = "1") int days) {
-        return service.addStreakDays(id, days);
-    }
-
-    @PostMapping("/{id}/quick-saving")
-    public Goal quickSaving(
-            @PathVariable Long id,
-            @RequestBody Map<String, Object> payload) {
-        BigDecimal amount = BigDecimal.valueOf(Double.parseDouble(payload.getOrDefault("amount", "1000").toString()));
-        String paymentMode = payload.getOrDefault("paymentMode", "UPI").toString();
-        String notes = payload.getOrDefault("notes", "Quick Goal Contribution").toString();
-        return service.addSavingsToGoal(id, amount, paymentMode, notes);
-    }
-
-    @PostMapping("/{id}/deduct")
-    public Goal deductSaving(
-            @PathVariable Long id,
-            @RequestBody Map<String, Object> payload) {
-        BigDecimal amount = BigDecimal.valueOf(Double.parseDouble(payload.getOrDefault("amount", "1000").toString()));
-        String paymentMode = payload.getOrDefault("paymentMode", "UPI").toString();
-        String notes = payload.getOrDefault("notes", "Goal Deduction / Withdrawal").toString();
-        return service.deductSavingsFromGoal(id, amount, paymentMode, notes);
-    }
-
-    @PostMapping("/{id}/reconcile")
-    public Goal reconcile(
-            @PathVariable Long id,
-            @RequestBody Map<String, Object> payload) {
-        BigDecimal targetValue = BigDecimal.valueOf(Double.parseDouble(payload.getOrDefault("targetValue", "0").toString()));
-        String notes = payload.getOrDefault("notes", "").toString();
-        return service.reconcileGoalBalance(id, targetValue, notes);
-    }
-
-    @GetMapping("/{id}/savings")
-    public List<com.billing.simple.billsoft.entities.SavingRecord> getLinkedSavings(@PathVariable Long id) {
-        return service.getLinkedSavingsForGoal(id);
-    }
-
-    @GetMapping("/{id}/timeline")
-    public Map<String, Object> getTimeline(@PathVariable Long id) {
-        return service.getGoalTimeline(id);
+    public Goal checkIn(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> payload) {
+        LocalDate date = null;
+        String notes = null;
+        if (payload != null) {
+            if (payload.get("date") != null && !payload.get("date").toString().isBlank()) {
+                date = LocalDate.parse(payload.get("date").toString());
+            } else if (payload.get("logDate") != null && !payload.get("logDate").toString().isBlank()) {
+                date = LocalDate.parse(payload.get("logDate").toString());
+            }
+            if (payload.get("notes") != null) {
+                notes = payload.get("notes").toString();
+            }
+        }
+        return service.checkInHabit(id, date, notes);
     }
 
     @PostMapping("/{id}/increment")
@@ -113,15 +87,13 @@ public class GoalController {
         LocalDate logDate = null;
         String notes = null;
         if (payload != null) {
-            if (payload.containsKey("delta") && payload.get("delta") != null) {
-                effectiveDelta = BigDecimal.valueOf(Double.parseDouble(payload.get("delta").toString()));
+            if (payload.get("delta") != null) {
+                effectiveDelta = new BigDecimal(payload.get("delta").toString());
             }
-            if (payload.containsKey("logDate") && payload.get("logDate") != null && !payload.get("logDate").toString().isBlank()) {
-                try {
-                    logDate = LocalDate.parse(payload.get("logDate").toString());
-                } catch (Exception ignored) {}
+            if (payload.get("logDate") != null && !payload.get("logDate").toString().isBlank()) {
+                logDate = LocalDate.parse(payload.get("logDate").toString());
             }
-            if (payload.containsKey("notes") && payload.get("notes") != null) {
+            if (payload.get("notes") != null) {
                 notes = payload.get("notes").toString();
             }
         }
@@ -129,7 +101,22 @@ public class GoalController {
     }
 
     @PostMapping("/{id}/reset")
-    public Goal reset(@PathVariable Long id) {
-        return service.resetQuitHabit(id);
+    public Goal reset(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> payload) {
+        LocalDate resetDate = null;
+        String notes = null;
+        if (payload != null) {
+            if (payload.get("resetDate") != null && !payload.get("resetDate").toString().isBlank()) {
+                resetDate = LocalDate.parse(payload.get("resetDate").toString());
+            }
+            if (payload.get("notes") != null) {
+                notes = payload.get("notes").toString();
+            }
+        }
+        return service.resetQuitHabit(id, resetDate, notes);
+    }
+
+    @GetMapping("/{id}/timeline")
+    public Map<String, Object> getTimeline(@PathVariable Long id) {
+        return service.getGoalTimeline(id);
     }
 }

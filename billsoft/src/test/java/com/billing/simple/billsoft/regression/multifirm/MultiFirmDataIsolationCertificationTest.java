@@ -77,9 +77,7 @@ public class MultiFirmDataIsolationCertificationTest {
     private PurchaseOrderRepository poRepo;
 
     @Autowired
-    private ExpenseRepository expenseRepo;
 
-    @Autowired
     private NoteRepository noteRepo;
 
     @Autowired
@@ -95,9 +93,7 @@ public class MultiFirmDataIsolationCertificationTest {
     private GoalRepository goalRepo;
 
     @Autowired
-    private SavingRepository savingRepo;
 
-    @Autowired
     private InvoiceService invoiceService;
 
     @Autowired

@@ -55,8 +55,6 @@ class FinancialAnalyticsAuditFixesTest {
     @Mock
     private PurchaseOrderRepository purchaseOrderRepo;
     @Mock
-    private ExpenseRepository expenseRepo;
-    @Mock
     private ProductRepository productRepo;
     @Mock
     private EmployeeRepository employeeRepo;

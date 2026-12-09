@@ -36,6 +36,12 @@ public class NoteSizeAndUnicodeTest {
     @BeforeEach
     void setUp() {
         noteRepository.deleteAll();
+        com.billing.simple.billsoft.security.TenantContext.setCurrentFirmId(1L);
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void tearDown() {
+        com.billing.simple.billsoft.security.TenantContext.clear();
     }
 
     private String generateString(int length) {
@@ -61,6 +67,7 @@ public class NoteSizeAndUnicodeTest {
                     .build();
 
             // 1. Service Level persistence test
+            com.billing.simple.billsoft.security.TenantContext.setCurrentFirmId(1L);
             Note saved = noteService.create(note);
             assertNotNull(saved.getId());
             assertEquals(size, saved.getContent().length());

@@ -153,7 +153,6 @@ public class FinalPhaseCrossProjectIntegrationCertificationTest {
         PurchaseOrderItemRepository purchaseOrderItemRepo = mock(PurchaseOrderItemRepository.class);
         ReminderRepository reminderRepo = mock(ReminderRepository.class);
         NoteRepository noteRepo = mock(NoteRepository.class);
-        ExpenseRepository expenseRepo = mock(ExpenseRepository.class);
         EmployeeRepository employeeRepo = mock(EmployeeRepository.class);
         AttendanceRecordRepository attendanceRecordRepo = mock(AttendanceRecordRepository.class);
         LeaveRecordRepository leaveRecordRepo = mock(LeaveRecordRepository.class);
@@ -166,7 +165,6 @@ public class FinalPhaseCrossProjectIntegrationCertificationTest {
         InvoicePaymentRepository invoicePaymentRepo = mock(InvoicePaymentRepository.class);
         SalesReturnRepository salesReturnRepo = mock(SalesReturnRepository.class);
         SalesReturnItemRepository salesReturnItemRepo = mock(SalesReturnItemRepository.class);
-        SavingRepository savingRepo = mock(SavingRepository.class);
         GoalRepository goalRepo = mock(GoalRepository.class);
         GoalLogRepository goalLogRepo = mock(GoalLogRepository.class);
         BackupEntityMappingRepository backupEntityMappingRepo = mock(BackupEntityMappingRepository.class);
@@ -190,8 +188,6 @@ public class FinalPhaseCrossProjectIntegrationCertificationTest {
         when(purchaseOrderRepo.findAll()).thenReturn(Collections.emptyList());
         when(reminderRepo.findAll()).thenReturn(Collections.emptyList());
         when(noteRepo.findAll()).thenReturn(Collections.emptyList());
-        when(expenseRepo.findAll()).thenReturn(Collections.emptyList());
-        when(savingRepo.findAll()).thenReturn(Collections.emptyList());
         when(goalRepo.findAll()).thenReturn(Collections.emptyList());
         when(goalLogRepo.findAllByOrderByLogDateAscCreatedAtAsc()).thenReturn(Collections.emptyList());
         when(employeeRepo.findAll()).thenReturn(Collections.emptyList());
@@ -237,9 +233,9 @@ public class FinalPhaseCrossProjectIntegrationCertificationTest {
         BackupService backupService = new BackupService(
                 firmRepo, customerRepo, productRepo, stockMovementRepo, invoiceRepo, invoiceItemRepo,
                 partyRepo, partyPaymentRepo, purchaseOrderRepo, purchaseOrderItemRepo, reminderRepo,
-                noteRepo, expenseRepo, employeeRepo, attendanceRecordRepo, leaveRecordRepo, salaryRepo,
+                noteRepo, employeeRepo, attendanceRecordRepo, leaveRecordRepo, salaryRepo,
                 advanceRepo, promotionRepo, employeeDocumentRepo, businessLetterRepo, appConfigRepo,
-                invoicePaymentRepo, salesReturnRepo, salesReturnItemRepo, savingRepo, goalRepo,
+                invoicePaymentRepo, salesReturnRepo, salesReturnItemRepo, goalRepo,
                 goalLogRepo, backupEntityMappingRepo, notificationRepo, notificationPreferenceRepo,
                 backupValidationService, null, null, null, null, null, null, null, null, null,
                 itemMergeAuditRepo, itemDuplicateDismissalRepo, null, null, null, null, null, mapper, null

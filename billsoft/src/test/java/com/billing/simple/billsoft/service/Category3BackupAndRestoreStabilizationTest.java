@@ -61,7 +61,6 @@ public class Category3BackupAndRestoreStabilizationTest {
     private PurchaseOrderRepository purchaseOrderRepo;
     private ReminderRepository reminderRepo;
     private NoteRepository noteRepo;
-    private ExpenseRepository expenseRepo;
     private EmployeeRepository employeeRepo;
     private AttendanceRecordRepository attendanceRecordRepo;
     private LeaveRecordRepository leaveRecordRepo;
@@ -73,7 +72,6 @@ public class Category3BackupAndRestoreStabilizationTest {
     private AppConfigRepository appConfigRepo;
     private SalesReturnRepository salesReturnRepo;
     private SalesReturnItemRepository salesReturnItemRepo;
-    private SavingRepository savingRepo;
     private GoalRepository goalRepo;
     private GoalLogRepository goalLogRepo;
     private BackupEntityMappingRepository backupEntityMappingRepo;
@@ -113,7 +111,6 @@ public class Category3BackupAndRestoreStabilizationTest {
         purchaseOrderRepo = mock(PurchaseOrderRepository.class);
         reminderRepo = mock(ReminderRepository.class);
         noteRepo = mock(NoteRepository.class);
-        expenseRepo = mock(ExpenseRepository.class);
         employeeRepo = mock(EmployeeRepository.class);
         attendanceRecordRepo = mock(AttendanceRecordRepository.class);
         leaveRecordRepo = mock(LeaveRecordRepository.class);
@@ -125,7 +122,6 @@ public class Category3BackupAndRestoreStabilizationTest {
         appConfigRepo = mock(AppConfigRepository.class);
         salesReturnRepo = mock(SalesReturnRepository.class);
         salesReturnItemRepo = mock(SalesReturnItemRepository.class);
-        savingRepo = mock(SavingRepository.class);
         goalRepo = mock(GoalRepository.class);
         goalLogRepo = mock(GoalLogRepository.class);
         backupEntityMappingRepo = mock(BackupEntityMappingRepository.class);
@@ -136,10 +132,9 @@ public class Category3BackupAndRestoreStabilizationTest {
                 firmDetailsRepo, customerRepo, productRepo, stockMovementRepo,
                 invoiceRepo, mock(InvoiceItemRepository.class), partyRepo, mock(PartyPaymentRepository.class),
                 purchaseOrderRepo, mock(PurchaseOrderItemRepository.class), reminderRepo,
-                noteRepo, expenseRepo, employeeRepo, attendanceRecordRepo, leaveRecordRepo,
+                noteRepo, employeeRepo, attendanceRecordRepo, leaveRecordRepo,
                 salaryRepo, advanceRepo, promotionRepo, employeeDocumentRepo, businessLetterRepo,
-                appConfigRepo, invoicePaymentRepo, salesReturnRepo, salesReturnItemRepo,
-                savingRepo, goalRepo, goalLogRepo, backupEntityMappingRepo,
+                appConfigRepo, invoicePaymentRepo, salesReturnRepo, salesReturnItemRepo, goalRepo, goalLogRepo, backupEntityMappingRepo,
                 notificationRepo, notificationPreferenceRepo, backupValidationService,
                 null, null, null, null, null, null, null, null, null, null, null, null,
                 null, null, null, coordinator, objectMapper, mock(javax.sql.DataSource.class)

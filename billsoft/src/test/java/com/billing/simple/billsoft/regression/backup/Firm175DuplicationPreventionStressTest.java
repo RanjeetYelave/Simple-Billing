@@ -53,8 +53,6 @@ public class Firm175DuplicationPreventionStressTest {
     @Autowired
     private NoteRepository noteRepo;
     @Autowired
-    private ExpenseRepository expenseRepo;
-    @Autowired
     private EmployeeRepository employeeRepo;
     @Autowired
     private AttendanceRecordRepository attendanceRecordRepo;
@@ -72,8 +70,6 @@ public class Firm175DuplicationPreventionStressTest {
     private BusinessLetterRepository businessLetterRepo;
     @Autowired
     private NotificationRepository notificationRepo;
-    @Autowired
-    private SavingRepository savingRepo;
     @Autowired
     private GoalRepository goalRepo;
     @Autowired
@@ -297,14 +293,6 @@ public class Firm175DuplicationPreventionStressTest {
         employeeDocumentRepo.save(doc175);
 
         // Expense, Reminder, Note, Goal, Saving, GoalLog, BusinessLetter, Notification
-        Expense exp175 = Expense.builder()
-                .firmId(firm175Id)
-                .title("Workshop Electricity")
-                .amount(new BigDecimal("3200.00"))
-                .category("Utilities")
-                .expenseDate(LocalDate.of(2026, 9, 10))
-                .build();
-        expenseRepo.save(exp175);
 
         Reminder rem175 = Reminder.builder()
                 .firmId(firm175Id)
@@ -326,20 +314,12 @@ public class Firm175DuplicationPreventionStressTest {
         Goal goal175 = Goal.builder()
                 .firmId(firm175Id)
                 .title("Monthly Workshop Sales")
-                .goalType(GoalType.SAVINGS_TARGET)
+                .goalType(GoalType.GOAL)
                 .targetValue(new BigDecimal("500000.00"))
                 .currentValue(new BigDecimal("150000.00"))
                 .build();
         goal175 = goalRepo.save(goal175);
 
-        SavingRecord sav175 = SavingRecord.builder()
-                .firmId(firm175Id)
-                .goalId(goal175.getId())
-                .title("Equipment Fund")
-                .amount(new BigDecimal("25000.00"))
-                .savingDate(LocalDate.of(2026, 9, 15))
-                .build();
-        savingRepo.save(sav175);
 
         GoalLog gl175 = GoalLog.builder()
                 .firmId(firm175Id)
@@ -387,7 +367,6 @@ public class Firm175DuplicationPreventionStressTest {
         long baseFirm175Rets = salesReturnRepo.findByFirmIdOrderByReturnDateDescIdDesc(firm175Id).size();
         long baseFirm175POs = purchaseOrderRepo.findByFirmIdOrderByPoDateDescIdDesc(firm175Id).size();
         long baseFirm175Emps = employeeRepo.findByFirmId(firm175Id).size();
-        long baseFirm175Exps = expenseRepo.countByFirmId(firm175Id);
         long baseFirm175Rems = reminderRepo.findByFirmId(firm175Id).size();
         long baseFirm175Notes = noteRepo.findByFirmId(firm175Id).size();
         long baseFirm175Letters = businessLetterRepo.findByFirmIdOrderByLetterDateDescIdDesc(firm175Id).size();
@@ -415,7 +394,6 @@ public class Firm175DuplicationPreventionStressTest {
             assertEquals(baseFirm175Rets, salesReturnRepo.findByFirmIdOrderByReturnDateDescIdDesc(firm175Id).size(), "Cycle " + cycle + ": Return count mismatch");
             assertEquals(baseFirm175POs, purchaseOrderRepo.findByFirmIdOrderByPoDateDescIdDesc(firm175Id).size(), "Cycle " + cycle + ": PO count mismatch");
             assertEquals(baseFirm175Emps, employeeRepo.findByFirmId(firm175Id).size(), "Cycle " + cycle + ": Employee count mismatch");
-            assertEquals(baseFirm175Exps, expenseRepo.countByFirmId(firm175Id), "Cycle " + cycle + ": Expense count mismatch");
             assertEquals(baseFirm175Rems, reminderRepo.findByFirmId(firm175Id).size(), "Cycle " + cycle + ": Reminder count mismatch");
             assertEquals(baseFirm175Notes, noteRepo.findByFirmId(firm175Id).size(), "Cycle " + cycle + ": Note count mismatch");
             assertEquals(baseFirm175Letters, businessLetterRepo.findByFirmIdOrderByLetterDateDescIdDesc(firm175Id).size(), "Cycle " + cycle + ": Letter count mismatch");

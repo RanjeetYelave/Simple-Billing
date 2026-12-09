@@ -40,8 +40,16 @@ public class Reminder {
 
     private String type; // "reminder" or "task"
     private String tags; // comma-separated values
-    private String status; // "TODO", "IN_PROGRESS", "DONE"
+    private String status; // "BACKLOG", "TO_DO", "IN_PROGRESS", "DONE"
     private Integer progress; // 0-100
+
+    @Column(length = 20)
+    private String priority; // LOW, MEDIUM, HIGH, URGENT
+
+    private Integer sortOrder;
+
+    @Column(nullable = false)
+    private boolean archived = false;
 
     private LocalDateTime completedAt;
 
@@ -95,6 +103,15 @@ public class Reminder {
     public Integer getProgress() { return progress; }
     public void setProgress(Integer progress) { this.progress = progress; }
 
+    public String getPriority() { return priority; }
+    public void setPriority(String priority) { this.priority = priority; }
+
+    public Integer getSortOrder() { return sortOrder; }
+    public void setSortOrder(Integer sortOrder) { this.sortOrder = sortOrder; }
+
+    public boolean isArchived() { return archived; }
+    public void setArchived(boolean archived) { this.archived = archived; }
+
     public LocalDateTime getCompletedAt() { return completedAt; }
     public void setCompletedAt(LocalDateTime completedAt) { this.completedAt = completedAt; }
 
@@ -119,6 +136,9 @@ public class Reminder {
         private String tags;
         private String status;
         private Integer progress;
+        private String priority;
+        private Integer sortOrder;
+        private boolean archived = false;
         private LocalDateTime completedAt;
         private LocalDateTime createdAt;
 
@@ -135,6 +155,9 @@ public class Reminder {
         public ReminderBuilder tags(String tags) { this.tags = tags; return this; }
         public ReminderBuilder status(String status) { this.status = status; return this; }
         public ReminderBuilder progress(Integer progress) { this.progress = progress; return this; }
+        public ReminderBuilder priority(String priority) { this.priority = priority; return this; }
+        public ReminderBuilder sortOrder(Integer sortOrder) { this.sortOrder = sortOrder; return this; }
+        public ReminderBuilder archived(boolean archived) { this.archived = archived; return this; }
         public ReminderBuilder completedAt(LocalDateTime completedAt) { this.completedAt = completedAt; return this; }
         public ReminderBuilder createdAt(LocalDateTime createdAt) { this.createdAt = createdAt; return this; }
 
@@ -153,6 +176,9 @@ public class Reminder {
             r.tags = this.tags;
             r.status = this.status;
             r.progress = this.progress;
+            r.priority = this.priority;
+            r.sortOrder = this.sortOrder;
+            r.archived = this.archived;
             r.completedAt = this.completedAt;
             r.createdAt = this.createdAt;
             return r;

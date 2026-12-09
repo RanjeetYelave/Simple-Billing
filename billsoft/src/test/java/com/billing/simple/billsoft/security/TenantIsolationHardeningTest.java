@@ -51,9 +51,7 @@ public class TenantIsolationHardeningTest {
     private InvoiceRepository invoiceRepo;
 
     @Autowired
-    private ExpenseRepository expenseRepo;
 
-    @Autowired
     private NoteRepository noteRepo;
 
     @Autowired
@@ -80,7 +78,6 @@ public class TenantIsolationHardeningTest {
     private Invoice invFirm1;
     private Invoice invFirm2;
 
-    private Expense expFirm2;
     private Note noteFirm2;
     private Reminder remFirm2;
     private Employee empFirm2;
@@ -146,15 +143,6 @@ public class TenantIsolationHardeningTest {
         invFirm2.setTotalAmount(new BigDecimal("200.00"));
         invFirm2 = invoiceRepo.save(invFirm2);
 
-        // Expense
-        expFirm2 = new Expense();
-        expFirm2.setFirmId(firm2Id);
-        expFirm2.setTitle("Office Rent");
-        expFirm2.setCategory("Rent");
-        expFirm2.setAmount(new BigDecimal("1500.00"));
-        expFirm2.setExpenseDate(LocalDate.now());
-        expFirm2 = expenseRepo.save(expFirm2);
-
         // Note
         noteFirm2 = new Note();
         noteFirm2.setFirmId(firm2Id);
@@ -191,7 +179,6 @@ public class TenantIsolationHardeningTest {
         authController.invalidateToken(tokenFirm1);
         authController.invalidateToken(tokenFirm2);
         invoiceRepo.deleteAll();
-        expenseRepo.deleteAll();
         noteRepo.deleteAll();
         reminderRepo.deleteAll();
         employeeRepo.deleteAll();
@@ -276,8 +263,8 @@ public class TenantIsolationHardeningTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].id").value(invFirm2.getId()));
 
-        // Accessing /api/expenses/firm/2 with matching X-Firm-Id
-        mockMvc.perform(get("/api/expenses/firm/" + firm2Id)
+        // Accessing /api/planner/money/transactions with matching X-Firm-Id
+        mockMvc.perform(get("/api/planner/money/transactions")
                 .header("X-Auth-Token", tokenFirm1)
                 .header("X-Firm-Id", firm2Id))
                 .andExpect(status().isOk());

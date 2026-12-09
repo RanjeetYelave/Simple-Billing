@@ -1,6 +1,6 @@
 {
   "metadata": {
-    "version": "1.0-DEMO",
+    "version": "3.0",
     "type": "FULL_SYSTEM_BACKUP",
     "isDemoDataset": true,
     "exportDate": "2026-11-23T19:47:00",
@@ -11376,7 +11376,7 @@
       "id": 1,
       "firmId": 1,
       "title": "Q4 APVC & CPVC Sales Target",
-      "goalType": "SAVINGS_TARGET",
+      "goalType": "GOAL",
       "targetValue": 2500000.0,
       "currentValue": 1845000.0,
       "unit": "INR",
@@ -11390,7 +11390,7 @@
       "id": 2,
       "firmId": 1,
       "title": "Collect Outstanding Builder Dues",
-      "goalType": "SAVINGS_TARGET",
+      "goalType": "GOAL",
       "targetValue": 800000.0,
       "currentValue": 520000.0,
       "unit": "INR",
@@ -11404,7 +11404,7 @@
       "id": 3,
       "firmId": 1,
       "title": "Onboard 10 New Sanitary Retailers",
-      "goalType": "LIFE_MILESTONE",
+      "goalType": "GOAL",
       "targetValue": 10.0,
       "currentValue": 7.0,
       "unit": "UNITS",
@@ -11418,7 +11418,7 @@
       "id": 4,
       "firmId": 2,
       "title": "Wires & Cable Volume Expansion",
-      "goalType": "SAVINGS_TARGET",
+      "goalType": "GOAL",
       "targetValue": 3000000.0,
       "currentValue": 2150000.0,
       "unit": "INR",
@@ -11432,7 +11432,7 @@
       "id": 5,
       "firmId": 2,
       "title": "Surat Builder Lighting Packages",
-      "goalType": "LIFE_MILESTONE",
+      "goalType": "GOAL",
       "targetValue": 15.0,
       "currentValue": 9.0,
       "unit": "UNITS",
@@ -11446,7 +11446,7 @@
       "id": 6,
       "firmId": 2,
       "title": "Zero Payment Default Collections",
-      "goalType": "SAVINGS_TARGET",
+      "goalType": "GOAL",
       "targetValue": 1200000.0,
       "currentValue": 980000.0,
       "unit": "INR",
@@ -11460,7 +11460,7 @@
       "id": 7,
       "firmId": 3,
       "title": "Changodar Fastener Volume Tie-ups",
-      "goalType": "SAVINGS_TARGET",
+      "goalType": "GOAL",
       "targetValue": 2800000.0,
       "currentValue": 2050000.0,
       "unit": "INR",
@@ -11474,7 +11474,7 @@
       "id": 8,
       "firmId": 3,
       "title": "Industrial PPE Distribution Expansion",
-      "goalType": "LIFE_MILESTONE",
+      "goalType": "GOAL",
       "targetValue": 12.0,
       "currentValue": 8.0,
       "unit": "UNITS",
@@ -11488,7 +11488,7 @@
       "id": 9,
       "firmId": 3,
       "title": "Collection Cycle Reduction under 30 Days",
-      "goalType": "SAVINGS_TARGET",
+      "goalType": "GOAL",
       "targetValue": 1500000.0,
       "currentValue": 1180000.0,
       "unit": "INR",
@@ -11499,7 +11499,6 @@
       "createdAt": "2026-11-01T09:00:00"
     }
   ],
-  "savings": [],
   "goalLogs": [
     {
       "id": 1,
@@ -11599,228 +11598,6 @@
       "logDate": "2026-11-15",
       "notes": "Mid-quarter milestone reviewed and logged",
       "createdAt": "2026-11-15T18:00:00"
-    }
-  ],
-  "expenses": [
-    {
-      "id": 1,
-      "firmId": 1,
-      "title": "Warehouse Electricity Bill",
-      "category": "Utilities",
-      "amount": 8500.0,
-      "expenseDate": "2026-10-02",
-      "paymentMode": "BANK_TRANSFER",
-      "notes": "Monthly recurring business expense - Warehouse Electricity Bill",
-      "createdAt": "2026-10-02T10:00:00"
-    },
-    {
-      "id": 2,
-      "firmId": 1,
-      "title": "Monthly Godown Rent",
-      "category": "Rent",
-      "amount": 25000.0,
-      "expenseDate": "2026-10-10",
-      "paymentMode": "BANK_TRANSFER",
-      "notes": "Monthly recurring business expense - Monthly Godown Rent",
-      "createdAt": "2026-10-10T10:00:00"
-    },
-    {
-      "id": 3,
-      "firmId": 1,
-      "title": "Transport & Freight Charges",
-      "category": "Logistics",
-      "amount": 4200.0,
-      "expenseDate": "2026-10-18",
-      "paymentMode": "CASH",
-      "notes": "Monthly recurring business expense - Transport & Freight Charges",
-      "createdAt": "2026-10-18T10:00:00"
-    },
-    {
-      "id": 4,
-      "firmId": 1,
-      "title": "Packaging Materials & Boxes",
-      "category": "Operations",
-      "amount": 3100.0,
-      "expenseDate": "2026-10-26",
-      "paymentMode": "CASH",
-      "notes": "Monthly recurring business expense - Packaging Materials & Boxes",
-      "createdAt": "2026-10-26T10:00:00"
-    },
-    {
-      "id": 5,
-      "firmId": 1,
-      "title": "Internet & Telephone Charges",
-      "category": "Office",
-      "amount": 1850.0,
-      "expenseDate": "2026-11-03",
-      "paymentMode": "CASH",
-      "notes": "Monthly recurring business expense - Internet & Telephone Charges",
-      "createdAt": "2026-11-03T10:00:00"
-    },
-    {
-      "id": 6,
-      "firmId": 1,
-      "title": "Printing, Stationery & Paper",
-      "category": "Office",
-      "amount": 1450.0,
-      "expenseDate": "2026-11-11",
-      "paymentMode": "CASH",
-      "notes": "Monthly recurring business expense - Printing, Stationery & Paper",
-      "createdAt": "2026-11-11T10:00:00"
-    },
-    {
-      "id": 7,
-      "firmId": 1,
-      "title": "Tea, Refreshments & Water",
-      "category": "Pantry",
-      "amount": 2200.0,
-      "expenseDate": "2026-11-19",
-      "paymentMode": "CASH",
-      "notes": "Monthly recurring business expense - Tea, Refreshments & Water",
-      "createdAt": "2026-11-19T10:00:00"
-    },
-    {
-      "id": 8,
-      "firmId": 2,
-      "title": "Warehouse Electricity Bill",
-      "category": "Utilities",
-      "amount": 8500.0,
-      "expenseDate": "2026-10-03",
-      "paymentMode": "BANK_TRANSFER",
-      "notes": "Monthly recurring business expense - Warehouse Electricity Bill",
-      "createdAt": "2026-10-03T10:00:00"
-    },
-    {
-      "id": 9,
-      "firmId": 2,
-      "title": "Monthly Godown Rent",
-      "category": "Rent",
-      "amount": 25000.0,
-      "expenseDate": "2026-10-11",
-      "paymentMode": "BANK_TRANSFER",
-      "notes": "Monthly recurring business expense - Monthly Godown Rent",
-      "createdAt": "2026-10-11T10:00:00"
-    },
-    {
-      "id": 10,
-      "firmId": 2,
-      "title": "Transport & Freight Charges",
-      "category": "Logistics",
-      "amount": 4200.0,
-      "expenseDate": "2026-10-19",
-      "paymentMode": "CASH",
-      "notes": "Monthly recurring business expense - Transport & Freight Charges",
-      "createdAt": "2026-10-19T10:00:00"
-    },
-    {
-      "id": 11,
-      "firmId": 2,
-      "title": "Packaging Materials & Boxes",
-      "category": "Operations",
-      "amount": 3100.0,
-      "expenseDate": "2026-10-27",
-      "paymentMode": "CASH",
-      "notes": "Monthly recurring business expense - Packaging Materials & Boxes",
-      "createdAt": "2026-10-27T10:00:00"
-    },
-    {
-      "id": 12,
-      "firmId": 2,
-      "title": "Internet & Telephone Charges",
-      "category": "Office",
-      "amount": 1850.0,
-      "expenseDate": "2026-11-04",
-      "paymentMode": "CASH",
-      "notes": "Monthly recurring business expense - Internet & Telephone Charges",
-      "createdAt": "2026-11-04T10:00:00"
-    },
-    {
-      "id": 13,
-      "firmId": 2,
-      "title": "Printing, Stationery & Paper",
-      "category": "Office",
-      "amount": 1450.0,
-      "expenseDate": "2026-11-12",
-      "paymentMode": "CASH",
-      "notes": "Monthly recurring business expense - Printing, Stationery & Paper",
-      "createdAt": "2026-11-12T10:00:00"
-    },
-    {
-      "id": 14,
-      "firmId": 2,
-      "title": "Tea, Refreshments & Water",
-      "category": "Pantry",
-      "amount": 2200.0,
-      "expenseDate": "2026-11-20",
-      "paymentMode": "CASH",
-      "notes": "Monthly recurring business expense - Tea, Refreshments & Water",
-      "createdAt": "2026-11-20T10:00:00"
-    },
-    {
-      "id": 15,
-      "firmId": 3,
-      "title": "Warehouse Electricity Bill",
-      "category": "Utilities",
-      "amount": 8500.0,
-      "expenseDate": "2026-10-04",
-      "paymentMode": "BANK_TRANSFER",
-      "notes": "Monthly recurring business expense - Warehouse Electricity Bill",
-      "createdAt": "2026-10-04T10:00:00"
-    },
-    {
-      "id": 16,
-      "firmId": 3,
-      "title": "Monthly Godown Rent",
-      "category": "Rent",
-      "amount": 25000.0,
-      "expenseDate": "2026-10-12",
-      "paymentMode": "BANK_TRANSFER",
-      "notes": "Monthly recurring business expense - Monthly Godown Rent",
-      "createdAt": "2026-10-12T10:00:00"
-    },
-    {
-      "id": 17,
-      "firmId": 3,
-      "title": "Transport & Freight Charges",
-      "category": "Logistics",
-      "amount": 4200.0,
-      "expenseDate": "2026-10-20",
-      "paymentMode": "CASH",
-      "notes": "Monthly recurring business expense - Transport & Freight Charges",
-      "createdAt": "2026-10-20T10:00:00"
-    },
-    {
-      "id": 18,
-      "firmId": 3,
-      "title": "Packaging Materials & Boxes",
-      "category": "Operations",
-      "amount": 3100.0,
-      "expenseDate": "2026-10-28",
-      "paymentMode": "CASH",
-      "notes": "Monthly recurring business expense - Packaging Materials & Boxes",
-      "createdAt": "2026-10-28T10:00:00"
-    },
-    {
-      "id": 19,
-      "firmId": 3,
-      "title": "Internet & Telephone Charges",
-      "category": "Office",
-      "amount": 1850.0,
-      "expenseDate": "2026-11-05",
-      "paymentMode": "CASH",
-      "notes": "Monthly recurring business expense - Internet & Telephone Charges",
-      "createdAt": "2026-11-05T10:00:00"
-    },
-    {
-      "id": 20,
-      "firmId": 3,
-      "title": "Printing, Stationery & Paper",
-      "category": "Office",
-      "amount": 1450.0,
-      "expenseDate": "2026-11-13",
-      "paymentMode": "CASH",
-      "notes": "Monthly recurring business expense - Printing, Stationery & Paper",
-      "createdAt": "2026-11-13T10:00:00"
     }
   ],
   "reminders": [
@@ -11948,5 +11725,255 @@
       "createdAt": "2026-11-20T10:00:00"
     }
   ],
-  "notificationPreferences": []
+  "notificationPreferences": [],
+  "plannerAccounts": [
+    {
+      "id": 1,
+      "firmId": 1,
+      "name": "Cash & Bank",
+      "accountType": "BANK",
+      "openingBalance": 100000.0,
+      "archived": false
+    },
+    {
+      "id": 2,
+      "firmId": 2,
+      "name": "Cash & Bank",
+      "accountType": "BANK",
+      "openingBalance": 100000.0,
+      "archived": false
+    },
+    {
+      "id": 3,
+      "firmId": 3,
+      "name": "Cash & Bank",
+      "accountType": "BANK",
+      "openingBalance": 100000.0,
+      "archived": false
+    }
+  ],
+  "plannerTransactions": [
+    {
+      "id": 1,
+      "firmId": 1,
+      "type": "EXPENSE",
+      "accountId": 1,
+      "title": "Warehouse Electricity Bill",
+      "category": "Utilities",
+      "amount": 8500.0,
+      "transactionDate": "2026-10-02",
+      "notes": "Monthly recurring business expense - Warehouse Electricity Bill"
+    },
+    {
+      "id": 2,
+      "firmId": 1,
+      "type": "EXPENSE",
+      "accountId": 1,
+      "title": "Monthly Godown Rent",
+      "category": "Rent",
+      "amount": 25000.0,
+      "transactionDate": "2026-10-10",
+      "notes": "Monthly recurring business expense - Monthly Godown Rent"
+    },
+    {
+      "id": 3,
+      "firmId": 1,
+      "type": "EXPENSE",
+      "accountId": 1,
+      "title": "Transport & Freight Charges",
+      "category": "Logistics",
+      "amount": 4200.0,
+      "transactionDate": "2026-10-18",
+      "notes": "Monthly recurring business expense - Transport & Freight Charges"
+    },
+    {
+      "id": 4,
+      "firmId": 1,
+      "type": "EXPENSE",
+      "accountId": 1,
+      "title": "Packaging Materials & Boxes",
+      "category": "Operations",
+      "amount": 3100.0,
+      "transactionDate": "2026-10-26",
+      "notes": "Monthly recurring business expense - Packaging Materials & Boxes"
+    },
+    {
+      "id": 5,
+      "firmId": 1,
+      "type": "EXPENSE",
+      "accountId": 1,
+      "title": "Internet & Telephone Charges",
+      "category": "Office",
+      "amount": 1850.0,
+      "transactionDate": "2026-11-03",
+      "notes": "Monthly recurring business expense - Internet & Telephone Charges"
+    },
+    {
+      "id": 6,
+      "firmId": 1,
+      "type": "EXPENSE",
+      "accountId": 1,
+      "title": "Printing, Stationery & Paper",
+      "category": "Office",
+      "amount": 1450.0,
+      "transactionDate": "2026-11-11",
+      "notes": "Monthly recurring business expense - Printing, Stationery & Paper"
+    },
+    {
+      "id": 7,
+      "firmId": 1,
+      "type": "EXPENSE",
+      "accountId": 1,
+      "title": "Tea, Refreshments & Water",
+      "category": "Pantry",
+      "amount": 2200.0,
+      "transactionDate": "2026-11-19",
+      "notes": "Monthly recurring business expense - Tea, Refreshments & Water"
+    },
+    {
+      "id": 8,
+      "firmId": 2,
+      "type": "EXPENSE",
+      "accountId": 2,
+      "title": "Warehouse Electricity Bill",
+      "category": "Utilities",
+      "amount": 8500.0,
+      "transactionDate": "2026-10-03",
+      "notes": "Monthly recurring business expense - Warehouse Electricity Bill"
+    },
+    {
+      "id": 9,
+      "firmId": 2,
+      "type": "EXPENSE",
+      "accountId": 2,
+      "title": "Monthly Godown Rent",
+      "category": "Rent",
+      "amount": 25000.0,
+      "transactionDate": "2026-10-11",
+      "notes": "Monthly recurring business expense - Monthly Godown Rent"
+    },
+    {
+      "id": 10,
+      "firmId": 2,
+      "type": "EXPENSE",
+      "accountId": 2,
+      "title": "Transport & Freight Charges",
+      "category": "Logistics",
+      "amount": 4200.0,
+      "transactionDate": "2026-10-19",
+      "notes": "Monthly recurring business expense - Transport & Freight Charges"
+    },
+    {
+      "id": 11,
+      "firmId": 2,
+      "type": "EXPENSE",
+      "accountId": 2,
+      "title": "Packaging Materials & Boxes",
+      "category": "Operations",
+      "amount": 3100.0,
+      "transactionDate": "2026-10-27",
+      "notes": "Monthly recurring business expense - Packaging Materials & Boxes"
+    },
+    {
+      "id": 12,
+      "firmId": 2,
+      "type": "EXPENSE",
+      "accountId": 2,
+      "title": "Internet & Telephone Charges",
+      "category": "Office",
+      "amount": 1850.0,
+      "transactionDate": "2026-11-04",
+      "notes": "Monthly recurring business expense - Internet & Telephone Charges"
+    },
+    {
+      "id": 13,
+      "firmId": 2,
+      "type": "EXPENSE",
+      "accountId": 2,
+      "title": "Printing, Stationery & Paper",
+      "category": "Office",
+      "amount": 1450.0,
+      "transactionDate": "2026-11-12",
+      "notes": "Monthly recurring business expense - Printing, Stationery & Paper"
+    },
+    {
+      "id": 14,
+      "firmId": 2,
+      "type": "EXPENSE",
+      "accountId": 2,
+      "title": "Tea, Refreshments & Water",
+      "category": "Pantry",
+      "amount": 2200.0,
+      "transactionDate": "2026-11-20",
+      "notes": "Monthly recurring business expense - Tea, Refreshments & Water"
+    },
+    {
+      "id": 15,
+      "firmId": 3,
+      "type": "EXPENSE",
+      "accountId": 3,
+      "title": "Warehouse Electricity Bill",
+      "category": "Utilities",
+      "amount": 8500.0,
+      "transactionDate": "2026-10-04",
+      "notes": "Monthly recurring business expense - Warehouse Electricity Bill"
+    },
+    {
+      "id": 16,
+      "firmId": 3,
+      "type": "EXPENSE",
+      "accountId": 3,
+      "title": "Monthly Godown Rent",
+      "category": "Rent",
+      "amount": 25000.0,
+      "transactionDate": "2026-10-12",
+      "notes": "Monthly recurring business expense - Monthly Godown Rent"
+    },
+    {
+      "id": 17,
+      "firmId": 3,
+      "type": "EXPENSE",
+      "accountId": 3,
+      "title": "Transport & Freight Charges",
+      "category": "Logistics",
+      "amount": 4200.0,
+      "transactionDate": "2026-10-20",
+      "notes": "Monthly recurring business expense - Transport & Freight Charges"
+    },
+    {
+      "id": 18,
+      "firmId": 3,
+      "type": "EXPENSE",
+      "accountId": 3,
+      "title": "Packaging Materials & Boxes",
+      "category": "Operations",
+      "amount": 3100.0,
+      "transactionDate": "2026-10-28",
+      "notes": "Monthly recurring business expense - Packaging Materials & Boxes"
+    },
+    {
+      "id": 19,
+      "firmId": 3,
+      "type": "EXPENSE",
+      "accountId": 3,
+      "title": "Internet & Telephone Charges",
+      "category": "Office",
+      "amount": 1850.0,
+      "transactionDate": "2026-11-05",
+      "notes": "Monthly recurring business expense - Internet & Telephone Charges"
+    },
+    {
+      "id": 20,
+      "firmId": 3,
+      "type": "EXPENSE",
+      "accountId": 3,
+      "title": "Printing, Stationery & Paper",
+      "category": "Office",
+      "amount": 1450.0,
+      "transactionDate": "2026-11-13",
+      "notes": "Monthly recurring business expense - Printing, Stationery & Paper"
+    }
+  ],
+  "plannerRecurringRules": [],
+  "plannerAccountValuations": []
 }

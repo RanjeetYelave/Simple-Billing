@@ -40,7 +40,7 @@ public class ApiDiagnosticsService {
     private final FirmDetailsService firmService;
     private final NoteService noteService;
     private final BusinessLetterService letterService;
-    private final ExpenseService expenseService;
+    private final PlannerMoneyService plannerMoneyService;
     private final ReminderService reminderService;
     private final DevLogService devLogService;
     private final UpdateService updateService;
@@ -52,7 +52,6 @@ public class ApiDiagnosticsService {
     private final NotificationService notificationService;
     private final KpiService kpiService;
     private final GoalService goalService;
-    private final SavingService savingService;
     private final SavedItemService savedItemService;
     private final ItemDeduplicationService deduplicationService;
     private final AnnouncementService announcementService;
@@ -71,7 +70,7 @@ public class ApiDiagnosticsService {
             FirmDetailsService firmService,
             NoteService noteService,
             BusinessLetterService letterService,
-            ExpenseService expenseService,
+            PlannerMoneyService plannerMoneyService,
             ReminderService reminderService,
             DevLogService devLogService,
             UpdateService updateService,
@@ -82,7 +81,6 @@ public class ApiDiagnosticsService {
             @Autowired(required = false) NotificationService notificationService,
             @Autowired(required = false) KpiService kpiService,
             @Autowired(required = false) GoalService goalService,
-            @Autowired(required = false) SavingService savingService,
             @Autowired(required = false) SavedItemService savedItemService,
             @Autowired(required = false) ItemDeduplicationService deduplicationService,
             @Autowired(required = false) AnnouncementService announcementService,
@@ -99,7 +97,7 @@ public class ApiDiagnosticsService {
         this.firmService = firmService;
         this.noteService = noteService;
         this.letterService = letterService;
-        this.expenseService = expenseService;
+        this.plannerMoneyService = plannerMoneyService;
         this.reminderService = reminderService;
         this.devLogService = devLogService;
         this.updateService = updateService;
@@ -110,7 +108,6 @@ public class ApiDiagnosticsService {
         this.notificationService = notificationService;
         this.kpiService = kpiService;
         this.goalService = goalService;
-        this.savingService = savingService;
         this.savedItemService = savedItemService;
         this.deduplicationService = deduplicationService;
         this.announcementService = announcementService;
@@ -254,45 +251,37 @@ public class ApiDiagnosticsService {
                 return "Next PO sequence: " + nextPo;
             });
 
-            // 7. Expenses & Cost Management
-            testEndpoint(results, "Expenses & Costs", "List Business Expenses", "GET", "/api/expenses?firmId=" + fId, () -> {
-                var list = expenseService.getExpensesByFirm(fId);
-                return "Returned " + (list != null ? list.size() : 0) + " expense records";
+            // 7. Planner Money Management
+            testEndpoint(results, "Planner Money", "List Money Accounts", "GET", "/api/planner/money/accounts", () -> {
+                var list = plannerMoneyService.listAccounts(fId, false);
+                return "Returned " + (list != null ? list.size() : 0) + " accounts";
             });
 
-            testEndpoint(results, "Expenses & Costs", "Expense Financial Summary", "GET", "/api/expenses/summary?firmId=" + fId, () -> {
-                var sum = expenseService.getSummaryByFirm(fId);
-                return "Expenses summary loaded: " + (sum != null ? sum.keySet().size() : 0) + " metrics";
+            testEndpoint(results, "Planner Money", "Money Overview Summary", "GET", "/api/planner/money/summary", () -> {
+                var sum = plannerMoneyService.getMoneySummary(fId, null, null);
+                return "Money summary loaded: " + (sum != null ? sum.keySet().size() : 0) + " metrics";
             });
 
-            // 8. Savings & Financial Goals
-            testEndpoint(results, "Savings & Goals", "List Business Goals", "GET", "/api/goals?firmId=" + fId, () -> {
+            // 8. Goals & Habits
+            testEndpoint(results, "Goals & Habits", "List Goals & Habits", "GET", "/api/goals?firmId=" + fId, () -> {
                 if (goalService == null) return "Goal service standby";
                 var list = goalService.getGoalsByFirm(fId);
                 return "Returned " + (list != null ? list.size() : 0) + " goals";
             });
 
-            testEndpoint(results, "Savings & Goals", "List Savings Records", "GET", "/api/savings?firmId=" + fId, () -> {
-                if (savingService == null) return "Saving service standby";
-                var list = savingService.getSavingsByFirm(fId);
-                return "Returned " + (list != null ? list.size() : 0) + " saving entries";
+            testEndpoint(results, "Planner Money", "List Money Transactions", "GET", "/api/planner/money/transactions", () -> {
+                var list = plannerMoneyService.listTransactions(fId, null, null, null, null);
+                return "Returned " + (list != null ? list.size() : 0) + " transactions";
             });
 
-            testEndpoint(results, "Savings & Goals", "Savings Financial Summary", "GET", "/api/savings/summary?firmId=" + fId, () -> {
-                if (savingService == null) return "Saving service standby";
-                var sum = savingService.getSummaryByFirm(fId);
-                return "Savings summary loaded: " + (sum != null ? sum.keySet().size() : 0) + " metrics";
-            });
-
-            testEndpoint(results, "Savings & Goals", "Savings Categories", "GET", "/api/savings/categories?firmId=" + fId, () -> {
-                if (savingService == null) return "Saving service standby";
-                var cats = savingService.getCategoriesByFirm(fId);
-                return "Categories count: " + (cats != null ? cats.size() : 0);
+            testEndpoint(results, "Planner Money", "List Recurring Rules", "GET", "/api/planner/money/recurring", () -> {
+                var list = plannerMoneyService.listRecurringRules(fId);
+                return "Returned " + (list != null ? list.size() : 0) + " recurring rules";
             });
 
             // 9. Reminders & Tasks
             testEndpoint(results, "Reminders & Tasks", "List All Reminders", "GET", "/api/reminders", () -> {
-                var list = reminderService.getAll();
+                var list = reminderService.getByFirm(fId);
                 return "Returned " + (list != null ? list.size() : 0) + " reminders";
             });
 

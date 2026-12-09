@@ -42,7 +42,7 @@ class PlannerAndNotificationCoverageTest {
     private NoteService noteService;
 
     @Autowired
-    private ExpenseService expenseService;
+    private PlannerMoneyService plannerMoneyService;
 
     @Autowired
     private SystemMetricsService metricsService;
@@ -191,6 +191,7 @@ class PlannerAndNotificationCoverageTest {
         notificationService.dismiss(notif.getId());
 
         // 2. ReminderService
+        com.billing.simple.billsoft.security.TenantContext.setCurrentFirmId(testFirmId);
         Reminder r = new Reminder();
         r.setTitle("Follow up with client");
         r.setDueDate(LocalDateTime.now().plusDays(2));
@@ -216,18 +217,16 @@ class PlannerAndNotificationCoverageTest {
         noteService.getByFirm(testFirmId);
         noteService.delete(note.getId());
 
-        // 4. ExpenseService
-        Expense exp = new Expense();
-        exp.setTitle("Electricity Bill");
-        exp.setAmount(BigDecimal.valueOf(4500.00));
-        exp.setCategory("Utilities");
-        exp.setExpenseDate(LocalDate.now());
-        exp.setFirmId(testFirmId);
-        exp = expenseService.createExpense(exp);
+        // 4. PlannerMoneyService
+        PlannerAccount acc = plannerMoneyService.createAccount(PlannerAccount.builder()
+                .firmId(testFirmId).name("Bank").accountType("BANK").openingBalance(BigDecimal.valueOf(20000)).build());
+        PlannerTransaction exp = plannerMoneyService.createTransaction(PlannerTransaction.builder()
+                .firmId(testFirmId).type("EXPENSE").accountId(acc.getId()).title("Electricity Bill")
+                .amount(BigDecimal.valueOf(4500.00)).category("Utilities").transactionDate(LocalDate.now()).build());
         assertThat(exp.getId()).isNotNull();
 
-        expenseService.getExpensesByFirm(testFirmId);
-        expenseService.deleteExpense(exp.getId());
+        plannerMoneyService.listTransactions(testFirmId, null, null, null, "EXPENSE");
+        plannerMoneyService.deleteTransaction(exp.getId());
 
         // 5. SystemMetricsService
         metricsService.recordRequest();
@@ -235,5 +234,6 @@ class PlannerAndNotificationCoverageTest {
         Map<String, Object> stats = metricsService.getMetricsSnapshot();
         assertThat(stats).containsKey("sessionRequestsCount");
         metricsService.flushMetrics();
+        com.billing.simple.billsoft.security.TenantContext.clear();
     }
 }

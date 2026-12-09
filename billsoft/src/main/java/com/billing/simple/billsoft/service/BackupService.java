@@ -43,7 +43,6 @@ public class BackupService {
     private final PurchaseOrderItemRepository purchaseOrderItemRepo;
     private final ReminderRepository reminderRepo;
     private final NoteRepository noteRepo;
-    private final ExpenseRepository expenseRepo;
     private final EmployeeRepository employeeRepo;
     private final AttendanceRecordRepository attendanceRecordRepo;
     private final LeaveRecordRepository leaveRecordRepo;
@@ -56,9 +55,19 @@ public class BackupService {
     private final InvoicePaymentRepository invoicePaymentRepo;
     private final SalesReturnRepository salesReturnRepo;
     private final SalesReturnItemRepository salesReturnItemRepo;
-    private final SavingRepository savingRepo;
     private final GoalRepository goalRepo;
     private final GoalLogRepository goalLogRepo;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PlannerAccountRepository plannerAccountRepo;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PlannerRecurringRuleRepository plannerRecurringRuleRepo;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PlannerTransactionRepository plannerTransactionRepo;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PlannerAccountValuationRepository plannerAccountValuationRepo;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PlannerMoneyService plannerMoneyService;
     private final BackupEntityMappingRepository backupEntityMappingRepo;
     private final NotificationRepository notificationRepo;
     private final NotificationPreferenceRepository notificationPreferenceRepo;
@@ -160,7 +169,6 @@ public class BackupService {
             PurchaseOrderItemRepository purchaseOrderItemRepo,
             ReminderRepository reminderRepo,
             NoteRepository noteRepo,
-            ExpenseRepository expenseRepo,
             EmployeeRepository employeeRepo,
             AttendanceRecordRepository attendanceRecordRepo,
             LeaveRecordRepository leaveRecordRepo,
@@ -173,7 +181,6 @@ public class BackupService {
             InvoicePaymentRepository invoicePaymentRepo,
             SalesReturnRepository salesReturnRepo,
             SalesReturnItemRepository salesReturnItemRepo,
-            SavingRepository savingRepo,
             GoalRepository goalRepo,
             GoalLogRepository goalLogRepo,
             BackupEntityMappingRepository backupEntityMappingRepo,
@@ -214,7 +221,6 @@ public class BackupService {
         this.purchaseOrderItemRepo = purchaseOrderItemRepo;
         this.reminderRepo = reminderRepo;
         this.noteRepo = noteRepo;
-        this.expenseRepo = expenseRepo;
         this.employeeRepo = employeeRepo;
         this.attendanceRecordRepo = attendanceRecordRepo;
         this.leaveRecordRepo = leaveRecordRepo;
@@ -227,7 +233,6 @@ public class BackupService {
         this.invoicePaymentRepo = invoicePaymentRepo;
         this.salesReturnRepo = salesReturnRepo;
         this.salesReturnItemRepo = salesReturnItemRepo;
-        this.savingRepo = savingRepo;
         this.goalRepo = goalRepo;
         this.goalLogRepo = goalLogRepo;
         this.backupEntityMappingRepo = backupEntityMappingRepo;
@@ -255,7 +260,7 @@ public class BackupService {
         BackupDTO backup = new BackupDTO();
 
         Map<String, Object> metadata = new HashMap<>();
-        metadata.put("version", "2.0");
+        metadata.put("version", "3.0");
         metadata.put("type", "SINGLE_FIRM");
         metadata.put("sourceFirmId", firmId);
         metadata.put("backupSourceId", "firm_" + firmId);
@@ -279,8 +284,10 @@ public class BackupService {
         backup.setPurchaseOrders(purchaseOrderRepo.findByFirmIdOrderByPoDateDescIdDesc(firmId));
         backup.setReminders(reminderRepo.findByFirmId(firmId));
         backup.setNotes(noteRepo.findByFirmId(firmId));
-        backup.setExpenses(expenseRepo.findByFirmIdOrderByExpenseDateDescIdDesc(firmId));
-        backup.setSavings(savingRepo.findByFirmIdOrderBySavingDateDescIdDesc(firmId));
+        if (plannerAccountRepo != null) backup.setPlannerAccounts(plannerAccountRepo.findByFirmIdOrderByArchivedAscIdAsc(firmId));
+        if (plannerRecurringRuleRepo != null) backup.setPlannerRecurringRules(plannerRecurringRuleRepo.findByFirmIdOrderByPausedAscNextRunDateAscIdDesc(firmId));
+        if (plannerTransactionRepo != null) backup.setPlannerTransactions(plannerTransactionRepo.findByFirmIdOrderByTransactionDateDescIdDesc(firmId));
+        if (plannerAccountValuationRepo != null) backup.setPlannerAccountValuations(plannerAccountValuationRepo.findByFirmIdOrderByValuationDateDescIdDesc(firmId));
         backup.setGoals(goalRepo.findByFirmIdOrderByCreatedAtDesc(firmId));
         backup.setGoalLogs(goalLogRepo.findByFirmIdOrderByLogDateAscCreatedAtAsc(firmId));
 
@@ -381,7 +388,7 @@ public class BackupService {
         BackupDTO backup = new BackupDTO();
 
         Map<String, Object> metadata = new HashMap<>();
-        metadata.put("version", "2.0");
+        metadata.put("version", "3.0");
         metadata.put("type", "FULL_SYSTEM_BACKUP");
         metadata.put("exportDate", LocalDateTime.now().toString());
 
@@ -403,8 +410,10 @@ public class BackupService {
         backup.setPurchaseOrders(purchaseOrderRepo.findAll());
         backup.setReminders(reminderRepo.findAll());
         backup.setNotes(noteRepo.findAll());
-        backup.setExpenses(expenseRepo.findAll());
-        backup.setSavings(savingRepo.findAll());
+        if (plannerAccountRepo != null) backup.setPlannerAccounts(plannerAccountRepo.findAll());
+        if (plannerRecurringRuleRepo != null) backup.setPlannerRecurringRules(plannerRecurringRuleRepo.findAll());
+        if (plannerTransactionRepo != null) backup.setPlannerTransactions(plannerTransactionRepo.findAll());
+        if (plannerAccountValuationRepo != null) backup.setPlannerAccountValuations(plannerAccountValuationRepo.findAll());
         backup.setGoals(goalRepo.findAll());
         backup.setGoalLogs(goalLogRepo.findAllByOrderByLogDateAscCreatedAtAsc());
 
@@ -681,17 +690,17 @@ public class BackupService {
             summary.setEmployeeCount(empCount);
 
             int expCount = 0;
-            if (backup.getExpenses() != null) {
-                expCount = (int) backup.getExpenses().stream()
-                        .filter(exp -> isFullSystem ? Objects.equals(exp.getFirmId(), fId) : true)
+            if (backup.getPlannerTransactions() != null) {
+                expCount = (int) backup.getPlannerTransactions().stream()
+                        .filter(exp -> !isFullSystem || Objects.equals(exp.getFirmId(), fId))
                         .count();
             }
             summary.setExpenseCount(expCount);
 
             int savCount = 0;
-            if (backup.getSavings() != null) {
-                savCount = (int) backup.getSavings().stream()
-                        .filter(sav -> isFullSystem ? Objects.equals(sav.getFirmId(), fId) : true)
+            if (backup.getPlannerAccounts() != null) {
+                savCount = (int) backup.getPlannerAccounts().stream()
+                        .filter(acc -> !isFullSystem || Objects.equals(acc.getFirmId(), fId))
                         .count();
             }
             summary.setSavingCount(savCount);
@@ -731,8 +740,11 @@ public class BackupService {
         totalStats.put("totalPurchaseOrders",
                 backup.getPurchaseOrders() != null ? backup.getPurchaseOrders().size() : 0);
         totalStats.put("totalEmployees", backup.getEmployees() != null ? backup.getEmployees().size() : 0);
-        totalStats.put("totalExpenses", backup.getExpenses() != null ? backup.getExpenses().size() : 0);
-        totalStats.put("totalSavings", backup.getSavings() != null ? backup.getSavings().size() : 0);
+        totalStats.put("totalExpenses", backup.getPlannerTransactions() != null ? backup.getPlannerTransactions().size() : 0);
+        totalStats.put("totalSavings", backup.getPlannerAccounts() != null ? backup.getPlannerAccounts().size() : 0);
+        totalStats.put("totalPlannerTransactions", backup.getPlannerTransactions() != null ? backup.getPlannerTransactions().size() : 0);
+        totalStats.put("totalPlannerAccounts", backup.getPlannerAccounts() != null ? backup.getPlannerAccounts().size() : 0);
+        totalStats.put("totalPlannerRecurringRules", backup.getPlannerRecurringRules() != null ? backup.getPlannerRecurringRules().size() : 0);
         totalStats.put("totalGoals", backup.getGoals() != null ? backup.getGoals().size() : 0);
         totalStats.put("totalGoalLogs", backup.getGoalLogs() != null ? backup.getGoalLogs().size() : 0);
         totalStats.put("totalLetters", backup.getBusinessLetters() != null ? backup.getBusinessLetters().size() : 0);
@@ -2439,6 +2451,9 @@ public class BackupService {
                                     .tags(rem.getTags())
                                     .status(rem.getStatus())
                                     .progress(rem.getProgress())
+                                    .priority(rem.getPriority())
+                                    .sortOrder(rem.getSortOrder())
+                                    .archived(rem.isArchived())
                                     .completed(rem.isCompleted())
                                     .completedAt(rem.getCompletedAt())
                                     .inboxNotified(rem.getInboxNotified())
@@ -2505,56 +2520,165 @@ public class BackupService {
                 }
             }
 
-            // 10. Expenses
-            if (backup.getExpenses() != null) {
-                for (Expense exp : backup.getExpenses()) {
-                    Long oldFid = exp.getFirmId() != null ? exp.getFirmId() : -1L;
-                    boolean shouldImport = oldToNewFirmIdMap.containsKey(oldFid);
-                    if (shouldImport) {
-                        Long mappedFirmId = oldToNewFirmIdMap.get(oldFid);
-                        Long mappedTargetEntityId = getMappedTargetEntityId(backupSourceId, exp.getId(), "EXPENSE",
-                                mappedFirmId);
-                        Expense expToUse = null;
-
-                        if (!isFirmNewlyCreated(mappedFirmId)) {
-                            if (mappedTargetEntityId != null) {
-                                expToUse = expenseRepo.findByIdAndFirmId(mappedTargetEntityId, mappedFirmId)
-                                        .orElse(null);
-                            }
-                            if (expToUse == null && Objects.equals(oldFid, mappedFirmId) && exp.getId() != null) {
-                                if (isTargetEntityAvailable(claimedTargetEntitiesByType, "EXPENSE", exp.getId())) {
-                                    expToUse = expenseRepo.findByIdAndFirmId(exp.getId(), mappedFirmId).orElse(null);
-                                }
-                            }
-                            if (expToUse == null && exp.getExpenseDate() != null && exp.getAmount() != null
-                                    && exp.getCategory() != null) {
-                                Expense cand = expenseRepo
-                                        .findFirstByFirmIdAndExpenseDateAndAmountAndCategory(mappedFirmId,
-                                                exp.getExpenseDate(), exp.getAmount(), exp.getCategory())
-                                        .orElse(null);
-                                if (cand != null
-                                        && isTargetEntityAvailable(claimedTargetEntitiesByType, "EXPENSE",
-                                                cand.getId())) {
-                                    expToUse = cand;
-                                }
+            // 10. Planner Money (Accounts -> Recurring Rules -> Transactions -> Valuations)
+            Map<Long, Long> oldToNewPlannerAccountMap = new HashMap<>();
+            if (plannerAccountRepo != null && backup.getPlannerAccounts() != null) {
+                for (PlannerAccount acc : backup.getPlannerAccounts()) {
+                    Long oldFid = acc.getFirmId() != null ? acc.getFirmId() : -1L;
+                    if (!oldToNewFirmIdMap.containsKey(oldFid)) continue;
+                    Long mappedFirmId = oldToNewFirmIdMap.get(oldFid);
+                    Long mappedTargetId = getMappedTargetEntityId(backupSourceId, acc.getId(), "PLANNER_ACCOUNT", mappedFirmId);
+                    PlannerAccount accToUse = null;
+                    if (!isFirmNewlyCreated(mappedFirmId)) {
+                        if (mappedTargetId != null) {
+                            accToUse = plannerAccountRepo.findByIdAndFirmId(mappedTargetId, mappedFirmId).orElse(null);
+                        }
+                        if (accToUse == null && Objects.equals(oldFid, mappedFirmId) && acc.getId() != null
+                                && isTargetEntityAvailable(claimedTargetEntitiesByType, "PLANNER_ACCOUNT", acc.getId())) {
+                            accToUse = plannerAccountRepo.findByIdAndFirmId(acc.getId(), mappedFirmId).orElse(null);
+                        }
+                        if (accToUse == null && acc.getName() != null) {
+                            PlannerAccount cand = plannerAccountRepo.findFirstByFirmIdAndNameIgnoreCase(mappedFirmId, acc.getName().trim()).orElse(null);
+                            if (cand != null && isTargetEntityAvailable(claimedTargetEntitiesByType, "PLANNER_ACCOUNT", cand.getId())) {
+                                accToUse = cand;
                             }
                         }
-
-                        if (expToUse == null) {
-                            Expense newExp = Expense.builder()
-                                    .firmId(mappedFirmId)
-                                    .title(exp.getTitle())
-                                    .expenseDate(exp.getExpenseDate())
-                                    .category(exp.getCategory())
-                                    .amount(exp.getAmount())
-                                    .paymentMode(exp.getPaymentMode())
-                                    .notes(exp.getNotes())
-                                    .build();
-                            expToUse = expenseRepo.save(newExp);
-                        }
-                        recordEntityMapping(backupSourceId, exp.getId(), "EXPENSE", mappedFirmId, expToUse.getId());
-                        markTargetEntityClaimed(claimedTargetEntitiesByType, "EXPENSE", expToUse.getId());
                     }
+                    if (accToUse == null) {
+                        accToUse = plannerAccountRepo.save(PlannerAccount.builder()
+                                .firmId(mappedFirmId)
+                                .name(acc.getName())
+                                .accountType(acc.getAccountType())
+                                .openingBalance(acc.getOpeningBalance())
+                                .calculatedBalance(acc.getOpeningBalance())
+                                .description(acc.getDescription())
+                                .archived(acc.isArchived())
+                                .build());
+                    }
+                    recordEntityMapping(backupSourceId, acc.getId(), "PLANNER_ACCOUNT", mappedFirmId, accToUse.getId());
+                    markTargetEntityClaimed(claimedTargetEntitiesByType, "PLANNER_ACCOUNT", accToUse.getId());
+                    if (acc.getId() != null) oldToNewPlannerAccountMap.put(acc.getId(), accToUse.getId());
+                }
+            }
+
+            Map<Long, Long> oldToNewRecurringRuleMap = new HashMap<>();
+            if (plannerRecurringRuleRepo != null && backup.getPlannerRecurringRules() != null) {
+                for (PlannerRecurringRule rule : backup.getPlannerRecurringRules()) {
+                    Long oldFid = rule.getFirmId() != null ? rule.getFirmId() : -1L;
+                    if (!oldToNewFirmIdMap.containsKey(oldFid)) continue;
+                    Long mappedFirmId = oldToNewFirmIdMap.get(oldFid);
+                    Long mappedAccId = oldToNewPlannerAccountMap.get(rule.getAccountId());
+                    if (mappedAccId == null) continue;
+                    Long mappedTargetId = getMappedTargetEntityId(backupSourceId, rule.getId(), "PLANNER_RECURRING", mappedFirmId);
+                    PlannerRecurringRule ruleToUse = null;
+                    if (!isFirmNewlyCreated(mappedFirmId) && mappedTargetId != null) {
+                        ruleToUse = plannerRecurringRuleRepo.findByIdAndFirmId(mappedTargetId, mappedFirmId).orElse(null);
+                    }
+                    if (ruleToUse == null) {
+                        ruleToUse = plannerRecurringRuleRepo.save(PlannerRecurringRule.builder()
+                                .firmId(mappedFirmId)
+                                .title(rule.getTitle())
+                                .type(rule.getType())
+                                .amount(rule.getAmount())
+                                .category(rule.getCategory())
+                                .accountId(mappedAccId)
+                                .startDate(rule.getStartDate())
+                                .frequency(rule.getFrequency())
+                                .nextRunDate(rule.getNextRunDate())
+                                .lastGeneratedDate(rule.getLastGeneratedDate())
+                                .endDate(rule.getEndDate())
+                                .paused(rule.isPaused())
+                                .notes(rule.getNotes())
+                                .build());
+                    }
+                    recordEntityMapping(backupSourceId, rule.getId(), "PLANNER_RECURRING", mappedFirmId, ruleToUse.getId());
+                    markTargetEntityClaimed(claimedTargetEntitiesByType, "PLANNER_RECURRING", ruleToUse.getId());
+                    if (rule.getId() != null) oldToNewRecurringRuleMap.put(rule.getId(), ruleToUse.getId());
+                }
+            }
+
+            Set<Long> firmsToRecomputeBalances = new HashSet<>();
+            if (plannerTransactionRepo != null && backup.getPlannerTransactions() != null) {
+                for (PlannerTransaction txn : backup.getPlannerTransactions()) {
+                    Long oldFid = txn.getFirmId() != null ? txn.getFirmId() : -1L;
+                    if (!oldToNewFirmIdMap.containsKey(oldFid)) continue;
+                    Long mappedFirmId = oldToNewFirmIdMap.get(oldFid);
+                    Long mappedAccId = oldToNewPlannerAccountMap.get(txn.getAccountId());
+                    if (mappedAccId == null) continue;
+                    Long mappedDestAccId = txn.getTransferAccountId() != null ? oldToNewPlannerAccountMap.get(txn.getTransferAccountId()) : null;
+                    Long mappedRuleId = txn.getRecurringRuleId() != null ? oldToNewRecurringRuleMap.get(txn.getRecurringRuleId()) : null;
+                    Long mappedTargetId = getMappedTargetEntityId(backupSourceId, txn.getId(), "PLANNER_TXN", mappedFirmId);
+                    PlannerTransaction txnToUse = null;
+                    if (!isFirmNewlyCreated(mappedFirmId) && mappedTargetId != null) {
+                        txnToUse = plannerTransactionRepo.findByIdAndFirmId(mappedTargetId, mappedFirmId).orElse(null);
+                    }
+                    if (txnToUse == null && mappedRuleId != null && txn.getScheduledDate() != null) {
+                        txnToUse = plannerTransactionRepo.findByFirmIdAndRecurringRuleIdAndScheduledDate(mappedFirmId, mappedRuleId, txn.getScheduledDate()).orElse(null);
+                    }
+                    if (txnToUse == null && !isFirmNewlyCreated(mappedFirmId)) {
+                        for (PlannerTransaction candidate : plannerTransactionRepo.findByFirmIdOrderByTransactionDateDescIdDesc(mappedFirmId)) {
+                            if (claimedTargetEntitiesByType.getOrDefault("PLANNER_TXN", Collections.emptySet()).contains(candidate.getId())) continue;
+                            if (Objects.equals(candidate.getType(), txn.getType())
+                                    && Objects.equals(candidate.getTitle(), txn.getTitle())
+                                    && candidate.getAmount() != null && txn.getAmount() != null
+                                    && candidate.getAmount().compareTo(txn.getAmount()) == 0
+                                    && Objects.equals(candidate.getTransactionDate(), txn.getTransactionDate())
+                                    && Objects.equals(candidate.getAccountId(), mappedAccId)) {
+                                txnToUse = candidate;
+                                break;
+                            }
+                        }
+                    }
+                    if (txnToUse == null) {
+                        txnToUse = plannerTransactionRepo.save(PlannerTransaction.builder()
+                                .firmId(mappedFirmId)
+                                .type(txn.getType())
+                                .title(txn.getTitle())
+                                .amount(txn.getAmount())
+                                .category(txn.getCategory())
+                                .transactionDate(txn.getTransactionDate())
+                                .accountId(mappedAccId)
+                                .transferAccountId(mappedDestAccId)
+                                .recurringRuleId(mappedRuleId)
+                                .scheduledDate(txn.getScheduledDate())
+                                .notes(txn.getNotes())
+                                .build());
+                    }
+                    firmsToRecomputeBalances.add(mappedFirmId);
+                    recordEntityMapping(backupSourceId, txn.getId(), "PLANNER_TXN", mappedFirmId, txnToUse.getId());
+                    markTargetEntityClaimed(claimedTargetEntitiesByType, "PLANNER_TXN", txnToUse.getId());
+                }
+            }
+
+            if (plannerAccountValuationRepo != null && backup.getPlannerAccountValuations() != null) {
+                for (PlannerAccountValuation val : backup.getPlannerAccountValuations()) {
+                    Long oldFid = val.getFirmId() != null ? val.getFirmId() : -1L;
+                    if (!oldToNewFirmIdMap.containsKey(oldFid)) continue;
+                    Long mappedFirmId = oldToNewFirmIdMap.get(oldFid);
+                    Long mappedAccId = oldToNewPlannerAccountMap.get(val.getAccountId());
+                    if (mappedAccId == null) continue;
+                    Long mappedTargetId = getMappedTargetEntityId(backupSourceId, val.getId(), "PLANNER_VALUATION", mappedFirmId);
+                    PlannerAccountValuation valToUse = null;
+                    if (!isFirmNewlyCreated(mappedFirmId) && mappedTargetId != null) {
+                        valToUse = plannerAccountValuationRepo.findByIdAndFirmId(mappedTargetId, mappedFirmId).orElse(null);
+                    }
+                    if (valToUse == null) {
+                        valToUse = plannerAccountValuationRepo.save(PlannerAccountValuation.builder()
+                                .firmId(mappedFirmId)
+                                .accountId(mappedAccId)
+                                .valuationDate(val.getValuationDate())
+                                .marketValue(val.getMarketValue())
+                                .notes(val.getNotes())
+                                .build());
+                    }
+                    recordEntityMapping(backupSourceId, val.getId(), "PLANNER_VALUATION", mappedFirmId, valToUse.getId());
+                    markTargetEntityClaimed(claimedTargetEntitiesByType, "PLANNER_VALUATION", valToUse.getId());
+                }
+            }
+
+            if (plannerMoneyService != null) {
+                for (Long fId : firmsToRecomputeBalances) {
+                    plannerMoneyService.recomputeAllAccountBalancesForFirm(fId);
                 }
             }
 
@@ -2608,6 +2732,9 @@ public class BackupService {
                                     .color(g.getColor())
                                     .notes(g.getNotes())
                                     .tags(g.getTags())
+                                    .frequency(g.getFrequency())
+                                    .daysOfWeek(g.getDaysOfWeek())
+                                    .archived(g.isArchived())
                                     .build();
                             goalToUse = goalRepo.save(newGoal);
                         }
@@ -2617,59 +2744,6 @@ public class BackupService {
                         if (g.getId() != null) {
                             oldToNewGoalMap.put(g.getId(), goalToUse.getId());
                         }
-                    }
-                }
-            }
-
-            // 10.2 Savings
-            if (backup.getSavings() != null) {
-                for (SavingRecord sav : backup.getSavings()) {
-                    Long oldFid = sav.getFirmId() != null ? sav.getFirmId() : -1L;
-                    boolean shouldImport = oldToNewFirmIdMap.containsKey(oldFid);
-                    if (shouldImport) {
-                        Long mappedFirmId = oldToNewFirmIdMap.get(oldFid);
-                        Long mappedTargetEntityId = getMappedTargetEntityId(backupSourceId, sav.getId(), "SAVING",
-                                mappedFirmId);
-                        SavingRecord savToUse = null;
-
-                        if (!isFirmNewlyCreated(mappedFirmId)) {
-                            if (mappedTargetEntityId != null) {
-                                savToUse = savingRepo.findByIdAndFirmId(mappedTargetEntityId, mappedFirmId)
-                                        .orElse(null);
-                            }
-                            if (savToUse == null && Objects.equals(oldFid, mappedFirmId) && sav.getId() != null) {
-                                if (isTargetEntityAvailable(claimedTargetEntitiesByType, "SAVING", sav.getId())) {
-                                    savToUse = savingRepo.findByIdAndFirmId(sav.getId(), mappedFirmId).orElse(null);
-                                }
-                            }
-                            if (savToUse == null && sav.getSavingDate() != null && sav.getAmount() != null) {
-                                SavingRecord cand = savingRepo.findFirstByFirmIdAndSavingDateAndAmount(mappedFirmId,
-                                        sav.getSavingDate(), sav.getAmount()).orElse(null);
-                                if (cand != null
-                                        && isTargetEntityAvailable(claimedTargetEntitiesByType, "SAVING",
-                                                cand.getId())) {
-                                    savToUse = cand;
-                                }
-                            }
-                        }
-
-                        if (savToUse == null) {
-                            Long mappedGoalId = (sav.getGoalId() != null) ? oldToNewGoalMap.get(sav.getGoalId()) : null;
-                            SavingRecord newSav = SavingRecord.builder()
-                                    .firmId(mappedFirmId)
-                                    .title(sav.getTitle())
-                                    .amount(sav.getAmount())
-                                    .category(sav.getCategory())
-                                    .savingDate(sav.getSavingDate())
-                                    .paymentMode(sav.getPaymentMode())
-                                    .goalId(mappedGoalId)
-                                    .notes(sav.getNotes())
-                                    .tags(sav.getTags())
-                                    .build();
-                            savToUse = savingRepo.save(newSav);
-                        }
-                        recordEntityMapping(backupSourceId, sav.getId(), "SAVING", mappedFirmId, savToUse.getId());
-                        markTargetEntityClaimed(claimedTargetEntitiesByType, "SAVING", savToUse.getId());
                     }
                 }
             }
@@ -4135,9 +4209,11 @@ public class BackupService {
             employeeRepo.deleteAllInBatch();
 
             goalLogRepo.deleteAllInBatch();
-            savingRepo.deleteAllInBatch();
             goalRepo.deleteAllInBatch();
-            expenseRepo.deleteAllInBatch();
+            if (plannerAccountValuationRepo != null) plannerAccountValuationRepo.deleteAllInBatch();
+            if (plannerTransactionRepo != null) plannerTransactionRepo.deleteAllInBatch();
+            if (plannerRecurringRuleRepo != null) plannerRecurringRuleRepo.deleteAllInBatch();
+            if (plannerAccountRepo != null) plannerAccountRepo.deleteAllInBatch();
             reminderRepo.deleteAllInBatch();
             notificationRepo.deleteAllInBatch();
             notificationPreferenceRepo.deleteAllInBatch();

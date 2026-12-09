@@ -45,8 +45,6 @@ class BackupSelectiveImportTest {
     @Mock
     private NoteRepository noteRepo;
     @Mock
-    private ExpenseRepository expenseRepo;
-    @Mock
     private EmployeeRepository employeeRepo;
     @Mock
     private AttendanceRecordRepository attendanceRecordRepo;
@@ -74,8 +72,6 @@ class BackupSelectiveImportTest {
     private SalesReturnRepository salesReturnRepo;
     @Mock
     private SalesReturnItemRepository salesReturnItemRepo;
-    @Mock
-    private SavingRepository savingRepo;
     @Mock
     private GoalRepository goalRepo;
     @Mock

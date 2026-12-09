@@ -1,49 +1,51 @@
 package com.billing.simple.billsoft.controllers;
 
 import com.billing.simple.billsoft.entities.Reminder;
+import com.billing.simple.billsoft.security.TenantContext;
+import com.billing.simple.billsoft.security.TenantSecurityException;
 import com.billing.simple.billsoft.service.ReminderService;
+import com.billing.simple.billsoft.service.UowTrackingService;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/reminders")
 public class ReminderController {
     private final ReminderService reminderService;
 
-    @org.springframework.beans.factory.annotation.Autowired(required = false)
-    private com.billing.simple.billsoft.service.UowTrackingService uowTrackingService;
+    @Autowired(required = false)
+    private UowTrackingService uowTrackingService;
 
     public ReminderController(ReminderService reminderService) {
         this.reminderService = reminderService;
     }
 
     @GetMapping
-    public List<Reminder> listAll(@RequestParam(value = "firmId", required = false) Long firmId,
-                                  @RequestHeader(value = "X-Firm-Id", required = false) Long firmIdHeader) {
-        Long authoritativeFirmId = com.billing.simple.billsoft.security.TenantContext.getCurrentFirmId();
-        if (authoritativeFirmId != null) {
-            return reminderService.getByFirm(authoritativeFirmId);
-        }
-        return java.util.Collections.emptyList();
+    public List<Reminder> listAll() {
+        Long firmId = TenantContext.getCurrentFirmId();
+        return reminderService.getByFirm(firmId);
     }
 
     @GetMapping("/firm/{firmId}")
     public List<Reminder> listByFirm(@PathVariable Long firmId) {
-        Long authoritativeFirmId = com.billing.simple.billsoft.security.TenantContext.getCurrentFirmId();
-        if (authoritativeFirmId == null || !authoritativeFirmId.equals(firmId)) {
-            throw new com.billing.simple.billsoft.security.TenantSecurityException("Cross-firm access prohibited");
+        Long authFirmId = TenantContext.getCurrentFirmId();
+        if (authFirmId == null || !authFirmId.equals(firmId)) {
+            throw new TenantSecurityException("Cross-firm access prohibited");
         }
-        return reminderService.getByFirm(firmId);
+        return reminderService.getByFirm(authFirmId);
     }
 
     @GetMapping("/firm/{firmId}/active")
     public List<Reminder> listActiveByFirm(@PathVariable Long firmId) {
-        Long authoritativeFirmId = com.billing.simple.billsoft.security.TenantContext.getCurrentFirmId();
-        if (authoritativeFirmId == null || !authoritativeFirmId.equals(firmId)) {
-            throw new com.billing.simple.billsoft.security.TenantSecurityException("Cross-firm access prohibited");
+        Long authFirmId = TenantContext.getCurrentFirmId();
+        if (authFirmId == null || !authFirmId.equals(firmId)) {
+            throw new TenantSecurityException("Cross-firm access prohibited");
         }
-        return reminderService.getActiveByFirm(firmId);
+        return reminderService.getActiveByFirm(authFirmId);
     }
 
     @PostMapping
@@ -51,8 +53,7 @@ public class ReminderController {
         Reminder saved = reminderService.create(reminder);
         if (uowTrackingService != null && saved != null) {
             uowTrackingService.recordCompletedOperation("REMINDER_CREATE", saved.getFirmId(),
-                    com.billing.simple.billsoft.security.TenantContext.getCurrentEmployeeId(),
-                    "REMINDER", String.valueOf(saved.getId()), null);
+                    TenantContext.getCurrentEmployeeId(), "REMINDER", String.valueOf(saved.getId()), null);
         }
         return saved;
     }
@@ -62,10 +63,23 @@ public class ReminderController {
         return reminderService.update(id, reminder);
     }
 
+    @PutMapping("/{id}/move")
+    public Reminder move(@PathVariable Long id, @RequestBody Map<String, Object> payload) {
+        String status = payload.get("status") != null ? payload.get("status").toString() : "TO_DO";
+        Integer sortOrder = payload.get("sortOrder") != null
+                ? Integer.valueOf(payload.get("sortOrder").toString())
+                : null;
+        return reminderService.moveTask(id, status, sortOrder);
+    }
+
+    @PostMapping("/{id}/archive")
+    public Reminder archive(@PathVariable Long id, @RequestParam(defaultValue = "true") boolean archived) {
+        return reminderService.setArchived(id, archived);
+    }
+
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(@PathVariable Long id) {
-        boolean deleted = reminderService.delete(id);
-        return deleted ? ResponseEntity.ok().build() : ResponseEntity.notFound().build();
+        return reminderService.delete(id) ? ResponseEntity.ok().build() : ResponseEntity.notFound().build();
     }
 
     @RequestMapping(value = "/{id}/done", method = {RequestMethod.PUT, RequestMethod.PATCH, RequestMethod.POST})

@@ -59,8 +59,6 @@ public class IdempotentBackupRestorePhaseATest {
     @Autowired
     private NoteRepository noteRepo;
     @Autowired
-    private ExpenseRepository expenseRepo;
-    @Autowired
     private EmployeeRepository employeeRepo;
     @Autowired
     private AttendanceRecordRepository attendanceRecordRepo;
@@ -78,8 +76,6 @@ public class IdempotentBackupRestorePhaseATest {
     private BusinessLetterRepository businessLetterRepo;
     @Autowired
     private NotificationRepository notificationRepo;
-    @Autowired
-    private SavingRepository savingRepo;
     @Autowired
     private GoalRepository goalRepo;
     @Autowired
@@ -246,13 +242,6 @@ public class IdempotentBackupRestorePhaseATest {
         advanceRepo.save(adv);
 
         // 1 Expense, 1 Reminder, 1 Note, 1 Goal, 1 Saving
-        Expense exp1 = Expense.builder()
-                .firmId(firmId)
-                .title("Office Internet")
-                .amount(new BigDecimal("1500.00"))
-                .expenseDate(LocalDate.of(2026, 9, 18))
-                .build();
-        expenseRepo.save(exp1);
 
         Reminder rem1 = Reminder.builder()
                 .firmId(firmId)
@@ -273,20 +262,12 @@ public class IdempotentBackupRestorePhaseATest {
         Goal goal1 = Goal.builder()
                 .firmId(firmId)
                 .title("Q3 Revenue Target")
-                .goalType(GoalType.SAVINGS_TARGET)
+                .goalType(GoalType.GOAL)
                 .targetValue(new BigDecimal("1000000.00"))
                 .currentValue(new BigDecimal("250000.00"))
                 .build();
         goal1 = goalRepo.save(goal1);
 
-        SavingRecord sav1 = SavingRecord.builder()
-                .firmId(firmId)
-                .goalId(goal1.getId())
-                .title("Reserve Fund Deposit")
-                .amount(new BigDecimal("50000.00"))
-                .savingDate(LocalDate.of(2026, 9, 20))
-                .build();
-        savingRepo.save(sav1);
 
         // ── 2. Export Backup B ──
         BackupDTO backupB = backupService.exportData(firmId);
@@ -304,7 +285,6 @@ public class IdempotentBackupRestorePhaseATest {
         long pmtCount1 = invoicePaymentRepo.findByFirmIdOrderByPaymentDateDescIdDesc(firmId).size();
         long poCount1 = purchaseOrderRepo.findByFirmIdOrderByPoDateDescIdDesc(firmId).size();
         long empCount1 = employeeRepo.findByFirmId(firmId).size();
-        long expCount1 = expenseRepo.countByFirmId(firmId);
         long retCount1 = salesReturnRepo.findByFirmIdOrderByReturnDateDescIdDesc(firmId).size();
 
         BigDecimal totalInvoiced1 = invoiceRepo.findAllByFirmId(firmId).stream().map(Invoice::getTotalAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -317,7 +297,6 @@ public class IdempotentBackupRestorePhaseATest {
         assertEquals(1, pmtCount1, "Payments after 1x must be 1");
         assertEquals(1, poCount1, "POs after 1x must be 1");
         assertEquals(1, empCount1, "Employees after 1x must be 1");
-        assertEquals(1, expCount1, "Expenses after 1x must be 1");
         assertEquals(1, retCount1, "Returns after 1x must be 1");
         assertEquals(new BigDecimal("19500.00"), totalInvoiced1, "Total invoiced after 1x must be ₹19,500.00");
         assertEquals(new BigDecimal("10000.00"), totalPaid1, "Total paid after 1x must be ₹10,000.00");
@@ -332,7 +311,6 @@ public class IdempotentBackupRestorePhaseATest {
         long pmtCount2 = invoicePaymentRepo.findByFirmIdOrderByPaymentDateDescIdDesc(firmId).size();
         long poCount2 = purchaseOrderRepo.findByFirmIdOrderByPoDateDescIdDesc(firmId).size();
         long empCount2 = employeeRepo.findByFirmId(firmId).size();
-        long expCount2 = expenseRepo.countByFirmId(firmId);
         long retCount2 = salesReturnRepo.findByFirmIdOrderByReturnDateDescIdDesc(firmId).size();
 
         BigDecimal totalInvoiced2 = invoiceRepo.findAllByFirmId(firmId).stream().map(Invoice::getTotalAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -345,7 +323,6 @@ public class IdempotentBackupRestorePhaseATest {
         assertEquals(pmtCount1, pmtCount2, "Payment count must remain strictly invariant after 2x restore");
         assertEquals(poCount1, poCount2, "PO count must remain strictly invariant after 2x restore");
         assertEquals(empCount1, empCount2, "Employee count must remain strictly invariant after 2x restore");
-        assertEquals(expCount1, expCount2, "Expense count must remain strictly invariant after 2x restore");
         assertEquals(retCount1, retCount2, "Return count must remain strictly invariant after 2x restore");
         assertEquals(totalInvoiced1, totalInvoiced2, "Total invoiced amount must remain strictly invariant after 2x restore");
         assertEquals(totalPaid1, totalPaid2, "Total paid amount must remain strictly invariant after 2x restore");
@@ -853,32 +830,17 @@ public class IdempotentBackupRestorePhaseATest {
         noteRepo.save(note);
 
         // 12. Expense
-        Expense exp = Expense.builder()
-                .firmId(firmId)
-                .title("Omni Expense")
-                .amount(new BigDecimal("250.00"))
-                .expenseDate(LocalDate.now())
-                .build();
-        expenseRepo.save(exp);
 
         // 13. Goal
         Goal goal = Goal.builder()
                 .firmId(firmId)
                 .title("Omni Goal")
-                .goalType(GoalType.SAVINGS_TARGET)
+                .goalType(GoalType.GOAL)
                 .targetValue(new BigDecimal("10000.00"))
                 .build();
         goal = goalRepo.save(goal);
 
         // 14. Saving
-        SavingRecord sav = SavingRecord.builder()
-                .firmId(firmId)
-                .goalId(goal.getId())
-                .title("Omni Saving")
-                .amount(new BigDecimal("2000.00"))
-                .savingDate(LocalDate.now())
-                .build();
-        savingRepo.save(sav);
 
         // 15. Goal Log
         GoalLog gl = GoalLog.builder()
@@ -998,9 +960,7 @@ public class IdempotentBackupRestorePhaseATest {
         assertEquals(1, partyPaymentRepo.findByFirmIdOrderByPaymentDateDescIdDesc(firmId).size(), "PartyPayment count = 1");
         assertEquals(1, reminderRepo.findByFirmId(firmId).size(), "Reminder count = 1");
         assertEquals(1, noteRepo.findByFirmId(firmId).size(), "Note count = 1");
-        assertEquals(1, expenseRepo.countByFirmId(firmId), "Expense count = 1");
         assertEquals(1, goalRepo.findByFirmIdOrderByCreatedAtDesc(firmId).size(), "Goal count = 1");
-        assertEquals(1, savingRepo.findByFirmIdOrderBySavingDateDescIdDesc(firmId).size(), "Saving count = 1");
         assertEquals(1, goalLogRepo.findByFirmIdOrderByLogDateAscCreatedAtAsc(firmId).size(), "GoalLog count = 1");
         assertEquals(1, employeeRepo.findByFirmId(firmId).size(), "Employee count = 1");
         assertEquals(1, attendanceRecordRepo.count(), "Attendance count = 1");

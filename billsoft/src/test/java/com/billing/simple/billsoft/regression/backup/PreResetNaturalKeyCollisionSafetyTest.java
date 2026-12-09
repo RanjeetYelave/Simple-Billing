@@ -39,9 +39,9 @@ public class PreResetNaturalKeyCollisionSafetyTest {
     @Autowired
     private InvoicePaymentRepository invoicePaymentRepo;
     @Autowired
-    private ExpenseRepository expenseRepo;
+    private PlannerAccountRepository plannerAccountRepo;
     @Autowired
-    private SavingRepository savingRepo;
+    private PlannerTransactionRepository plannerTxnRepo;
     @Autowired
     private ReminderRepository reminderRepo;
     @Autowired
@@ -64,100 +64,6 @@ public class PreResetNaturalKeyCollisionSafetyTest {
     @BeforeEach
     void setupCleanDatabase() {
         backupService.factoryReset();
-    }
-
-    @Test
-    @DisplayName("1. Expenses: Two legitimate distinct expenses with identical firm, date, amount, category survive restore and repeat imports")
-    public void testCoexistingIdenticalExpensesSurviveRestore() {
-        FirmDetails firm = new FirmDetails();
-        firm.setFirmName("Expense Collision Test Firm");
-        firm = firmDetailsRepo.save(firm);
-        Long fid = firm.getId();
-
-        // Create 2 distinct legitimate expenses for the same date, amount, category (e.g. two ₹500 taxi rides or lunch bills)
-        Expense exp1 = Expense.builder()
-                .firmId(fid)
-                .title("Taxi Receipt Morning")
-                .expenseDate(LocalDate.of(2026, 9, 29))
-                .amount(new BigDecimal("500.00"))
-                .category("Travel")
-                .notes("Morning commute")
-                .build();
-        exp1 = expenseRepo.save(exp1);
-
-        Expense exp2 = Expense.builder()
-                .firmId(fid)
-                .title("Taxi Receipt Evening")
-                .expenseDate(LocalDate.of(2026, 9, 29))
-                .amount(new BigDecimal("500.00"))
-                .category("Travel")
-                .notes("Evening return")
-                .build();
-        exp2 = expenseRepo.save(exp2);
-
-        assertEquals(2, expenseRepo.findByFirmIdOrderByExpenseDateDescIdDesc(fid).size());
-
-        // Export backup
-        BackupDTO backup = backupService.exportData(fid);
-        assertEquals(2, backup.getExpenses().size());
-
-        // Wipe and restore
-        backupService.factoryReset();
-        assertEquals(0, expenseRepo.findAll().size());
-
-        // Restore once
-        backupService.importData(backup, null, true);
-        List<Expense> restored1 = expenseRepo.findAll();
-        assertEquals(2, restored1.size(), "Both distinct expenses must survive the first restore without collapsing");
-
-        // Repeated restore (10 times)
-        for (int i = 0; i < 10; i++) {
-            backupService.importData(backup, null, true);
-        }
-        List<Expense> restored10 = expenseRepo.findAll();
-        assertEquals(2, restored10.size(), "Repeated restores must be idempotent and keep exactly 2 expenses");
-    }
-
-    @Test
-    @DisplayName("2. Savings: Two legitimate distinct savings with identical firm, date, amount survive restore")
-    public void testCoexistingIdenticalSavingsSurviveRestore() {
-        FirmDetails firm = new FirmDetails();
-        firm.setFirmName("Savings Collision Test Firm");
-        firm = firmDetailsRepo.save(firm);
-        Long fid = firm.getId();
-
-        SavingRecord s1 = SavingRecord.builder()
-                .firmId(fid)
-                .title("Recurring Deposit 1")
-                .savingDate(LocalDate.of(2026, 9, 29))
-                .amount(new BigDecimal("1000.00"))
-                .category("Bank")
-                .build();
-        savingRepo.save(s1);
-
-        SavingRecord s2 = SavingRecord.builder()
-                .firmId(fid)
-                .title("Recurring Deposit 2")
-                .savingDate(LocalDate.of(2026, 9, 29))
-                .amount(new BigDecimal("1000.00"))
-                .category("Bank")
-                .build();
-        savingRepo.save(s2);
-
-        assertEquals(2, savingRepo.findByFirmIdOrderBySavingDateDescIdDesc(fid).size());
-
-        BackupDTO backup = backupService.exportData(fid);
-        assertEquals(2, backup.getSavings().size());
-
-        backupService.factoryReset();
-        backupService.importData(backup, null, true);
-
-        assertEquals(2, savingRepo.findAll().size(), "Both savings records must survive restore");
-
-        for (int i = 0; i < 5; i++) {
-            backupService.importData(backup, null, true);
-        }
-        assertEquals(2, savingRepo.findAll().size(), "Repeated imports must remain exactly 2");
     }
 
     @Test
@@ -327,40 +233,28 @@ public class PreResetNaturalKeyCollisionSafetyTest {
         firm = firmDetailsRepo.save(firm);
         Long fid = firm.getId();
 
-        // Create Entity X (Expense X)
-        Expense expX = Expense.builder()
-                .firmId(fid)
-                .title("Expense X")
-                .expenseDate(LocalDate.of(2026, 9, 29))
-                .amount(new BigDecimal("750.00"))
-                .category("Office Supplies")
-                .notes("Original X")
-                .build();
-        expX = expenseRepo.save(expX);
+        PlannerAccount acc = plannerAccountRepo.save(PlannerAccount.builder()
+                .firmId(fid).name("Cash").accountType("CASH")
+                .openingBalance(new BigDecimal("5000.00")).calculatedBalance(new BigDecimal("5000.00")).build());
+        plannerTxnRepo.save(PlannerTransaction.builder()
+                .firmId(fid).type("EXPENSE").title("Expense X")
+                .transactionDate(LocalDate.of(2026, 9, 29)).amount(new BigDecimal("750.00"))
+                .category("Office Supplies").accountId(acc.getId()).notes("Original X").build());
 
         BackupDTO backup = backupService.exportData(fid);
 
-        // Now create a legitimate distinct Entity Y in the live DB with identical Tier-3 keys (date, amount, category)
-        Expense expY = Expense.builder()
-                .firmId(fid)
-                .title("Expense Y")
-                .expenseDate(LocalDate.of(2026, 9, 29))
-                .amount(new BigDecimal("750.00"))
-                .category("Office Supplies")
-                .notes("Newly created live Y")
-                .build();
-        expY = expenseRepo.save(expY);
+        PlannerTransaction expY = plannerTxnRepo.save(PlannerTransaction.builder()
+                .firmId(fid).type("EXPENSE").title("Expense Y")
+                .transactionDate(LocalDate.of(2026, 9, 29)).amount(new BigDecimal("750.00"))
+                .category("Office Supplies").accountId(acc.getId()).notes("Newly created live Y").build());
 
-        assertEquals(2, expenseRepo.findAll().size(), "Live DB has X and Y before import");
-
-        // Import the backup containing X
+        assertEquals(2, plannerTxnRepo.findAll().size(), "Live DB has X and Y before import");
         backupService.importData(backup, fid, true);
 
-        List<Expense> allExp = expenseRepo.findAll();
-        assertEquals(2, allExp.size(), "X must resolve to X via Tier-1/mapping without touching Y or duplicating X");
+        List<PlannerTransaction> allExp = plannerTxnRepo.findAll();
+        assertEquals(2, allExp.size(), "X must resolve to X without touching Y or duplicating X");
 
-        // Verify Y is untouched
-        Expense liveY = expenseRepo.findById(expY.getId()).orElse(null);
+        PlannerTransaction liveY = plannerTxnRepo.findById(expY.getId()).orElse(null);
         assertNotNull(liveY);
         assertEquals("Expense Y", liveY.getTitle());
         assertEquals("Newly created live Y", liveY.getNotes());
@@ -440,10 +334,13 @@ public class PreResetNaturalKeyCollisionSafetyTest {
         cA.setPhone("9000000000");
         customerRepo.save(cA);
 
-        Expense expA = Expense.builder().firmId(fAId).title("Office Rent").expenseDate(LocalDate.of(2026, 9, 29)).amount(new BigDecimal("15000.00")).category("Rent").build();
-        expenseRepo.save(expA);
+        PlannerAccount accA = plannerAccountRepo.save(PlannerAccount.builder()
+                .firmId(fAId).name("Cash A").accountType("CASH")
+                .openingBalance(new BigDecimal("20000.00")).calculatedBalance(new BigDecimal("20000.00")).build());
+        plannerTxnRepo.save(PlannerTransaction.builder().firmId(fAId).type("EXPENSE").title("Office Rent")
+                .transactionDate(LocalDate.of(2026, 9, 29)).amount(new BigDecimal("15000.00"))
+                .category("Rent").accountId(accA.getId()).build());
 
-        // Firm B
         FirmDetails firmB = new FirmDetails();
         firmB.setFirmName("Firm Beta Safety");
         firmB.setGstin("27BBBBB0000B1Z5");
@@ -452,37 +349,37 @@ public class PreResetNaturalKeyCollisionSafetyTest {
 
         Customer cB = new Customer();
         cB.setFirmId(fBId);
-        cB.setName("Common Client Name"); // Identical name & phone in Firm B
+        cB.setName("Common Client Name");
         cB.setPhone("9000000000");
         customerRepo.save(cB);
 
-        Expense expB = Expense.builder().firmId(fBId).title("Office Rent").expenseDate(LocalDate.of(2026, 9, 29)).amount(new BigDecimal("15000.00")).category("Rent").build();
-        expenseRepo.save(expB);
+        PlannerAccount accB = plannerAccountRepo.save(PlannerAccount.builder()
+                .firmId(fBId).name("Cash B").accountType("CASH")
+                .openingBalance(new BigDecimal("20000.00")).calculatedBalance(new BigDecimal("20000.00")).build());
+        plannerTxnRepo.save(PlannerTransaction.builder().firmId(fBId).type("EXPENSE").title("Office Rent")
+                .transactionDate(LocalDate.of(2026, 9, 29)).amount(new BigDecimal("15000.00"))
+                .category("Rent").accountId(accB.getId()).build());
 
-        // Export system backup with all firms
         BackupDTO fullBackup = backupService.exportAllData();
         assertEquals(2, fullBackup.getCustomers().size());
-        assertEquals(2, fullBackup.getExpenses().size());
+        assertEquals(2, fullBackup.getPlannerTransactions().size());
 
-        // Factory reset
         backupService.factoryReset();
         assertEquals(0, customerRepo.findAll().size());
-        assertEquals(0, expenseRepo.findAll().size());
+        assertEquals(0, plannerTxnRepo.findAll().size());
 
-        // Restore full backup 5 times
         for (int i = 0; i < 5; i++) {
             backupService.importData(fullBackup, null, true);
         }
 
-        // Verify total and firm-scoped counts
         assertEquals(2, firmDetailsRepo.findAll().size(), "Both firms must exist");
         assertEquals(2, customerRepo.findAll().size(), "Both customers must exist across the 2 firms");
-        assertEquals(2, expenseRepo.findAll().size(), "Both expenses must exist across the 2 firms");
+        assertEquals(2, plannerTxnRepo.findAll().size(), "Both transactions must exist across the 2 firms");
 
         List<FirmDetails> restoredFirms = firmDetailsRepo.findAll();
         for (FirmDetails f : restoredFirms) {
             assertEquals(1, customerRepo.findByFirmIdOrderByNameAsc(f.getId()).size(), "Each firm must have exactly 1 customer");
-            assertEquals(1, expenseRepo.findByFirmIdOrderByExpenseDateDescIdDesc(f.getId()).size(), "Each firm must have exactly 1 expense");
+            assertEquals(1, plannerTxnRepo.findByFirmIdOrderByTransactionDateDescIdDesc(f.getId()).size(), "Each firm must have exactly 1 transaction");
         }
     }
 }

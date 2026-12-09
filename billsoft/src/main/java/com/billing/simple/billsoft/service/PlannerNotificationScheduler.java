@@ -4,6 +4,11 @@ import com.billing.simple.billsoft.dto.NotificationRequest;
 import com.billing.simple.billsoft.entities.*;
 import com.billing.simple.billsoft.repo.*;
 import com.billing.simple.billsoft.repositories.PurchaseOrderRepository;
+import com.billing.simple.billsoft.telegram.entities.TelegramAuthorizedUser;
+import com.billing.simple.billsoft.telegram.repo.TelegramAuthorizedUserRepository;
+import com.billing.simple.billsoft.telegram.client.TelegramApiClient;
+import com.billing.simple.billsoft.telegram.service.TelegramPollerService;
+import com.billing.simple.billsoft.telegram.service.TelegramSecurityManager;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -42,6 +47,18 @@ public class PlannerNotificationScheduler {
     @Autowired
     private PurchaseOrderRepository purchaseOrderRepository;
 
+    @Autowired(required = false)
+    private TelegramAuthorizedUserRepository telegramUserRepo;
+
+    @Autowired(required = false)
+    private TelegramSecurityManager telegramSecurityManager;
+
+    @Autowired(required = false)
+    private TelegramPollerService telegramPollerService;
+
+    @Autowired(required = false)
+    private TelegramApiClient telegramApiClient;
+
     @Scheduled(fixedDelayString = "${app.planner.schedule.due-items-ms:10000}", initialDelayString = "${app.planner.schedule.initial-delay-ms:10000}")
     @Transactional
     public void checkDuePlannerItems() {
@@ -70,15 +87,47 @@ public class PlannerNotificationScheduler {
                         .sender("System (Planner)")
                         .primaryActionLabel("Open in Planner")
                         .primaryActionType(NotificationActionType.NAVIGATE)
-                        .primaryActionTarget("{\"page\":\"planner\",\"plannerTab\":\"board\"}")
+                        .primaryActionTarget("{\"page\":\"planner\",\"plannerTab\":\"tasks\",\"recordId\":" + item.getId() + ",\"recordType\":\"" + ("task".equalsIgnoreCase(item.getType()) ? "task" : "reminder") + "\"}")
                         .secondaryActionLabel("Mark Done")
                         .secondaryActionType(NotificationActionType.API_ACTION)
                         .secondaryActionTarget("MARK_TASK_DONE")
                         .build());
             }
 
+            forwardDueItemToTelegram(item, firmId, typeStr);
+
             item.setInboxNotified(true);
             reminderRepository.save(item);
+        }
+    }
+
+    private void forwardDueItemToTelegram(Reminder item, Long firmId, String typeStr) {
+        if (telegramUserRepo == null || telegramSecurityManager == null || telegramPollerService == null || telegramApiClient == null) {
+            return;
+        }
+        String botToken = telegramPollerService.resolveRawBotToken();
+        if (botToken == null || botToken.isBlank()) {
+            return;
+        }
+        String dueText = item.getDueDate() != null ? item.getDueDate().toString().replace("T", " ") : "Now";
+        String msg = "⏰ *Planner " + typeStr + " Due* (Firm #" + firmId + ")\n"
+                + "• *" + (item.getTitle() != null ? item.getTitle() : "Untitled") + "*\n"
+                + "• Due: `" + dueText + "`";
+        for (TelegramAuthorizedUser user : telegramUserRepo.findAll()) {
+            if (!"ACTIVE".equalsIgnoreCase(user.getStatus())) {
+                continue;
+            }
+            if (!user.isPlannerNotificationsEnabled() || user.getUserId() == null) {
+                continue;
+            }
+            if (!telegramSecurityManager.isFirmAuthorized(user.getUserId(), firmId)) {
+                continue;
+            }
+            try {
+                telegramApiClient.sendMessage(botToken, user.getUserId(), msg, "Markdown", null);
+            } catch (Exception ignored) {
+                // Best-effort delivery; do not fail inbox notification persistence
+            }
         }
     }
 

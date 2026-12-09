@@ -217,7 +217,7 @@ public class BusinessStatisticsService {
                 "SELECT COUNT(p) FROM PartyPayment p WHERE (:fid IS NULL OR p.firmId = :fid) AND p.createdAt >= :s AND p.createdAt < :e",
                 firmId, start, end, Map.of()));
         putIfPositive(m, "EXPENSE_RECORD", countQuery(
-                "SELECT COUNT(ex) FROM Expense ex WHERE (:fid IS NULL OR ex.firmId = :fid) AND ex.createdAt >= :s AND ex.createdAt < :e",
+                "SELECT COUNT(ex) FROM PlannerTransaction ex WHERE ex.type = 'EXPENSE' AND (:fid IS NULL OR ex.firmId = :fid) AND ex.createdAt >= :s AND ex.createdAt < :e",
                 firmId, start, end, Map.of()));
         putIfPositive(m, "CUSTOMER_CREATE", countQuery(
                 "SELECT COUNT(c) FROM Customer c WHERE (:fid IS NULL OR c.firmId = :fid) AND c.createdAt >= :s AND c.createdAt < :e",
@@ -447,10 +447,10 @@ public class BusinessStatisticsService {
                 "SELECT COALESCE(SUM(p.amount), 0) FROM PartyPayment p WHERE (:fid IS NULL OR p.firmId = :fid) AND p.createdAt >= :s AND p.createdAt < :e",
                 firmId, start, end, Map.of());
         long expensesCount = countQuery(
-                "SELECT COUNT(ex) FROM Expense ex WHERE (:fid IS NULL OR ex.firmId = :fid) AND ex.createdAt >= :s AND ex.createdAt < :e",
+                "SELECT COUNT(ex) FROM PlannerTransaction ex WHERE ex.type = 'EXPENSE' AND (:fid IS NULL OR ex.firmId = :fid) AND ex.createdAt >= :s AND ex.createdAt < :e",
                 firmId, start, end, Map.of());
         BigDecimal expensesTotal = sumQuery(
-                "SELECT COALESCE(SUM(ex.amount), 0) FROM Expense ex WHERE (:fid IS NULL OR ex.firmId = :fid) AND ex.createdAt >= :s AND ex.createdAt < :e",
+                "SELECT COALESCE(SUM(ex.amount), 0) FROM PlannerTransaction ex WHERE ex.type = 'EXPENSE' AND (:fid IS NULL OR ex.firmId = :fid) AND ex.createdAt >= :s AND ex.createdAt < :e",
                 firmId, start, end, Map.of());
 
         BigDecimal totalBilledAllTime = em.createQuery(

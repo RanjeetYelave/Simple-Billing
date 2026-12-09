@@ -989,6 +989,16 @@ const API = {
       const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
       return API._ensureFirmReady().then(() => API._json(`/api/reminders/${id}/done`, { method: 'PUT', headers }));
     },
+    move: (id, status, sortOrder, firmIdOverride) => {
+      const fid = firmIdOverride || API.firmId;
+      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
+      return API._ensureFirmReady().then(() => API._json(`/api/reminders/${id}/move`, { method: 'PUT', headers, body: { status, sortOrder } }));
+    },
+    archive: (id, archived = true, firmIdOverride) => {
+      const fid = firmIdOverride || API.firmId;
+      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
+      return API._ensureFirmReady().then(() => API._json(API._qs(`/api/reminders/${id}/archive`, { archived }), { method: 'POST', headers }));
+    },
   },
 
   // ── Notes ──
@@ -1016,105 +1026,98 @@ const API = {
     },
   },
 
-  // ── Expenses ──
-  expenses: {
-    list: (params = {}, firmIdOverride) => {
-      const fid = firmIdOverride || (typeof params === 'object' && params && params.firmId) || API.firmId;
-      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
-      return API._ensureFirmReady().then(() => {
-        const q = typeof params === 'object' && params !== null ? params : {};
-        return API._json(API._qs('/api/expenses', q), { headers });
-      });
-    },
-    listByFirm: (firmId) => API._json(`/api/expenses/firm/${firmId}`, { headers: { 'X-Firm-Id': String(firmId) } }),
-    create: (data, firmIdOverride) => {
-      const fid = firmIdOverride || (data && data.firmId) || API.firmId;
-      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
-      return API._ensureFirmReady().then(() => API._json('/api/expenses', { method: 'POST', headers, body: { ...data, firmId: fid } }));
-    },
-    update: (id, data, firmIdOverride) => {
-      const fid = firmIdOverride || (data && data.firmId) || API.firmId;
-      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
-      return API._json(`/api/expenses/${id}`, { method: 'PUT', headers, body: data });
-    },
-    delete: (id, firmIdOverride) => {
+  // ── Planner Money (Accounts, Transactions, Transfers, Recurring, Valuations) ──
+  plannerMoney: {
+    accounts: (includeArchived = false, firmIdOverride) => {
       const fid = firmIdOverride || API.firmId;
       const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
-      return API._ensureFirmReady().then(() => API._request(`/api/expenses/${id}`, { method: 'DELETE', headers }));
+      return API._ensureFirmReady().then(() => API._json(API._qs('/api/planner/money/accounts', { includeArchived }), { headers }));
     },
-    summary: (firmIdOverride) => {
+    createAccount: (data, firmIdOverride) => {
       const fid = firmIdOverride || API.firmId;
       const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
-      return API._ensureFirmReady().then(() => API._json(API._qs('/api/expenses/summary'), { headers }));
+      return API._ensureFirmReady().then(() => API._json('/api/planner/money/accounts', { method: 'POST', headers, body: { ...data, firmId: fid } }));
     },
-    categories: (firmIdOverride) => {
+    updateAccount: (id, data, firmIdOverride) => {
       const fid = firmIdOverride || API.firmId;
       const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
-      return API._ensureFirmReady().then(() => API._json(API._qs('/api/expenses/categories'), { headers }));
+      return API._ensureFirmReady().then(() => API._json(`/api/planner/money/accounts/${id}`, { method: 'PUT', headers, body: data }));
     },
-    statementPdfUrl: (params = {}, firmIdOverride) => {
-      const fid = firmIdOverride || (typeof params === 'object' && params && params.firmId) || API.firmId;
-      const q = typeof params === 'object' && params !== null ? { ...params, firmId: fid } : { firmId: fid };
-      return API._qs('/api/expenses/statement/pdf', q);
+    archiveAccount: (id, archived = true, firmIdOverride) => {
+      const fid = firmIdOverride || API.firmId;
+      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
+      return API._ensureFirmReady().then(() => API._json(API._qs(`/api/planner/money/accounts/${id}/archive`, { archived }), { method: 'POST', headers }));
+    },
+    valuations: (accountId, firmIdOverride) => {
+      const fid = firmIdOverride || API.firmId;
+      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
+      return API._ensureFirmReady().then(() => API._json(`/api/planner/money/accounts/${accountId}/valuations`, { headers }));
+    },
+    recordValuation: (accountId, data, firmIdOverride) => {
+      const fid = firmIdOverride || API.firmId;
+      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
+      return API._ensureFirmReady().then(() => API._json(`/api/planner/money/accounts/${accountId}/valuations`, { method: 'POST', headers, body: data }));
+    },
+    transactions: (params = {}, firmIdOverride) => {
+      const fid = firmIdOverride || API.firmId;
+      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
+      return API._ensureFirmReady().then(() => API._json(API._qs('/api/planner/money/transactions', params || {}), { headers }));
+    },
+    createTransaction: (data, firmIdOverride) => {
+      const fid = firmIdOverride || API.firmId;
+      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
+      return API._ensureFirmReady().then(() => API._json('/api/planner/money/transactions', { method: 'POST', headers, body: { ...data, firmId: fid } }));
+    },
+    updateTransaction: (id, data, firmIdOverride) => {
+      const fid = firmIdOverride || API.firmId;
+      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
+      return API._ensureFirmReady().then(() => API._json(`/api/planner/money/transactions/${id}`, { method: 'PUT', headers, body: data }));
+    },
+    deleteTransaction: (id, firmIdOverride) => {
+      const fid = firmIdOverride || API.firmId;
+      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
+      return API._ensureFirmReady().then(() => API._request(`/api/planner/money/transactions/${id}`, { method: 'DELETE', headers }));
+    },
+    recurring: (firmIdOverride) => {
+      const fid = firmIdOverride || API.firmId;
+      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
+      return API._ensureFirmReady().then(() => API._json('/api/planner/money/recurring', { headers }));
+    },
+    createRecurring: (data, firmIdOverride) => {
+      const fid = firmIdOverride || API.firmId;
+      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
+      return API._ensureFirmReady().then(() => API._json('/api/planner/money/recurring', { method: 'POST', headers, body: { ...data, firmId: fid } }));
+    },
+    updateRecurring: (id, data, firmIdOverride) => {
+      const fid = firmIdOverride || API.firmId;
+      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
+      return API._ensureFirmReady().then(() => API._json(`/api/planner/money/recurring/${id}`, { method: 'PUT', headers, body: data }));
+    },
+    pauseRecurring: (id, paused = true, firmIdOverride) => {
+      const fid = firmIdOverride || API.firmId;
+      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
+      return API._ensureFirmReady().then(() => API._json(API._qs(`/api/planner/money/recurring/${id}/pause`, { paused }), { method: 'POST', headers }));
+    },
+    skipRecurring: (id, firmIdOverride) => {
+      const fid = firmIdOverride || API.firmId;
+      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
+      return API._ensureFirmReady().then(() => API._json(`/api/planner/money/recurring/${id}/skip`, { method: 'POST', headers }));
+    },
+    deleteRecurring: (id, firmIdOverride) => {
+      const fid = firmIdOverride || API.firmId;
+      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
+      return API._ensureFirmReady().then(() => API._request(`/api/planner/money/recurring/${id}`, { method: 'DELETE', headers }));
+    },
+    summary: (params = {}, firmIdOverride) => {
+      const fid = firmIdOverride || API.firmId;
+      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
+      return API._ensureFirmReady().then(() => API._json(API._qs('/api/planner/money/summary', params || {}), { headers }));
     },
     downloadStatementPdf: async (params = {}, firmIdOverride) => {
       await API._ensureFirmReady();
-      const fid = firmIdOverride || (typeof params === 'object' && params && params.firmId) || API.firmId;
-      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
-      const q = typeof params === 'object' && params !== null ? { ...params, firmId: fid } : { firmId: fid };
-      const res = await API._request(API._qs('/api/expenses/statement/pdf', q), { headers });
-      const blob = await res.blob();
-      return new Blob([blob], { type: 'application/pdf' });
-    },
-  },
-
-  // ── Savings Tracker ──
-  savings: {
-    list: (params = {}, firmIdOverride) => {
-      const fid = firmIdOverride || (typeof params === 'object' && params && params.firmId) || API.firmId;
-      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
-      return API._ensureFirmReady().then(() => {
-        const q = typeof params === 'object' && params !== null ? params : {};
-        return API._json(API._qs('/api/savings', q), { headers });
-      });
-    },
-    listByFirm: (firmId) => API._json(`/api/savings/firm/${firmId}`, { headers: { 'X-Firm-Id': String(firmId) } }),
-    create: (data, firmIdOverride) => {
-      const fid = firmIdOverride || (data && data.firmId) || API.firmId;
-      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
-      return API._ensureFirmReady().then(() => API._json('/api/savings', { method: 'POST', headers, body: { ...data, firmId: fid } }));
-    },
-    update: (id, data, firmIdOverride) => {
-      const fid = firmIdOverride || (data && data.firmId) || API.firmId;
-      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
-      return API._json(`/api/savings/${id}`, { method: 'PUT', headers, body: data });
-    },
-    delete: (id, firmIdOverride) => {
       const fid = firmIdOverride || API.firmId;
       const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
-      return API._ensureFirmReady().then(() => API._request(`/api/savings/${id}`, { method: 'DELETE', headers }));
-    },
-    summary: (firmIdOverride) => {
-      const fid = firmIdOverride || API.firmId;
-      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
-      return API._ensureFirmReady().then(() => API._json(API._qs('/api/savings/summary'), { headers }));
-    },
-    categories: (firmIdOverride) => {
-      const fid = firmIdOverride || API.firmId;
-      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
-      return API._ensureFirmReady().then(() => API._json(API._qs('/api/savings/categories'), { headers }));
-    },
-    ledgerPdfUrl: (params = {}, firmIdOverride) => {
-      const fid = firmIdOverride || (typeof params === 'object' && params && params.firmId) || API.firmId;
-      const q = typeof params === 'object' && params !== null ? { ...params, firmId: fid } : { firmId: fid };
-      return API._qs('/api/savings/ledger/pdf', q);
-    },
-    downloadLedgerPdf: async (params = {}, firmIdOverride) => {
-      await API._ensureFirmReady();
-      const fid = firmIdOverride || (typeof params === 'object' && params && params.firmId) || API.firmId;
-      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
-      const q = typeof params === 'object' && params !== null ? { ...params, firmId: fid } : { firmId: fid };
-      const res = await API._request(API._qs('/api/savings/ledger/pdf', q), { headers });
+      const res = await API._request(API._qs('/api/planner/money/statement/pdf', params || {}), { headers });
       const blob = await res.blob();
       return new Blob([blob], { type: 'application/pdf' });
     },
@@ -1136,19 +1139,16 @@ const API = {
     update: (id, data, firmIdOverride) => {
       const fid = firmIdOverride || (data && data.firmId) || API.firmId;
       const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
-      return API._json(`/api/goals/${id}`, { method: 'PUT', headers, body: data });
+      return API._ensureFirmReady().then(() => API._json(`/api/goals/${id}`, { method: 'PUT', headers, body: data }));
     },
+    pause: (id, paused = true) => API._json(API._qs(`/api/goals/${id}/pause`, { paused }), { method: 'POST' }),
+    archive: (id, archived = true) => API._json(API._qs(`/api/goals/${id}/archive`, { archived }), { method: 'POST' }),
     delete: (id, firmIdOverride) => {
       const fid = firmIdOverride || API.firmId;
       const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
       return API._ensureFirmReady().then(() => API._request(`/api/goals/${id}`, { method: 'DELETE', headers }));
     },
-    checkIn: (id) => API._json(`/api/goals/${id}/check-in`, { method: 'POST' }),
-    incrementStreak: (id, days = 1) => API._json(API._qs(`/api/goals/${id}/increment-streak`, { days }), { method: 'POST' }),
-    quickSaving: (id, amount = 1000, paymentMode = 'UPI', notes = 'Quick Goal Contribution') => API._json(`/api/goals/${id}/quick-saving`, { method: 'POST', body: { amount, paymentMode, notes } }),
-    deduct: (id, amount = 1000, paymentMode = 'UPI', notes = 'Goal Deduction / Withdrawal') => API._json(`/api/goals/${id}/deduct`, { method: 'POST', body: { amount, paymentMode, notes } }),
-    reconcile: (id, targetValue = 0, notes = '') => API._json(`/api/goals/${id}/reconcile`, { method: 'POST', body: { targetValue, notes } }),
-    getSavings: (id) => API._json(`/api/goals/${id}/savings`),
+    checkIn: (id, payload = null) => API._json(`/api/goals/${id}/check-in`, { method: 'POST', body: payload || {} }),
     getTimeline: (id) => API._json(`/api/goals/${id}/timeline`),
     increment: (id, payloadOrDelta = 1) => {
       if (typeof payloadOrDelta === 'object' && payloadOrDelta !== null) {
@@ -1156,7 +1156,7 @@ const API = {
       }
       return API._json(API._qs(`/api/goals/${id}/increment`, { delta: payloadOrDelta }), { method: 'POST' });
     },
-    reset: (id) => API._json(`/api/goals/${id}/reset`, { method: 'POST' }),
+    reset: (id, payload = null) => API._json(`/api/goals/${id}/reset`, { method: 'POST', body: payload || {} }),
   },
 
   // ── Firm (multi-row) ──

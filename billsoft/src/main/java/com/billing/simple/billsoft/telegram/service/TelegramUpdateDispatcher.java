@@ -43,6 +43,9 @@ public class TelegramUpdateDispatcher {
     private final InvoiceService invoiceService;
     private final InvoiceRepository invoiceRepository;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private TelegramPlannerHandler plannerHandler;
+
     // Line item staging during draft creation: draftId -> StagedItemState
     private final Map<Long, StagedItemState> stagedItems = new ConcurrentHashMap<>();
 
@@ -55,16 +58,16 @@ public class TelegramUpdateDispatcher {
             .compile("(?i)^saved?\\s+(\\d+(?:\\.\\d{1,2})?)(?:\\s+(.*))?$");
 
     public TelegramUpdateDispatcher(TelegramSecurityManager securityManager,
-                                    TelegramSessionManager sessionManager,
-                                    TelegramReadService readService,
-                                    TelegramDraftService draftService,
-                                    TelegramDeliveryService deliveryService,
-                                    TelegramApiClient apiClient,
-                                    ObjectMapper objectMapper,
-                                    CustomerRepository customerRepository,
-                                    PartyRepository partyRepository,
-                                    InvoiceService invoiceService,
-                                    InvoiceRepository invoiceRepository) {
+            TelegramSessionManager sessionManager,
+            TelegramReadService readService,
+            TelegramDraftService draftService,
+            TelegramDeliveryService deliveryService,
+            TelegramApiClient apiClient,
+            ObjectMapper objectMapper,
+            CustomerRepository customerRepository,
+            PartyRepository partyRepository,
+            InvoiceService invoiceService,
+            InvoiceRepository invoiceRepository) {
         this.securityManager = securityManager;
         this.sessionManager = sessionManager;
         this.readService = readService;
@@ -223,32 +226,40 @@ public class TelegramUpdateDispatcher {
         // ---------------------------------------------------------------------
         Matcher expenseMatcher = FAST_EXPENSE_PATTERN.matcher(text);
         if (expenseMatcher.matches()) {
+            if (!securityManager.isFirmAuthorized(userId, firmId)) {
+                apiClient.sendMessage(botToken, chatId, "🔒 Firm financial access denied for Firm #" + firmId + ".", null, null);
+                return;
+            }
             BigDecimal amt = new BigDecimal(expenseMatcher.group(1));
             String desc = expenseMatcher.group(2) != null && !expenseMatcher.group(2).isBlank()
                     ? expenseMatcher.group(2).trim()
                     : "General Expense";
-            Expense saved = draftService.recordExpense(firmId, amt, desc, "General");
+            PlannerTransaction saved = draftService.recordExpense(firmId, amt, desc, "General");
             apiClient.sendMessage(botToken, chatId,
                     "✅ *Expense Recorded Successfully!*\n\n" +
                             "Amount: *₹" + saved.getAmount() + "*\n" +
                             "Description: *" + saved.getTitle() + "*\n" +
-                            "Date: *" + saved.getExpenseDate() + "*",
+                            "Date: *" + saved.getTransactionDate() + "*",
                     "Markdown", null);
             return;
         }
 
         Matcher savingMatcher = FAST_SAVING_PATTERN.matcher(text);
         if (savingMatcher.matches()) {
+            if (!securityManager.isFirmAuthorized(userId, firmId)) {
+                apiClient.sendMessage(botToken, chatId, "🔒 Firm financial access denied for Firm #" + firmId + ".", null, null);
+                return;
+            }
             BigDecimal amt = new BigDecimal(savingMatcher.group(1));
             String desc = savingMatcher.group(2) != null && !savingMatcher.group(2).isBlank()
                     ? savingMatcher.group(2).trim()
-                    : "Savings Deposit";
-            SavingRecord saved = draftService.recordSaving(firmId, amt, desc);
+                    : "Deposit";
+            PlannerTransaction saved = draftService.recordSaving(firmId, amt, desc);
             apiClient.sendMessage(botToken, chatId,
-                    "✅ *Savings Recorded Successfully!*\n\n" +
+                    "✅ *Deposit Recorded Successfully!*\n\n" +
                             "Amount: *₹" + saved.getAmount() + "*\n" +
                             "Purpose: *" + saved.getTitle() + "*\n" +
-                            "Date: *" + saved.getSavingDate() + "*",
+                            "Date: *" + saved.getTransactionDate() + "*",
                     "Markdown", null);
             return;
         }
@@ -372,10 +383,22 @@ public class TelegramUpdateDispatcher {
 
             // 6. Planner Form Inputs
             if ("PL_AWAITING_EXPENSE_INPUT".equals(state)) {
-                handlePlannerExpenseInput(chatId, firmId, text, botToken);
+                if (securityManager.isFirmAuthorized(userId, firmId)) {
+                    handlePlannerExpenseInput(chatId, firmId, text, botToken);
+                } else {
+                    sessionManager.clearSessionState(chatId);
+                    apiClient.sendMessage(botToken, chatId, "🔒 Firm financial access denied for Firm #" + firmId + ".", null, null);
+                }
                 return;
             } else if ("PL_AWAITING_SAVING_INPUT".equals(state)) {
-                handlePlannerSavingInput(chatId, firmId, text, botToken);
+                if (securityManager.isFirmAuthorized(userId, firmId)) {
+                    handlePlannerSavingInput(chatId, firmId, text, botToken);
+                } else {
+                    sessionManager.clearSessionState(chatId);
+                    apiClient.sendMessage(botToken, chatId, "🔒 Firm financial access denied for Firm #" + firmId + ".", null, null);
+                }
+                return;
+            } else if (plannerHandler != null && plannerHandler.handleStateInput(chatId, userId, firmId, state, text, botToken)) {
                 return;
             }
         }
@@ -396,7 +419,11 @@ public class TelegramUpdateDispatcher {
         } else if ("/hr".equals(cmd)) {
             sendHrSubMenu(chatId, botToken);
         } else if ("/planner".equals(cmd) || "/record".equals(cmd)) {
-            sendPlannerSubMenu(chatId, botToken);
+            if (plannerHandler != null) {
+                plannerHandler.sendPlannerMainMenu(chatId, userId, botToken);
+            } else {
+                sendPlannerSubMenu(chatId, botToken);
+            }
         } else if ("/dashboard".equals(cmd) || "/customers".equals(cmd) || "/stock".equals(cmd)
                 || "/debtors".equals(cmd)) {
             apiClient.sendMessage(botToken, chatId,
@@ -435,6 +462,12 @@ public class TelegramUpdateDispatcher {
         String action = parts[0];
         Long firmId = session.getActiveFirmId();
 
+        if (action.startsWith("PL_") && !"PL_EXP".equals(action) && !"PL_SAV".equals(action)
+                && plannerHandler != null
+                && plannerHandler.handleCallback(chatId, userId, firmId, data, botToken)) {
+            return;
+        }
+
         switch (action) {
             case "NAV_MENU":
                 contexts.remove(chatId);
@@ -449,6 +482,11 @@ public class TelegramUpdateDispatcher {
             case "F": // Select Firm: F|{firmId}
                 if (parts.length > 1) {
                     Long selectedFirmId = Long.parseLong(parts[1]);
+                    if (!securityManager.isFirmAuthorized(userId, selectedFirmId)) {
+                        apiClient.sendMessage(botToken, chatId,
+                                "🔒 You are not authorized to access Firm #" + selectedFirmId + ".", null, null);
+                        break;
+                    }
                     sessionManager.setChatFirm(chatId, selectedFirmId);
                     Optional<FirmDetails> fd = readService.getFirm(selectedFirmId);
                     String firmName = fd.map(FirmDetails::getFirmName).orElse("Firm #" + selectedFirmId);
@@ -529,7 +567,8 @@ public class TelegramUpdateDispatcher {
                 convCtx.filterTo = null;
                 sessionManager.setConversationState(chatId, "CONV_SEARCH_CUST");
                 apiClient.sendMessage(botToken, chatId, "🔍 Enter customer name to search for estimates:", null,
-                        Map.of("inline_keyboard", List.of(List.of(Map.of("text", "🔙 Back to Menu", "callback_data", "NAV_MENU")))));
+                        Map.of("inline_keyboard",
+                                List.of(List.of(Map.of("text", "🔙 Back to Menu", "callback_data", "NAV_MENU")))));
                 break;
             }
 
@@ -1220,10 +1259,18 @@ public class TelegramUpdateDispatcher {
             // 6. Record Expenses / Savings
             // =================================================================
             case "M_PLANNER":
-                sendPlannerSubMenu(chatId, botToken);
+                if (plannerHandler != null) {
+                    plannerHandler.sendPlannerMainMenu(chatId, userId, botToken);
+                } else {
+                    sendPlannerSubMenu(chatId, botToken);
+                }
                 break;
 
             case "PL_EXP":
+                if (!securityManager.isFirmAuthorized(userId, firmId)) {
+                    apiClient.sendMessage(botToken, chatId, "🔒 Firm financial access denied for Firm #" + firmId + ".", null, null);
+                    break;
+                }
                 sessionManager.setConversationState(chatId, "PL_AWAITING_EXPENSE_INPUT");
                 apiClient.sendMessage(botToken, chatId,
                         "💸 *Record Business Expense*\n\n" +
@@ -1233,6 +1280,10 @@ public class TelegramUpdateDispatcher {
                 break;
 
             case "PL_SAV":
+                if (!securityManager.isFirmAuthorized(userId, firmId)) {
+                    apiClient.sendMessage(botToken, chatId, "🔒 Firm financial access denied for Firm #" + firmId + ".", null, null);
+                    break;
+                }
                 sessionManager.setConversationState(chatId, "PL_AWAITING_SAVING_INPUT");
                 apiClient.sendMessage(botToken, chatId,
                         "🐖 *Record Savings Deposit*\n\n" +
@@ -1306,7 +1357,7 @@ public class TelegramUpdateDispatcher {
                 List.of(Map.of("text", "3️⃣ 📊 Statements & Business Reports", "callback_data", "M_REPORTS")),
                 List.of(Map.of("text", "4️⃣ 📦 Create / Download Purchase Order", "callback_data", "M_PO")),
                 List.of(Map.of("text", "5️⃣ 👥 Employee Leaves, Advances & Payroll", "callback_data", "M_HR")),
-                List.of(Map.of("text", "6️⃣ 💰 Record Expenses / Savings", "callback_data", "M_PLANNER"))));
+                List.of(Map.of("text", "6️⃣ 📋 Planner (Tasks, Money, Goals, Notes)", "callback_data", "M_PLANNER"))));
 
         apiClient.sendMessage(botToken, chatId, menu, "Markdown", keyboard);
     }
@@ -1316,9 +1367,9 @@ public class TelegramUpdateDispatcher {
                 List.of(Map.of("text", "🧾 Create New Invoice", "callback_data", "M_CREATE_INV")),
                 List.of(Map.of("text", "📝 Create New Quotation", "callback_data", "M_CREATE_EST")),
                 List.of(Map.of("text", "🔄 Convert Estimate to Invoice", "callback_data", "M_CONVERT_EST")),
-                List.of(Map.of("text", "🔙 Back to Menu", "callback_data", "NAV_MENU"))
-        ));
-        apiClient.sendMessage(botToken, chatId, "📄 *Create Invoice / Quotation*\n\nSelect operation:", "Markdown", keyboard);
+                List.of(Map.of("text", "🔙 Back to Menu", "callback_data", "NAV_MENU"))));
+        apiClient.sendMessage(botToken, chatId, "📄 *Create Invoice / Quotation*\n\nSelect operation:", "Markdown",
+                keyboard);
     }
 
     private void sendDownloadSubMenu(Long chatId, String botToken) throws Exception {
@@ -1698,8 +1749,7 @@ public class TelegramUpdateDispatcher {
                 "🔄 *Convert Estimate to Invoice*\n\n*Step 1:* Enter the customer name:",
                 "Markdown",
                 Map.of("inline_keyboard", List.of(
-                        List.of(Map.of("text", "🔙 Back to Menu", "callback_data", "NAV_MENU"))
-                )));
+                        List.of(Map.of("text", "🔙 Back to Menu", "callback_data", "NAV_MENU")))));
     }
 
     private void handleConvertCustomerSearch(Long chatId, Long firmId, String text, String botToken) throws Exception {
@@ -1707,26 +1757,30 @@ public class TelegramUpdateDispatcher {
         if (matches.isEmpty()) {
             Map<String, Object> keyboard = Map.of("inline_keyboard", List.of(
                     List.of(Map.of("text", "🔍 Search Another Name", "callback_data", "CONV_RETRY_CUST")),
-                    List.of(Map.of("text", "🔙 Back to Menu", "callback_data", "NAV_MENU"))
-            ));
-            apiClient.sendMessage(botToken, chatId, "❌ No customer found matching '" + text + "'.\n\n(Note: Only existing customers with saved estimates can be converted).", null, keyboard);
+                    List.of(Map.of("text", "🔙 Back to Menu", "callback_data", "NAV_MENU"))));
+            apiClient.sendMessage(botToken, chatId,
+                    "❌ No customer found matching '" + text
+                            + "'.\n\n(Note: Only existing customers with saved estimates can be converted).",
+                    null, keyboard);
             return;
         }
 
         List<List<Map<String, String>>> rows = new ArrayList<>();
         for (Customer c : matches.subList(0, Math.min(6, matches.size()))) {
-            String label = c.getName() + (c.getPhone() != null && !c.getPhone().isBlank() ? " (" + c.getPhone() + ")" : "");
+            String label = c.getName()
+                    + (c.getPhone() != null && !c.getPhone().isBlank() ? " (" + c.getPhone() + ")" : "");
             rows.add(List.of(Map.of("text", label, "callback_data", "CONV_CUST_SEL|" + c.getId())));
         }
         rows.add(List.of(
                 Map.of("text", "🔍 Search Again", "callback_data", "CONV_RETRY_CUST"),
-                Map.of("text", "🔙 Back to Menu", "callback_data", "NAV_MENU")
-        ));
+                Map.of("text", "🔙 Back to Menu", "callback_data", "NAV_MENU")));
 
-        apiClient.sendMessage(botToken, chatId, "Select customer to view estimates:", null, Map.of("inline_keyboard", rows));
+        apiClient.sendMessage(botToken, chatId, "Select customer to view estimates:", null,
+                Map.of("inline_keyboard", rows));
     }
 
-    private void handleConvertCustomerSelected(Long chatId, Long firmId, Long custId, String botToken) throws Exception {
+    private void handleConvertCustomerSelected(Long chatId, Long firmId, Long custId, String botToken)
+            throws Exception {
         Optional<Customer> cust = readService.getCustomerById(firmId, custId);
         if (cust.isEmpty()) {
             apiClient.sendMessage(botToken, chatId, "❌ Customer record not found.", null, null);
@@ -1754,22 +1808,23 @@ public class TelegramUpdateDispatcher {
             ctx.selectedEntityPhone = null;
             sessionManager.setConversationState(chatId, "CONV_CUST_PHONE");
             Map<String, Object> keyboard = Map.of("inline_keyboard", List.of(
-                    List.of(Map.of("text", "⏭ Skip Mobile Number", "callback_data", "CONV_CUST_PHONE_SKIP"))
-            ));
+                    List.of(Map.of("text", "⏭ Skip Mobile Number", "callback_data", "CONV_CUST_PHONE_SKIP"))));
             apiClient.sendMessage(botToken, chatId,
-                    "Customer: *" + cust.get().getName() + "*\n\n📱 *Customer mobile number (optional)*. You can skip this:\n_Used to generate a WhatsApp handoff link for the converted invoice._",
+                    "Customer: *" + cust.get().getName()
+                            + "*\n\n📱 *Customer mobile number (optional)*. You can skip this:\n_Used to generate a WhatsApp handoff link for the converted invoice._",
                     "Markdown", keyboard);
         }
     }
 
-    private void handleConvertCustomerPhoneInput(Long chatId, TelegramUserSession session, String text, String botToken) throws Exception {
+    private void handleConvertCustomerPhoneInput(Long chatId, TelegramUserSession session, String text, String botToken)
+            throws Exception {
         TelegramWhatsAppUtils.PhoneResult res = TelegramWhatsAppUtils.normalizePhone(text);
         if (!res.isValid()) {
             Map<String, Object> keyboard = Map.of("inline_keyboard", List.of(
-                    List.of(Map.of("text", "⏭ Skip Mobile Number", "callback_data", "CONV_CUST_PHONE_SKIP"))
-            ));
+                    List.of(Map.of("text", "⏭ Skip Mobile Number", "callback_data", "CONV_CUST_PHONE_SKIP"))));
             apiClient.sendMessage(botToken, chatId,
-                    "⚠️ " + res.getErrorMessage() + "\n\nPlease enter a valid mobile number or tap Skip:", null, keyboard);
+                    "⚠️ " + res.getErrorMessage() + "\n\nPlease enter a valid mobile number or tap Skip:", null,
+                    keyboard);
             return;
         }
 
@@ -1803,11 +1858,13 @@ public class TelegramUpdateDispatcher {
         }
     }
 
-    private void renderConvertEstimateList(Long chatId, Long firmId, ConversationContext ctx, String botToken) throws Exception {
+    private void renderConvertEstimateList(Long chatId, Long firmId, ConversationContext ctx, String botToken)
+            throws Exception {
         int page = ctx.pageNumber;
         int size = 5;
 
-        Page<Invoice> docsPage = readService.getCustomerEstimates(firmId, ctx.selectedEntityId, ctx.filterFrom, ctx.filterTo, page, size);
+        Page<Invoice> docsPage = readService.getCustomerEstimates(firmId, ctx.selectedEntityId, ctx.filterFrom,
+                ctx.filterTo, page, size);
 
         StringBuilder sb = new StringBuilder();
         sb.append("📝 *Select Estimate to Convert*\n");
@@ -1822,20 +1879,24 @@ public class TelegramUpdateDispatcher {
 
         if (docsPage.isEmpty()) {
             sb.append("No estimates/quotations found for this customer");
-            if (ctx.filterFrom != null) sb.append(" in the selected period.");
-            else sb.append(".");
+            if (ctx.filterFrom != null)
+                sb.append(" in the selected period.");
+            else
+                sb.append(".");
         } else {
             for (Invoice inv : docsPage.getContent()) {
                 String docNum = inv.getEstimateNumber() != null ? inv.getEstimateNumber() : "EST-" + inv.getId();
                 String dateStr = inv.getInvoiceDate() != null ? inv.getInvoiceDate().format(DISPLAY_DATE) : "—";
-                String statusStr = inv.getConversionStatus() != null ? inv.getConversionStatus() : (inv.getStatus() != null ? inv.getStatus().name() : "ESTIMATE");
+                String statusStr = inv.getConversionStatus() != null ? inv.getConversionStatus()
+                        : (inv.getStatus() != null ? inv.getStatus().name() : "ESTIMATE");
 
                 sb.append("• *").append(docNum).append("*\n");
                 sb.append("  Date: ").append(dateStr).append("\n");
                 sb.append("  Amount: ₹").append(inv.getTotalAmount()).append("\n");
                 sb.append("  Status: ").append(statusStr).append("\n\n");
 
-                rows.add(List.of(Map.of("text", "📝 " + docNum + " (₹" + inv.getTotalAmount() + ")", "callback_data", "CONV_EST_PICK|" + inv.getId())));
+                rows.add(List.of(Map.of("text", "📝 " + docNum + " (₹" + inv.getTotalAmount() + ")", "callback_data",
+                        "CONV_EST_PICK|" + inv.getId())));
             }
         }
 
@@ -1852,8 +1913,7 @@ public class TelegramUpdateDispatcher {
 
         rows.add(List.of(
                 Map.of("text", "📅 Filter by Date", "callback_data", "CONV_DATE_FILTER"),
-                Map.of("text", "👤 Change Customer", "callback_data", "CONV_RETRY_CUST")
-        ));
+                Map.of("text", "👤 Change Customer", "callback_data", "CONV_RETRY_CUST")));
         rows.add(List.of(Map.of("text", "🔙 Back to Menu", "callback_data", "NAV_MENU")));
 
         apiClient.sendMessage(botToken, chatId, sb.toString(), "Markdown", Map.of("inline_keyboard", rows));
@@ -1866,12 +1926,12 @@ public class TelegramUpdateDispatcher {
                 List.of(Map.of("text", "📅 Last 90 Days", "callback_data", "CONV_RANGE|LAST_90_DAYS")),
                 List.of(Map.of("text", "📅 Custom Date Range", "callback_data", "CONV_RANGE|CUSTOM")),
                 List.of(Map.of("text", "🔄 Clear Date Filter", "callback_data", "CONV_RANGE|CLEAR")),
-                List.of(Map.of("text", "🔙 Back to Estimates", "callback_data", "CONV_EST_BACK"))
-        ));
+                List.of(Map.of("text", "🔙 Back to Estimates", "callback_data", "CONV_EST_BACK"))));
         apiClient.sendMessage(botToken, chatId, "📅 *Filter Estimates by Date*\nSelect period:", "Markdown", keyboard);
     }
 
-    private void handleConvertDateRangeFilter(Long chatId, Long firmId, String rangeKey, String botToken) throws Exception {
+    private void handleConvertDateRangeFilter(Long chatId, Long firmId, String rangeKey, String botToken)
+            throws Exception {
         ConversationContext ctx = contexts.get(chatId);
         if (ctx == null) {
             sendMainMenu(chatId, botToken, sessionManager.getSession(chatId).orElse(null));
@@ -1910,7 +1970,8 @@ public class TelegramUpdateDispatcher {
                 apiClient.sendMessage(botToken, chatId,
                         "📅 *Custom Date Range*\n\nEnter *start date* (e.g. `2026-04-01` or `01-04-2026`):",
                         "Markdown",
-                        Map.of("inline_keyboard", List.of(List.of(Map.of("text", "🔙 Back", "callback_data", "CONV_DATE_FILTER")))));
+                        Map.of("inline_keyboard",
+                                List.of(List.of(Map.of("text", "🔙 Back", "callback_data", "CONV_DATE_FILTER")))));
                 break;
         }
     }
@@ -1918,7 +1979,9 @@ public class TelegramUpdateDispatcher {
     private void handleConvertCustomDateStart(Long chatId, Long firmId, String text, String botToken) throws Exception {
         LocalDate start = TelegramDateUtils.parseFlexibleDate(text);
         if (start == null) {
-            apiClient.sendMessage(botToken, chatId, "❌ Invalid start date format. Please reply with date like `2026-04-01` or `01-04-2026`:", null, null);
+            apiClient.sendMessage(botToken, chatId,
+                    "❌ Invalid start date format. Please reply with date like `2026-04-01` or `01-04-2026`:", null,
+                    null);
             return;
         }
         ConversationContext ctx = contexts.get(chatId);
@@ -1926,16 +1989,19 @@ public class TelegramUpdateDispatcher {
             ctx.filterFrom = start;
             sessionManager.setConversationState(chatId, "CONV_CUSTOM_END");
             apiClient.sendMessage(botToken, chatId,
-                    "Start date: *" + TelegramDateUtils.formatHuman(start) + "*\n\nNow enter *end date* (e.g. `2026-04-30`):",
+                    "Start date: *" + TelegramDateUtils.formatHuman(start)
+                            + "*\n\nNow enter *end date* (e.g. `2026-04-30`):",
                     "Markdown",
-                    Map.of("inline_keyboard", List.of(List.of(Map.of("text", "🔙 Back", "callback_data", "CONV_DATE_FILTER")))));
+                    Map.of("inline_keyboard",
+                            List.of(List.of(Map.of("text", "🔙 Back", "callback_data", "CONV_DATE_FILTER")))));
         }
     }
 
     private void handleConvertCustomDateEnd(Long chatId, Long firmId, String text, String botToken) throws Exception {
         LocalDate end = TelegramDateUtils.parseFlexibleDate(text);
         if (end == null) {
-            apiClient.sendMessage(botToken, chatId, "❌ Invalid end date format. Please reply with date like `2026-04-30` or `30-04-2026`:", null, null);
+            apiClient.sendMessage(botToken, chatId,
+                    "❌ Invalid end date format. Please reply with date like `2026-04-30` or `30-04-2026`:", null, null);
             return;
         }
         ConversationContext ctx = contexts.get(chatId);
@@ -1947,7 +2013,8 @@ public class TelegramUpdateDispatcher {
         }
     }
 
-    private void handleConvertEstimatePick(Long chatId, Long firmId, Long estimateId, String botToken) throws Exception {
+    private void handleConvertEstimatePick(Long chatId, Long firmId, Long estimateId, String botToken)
+            throws Exception {
         Optional<Invoice> estOpt = readService.getInvoiceById(firmId, estimateId);
         if (estOpt.isEmpty()) {
             apiClient.sendMessage(botToken, chatId, "❌ Estimate record not found or firm mismatch.", null, null);
@@ -1961,16 +2028,20 @@ public class TelegramUpdateDispatcher {
         if (estimate.getConvertedInvoiceId() != null || "CONVERTED".equalsIgnoreCase(estimate.getConversionStatus())) {
             Long convId = estimate.getConvertedInvoiceId();
             Optional<Invoice> invOpt = convId != null ? invoiceRepository.findById(convId) : Optional.empty();
-            String invNum = invOpt.map(i -> i.getInvoiceNumber() != null ? i.getInvoiceNumber() : "#" + i.getId()).orElse("#" + convId);
-            String dateStr = invOpt.map(i -> i.getInvoiceDate() != null ? i.getInvoiceDate().format(DISPLAY_DATE) : "—").orElse("—");
+            String invNum = invOpt.map(i -> i.getInvoiceNumber() != null ? i.getInvoiceNumber() : "#" + i.getId())
+                    .orElse("#" + convId);
+            String dateStr = invOpt.map(i -> i.getInvoiceDate() != null ? i.getInvoiceDate().format(DISPLAY_DATE) : "—")
+                    .orElse("—");
 
             String msg = "⚠️ *Estimate Already Converted*\n\n" +
-                    "Estimate *" + estNum + "* has already been converted to Invoice *" + invNum + "* (" + dateStr + ").\n\n" +
+                    "Estimate *" + estNum + "* has already been converted to Invoice *" + invNum + "* (" + dateStr
+                    + ").\n\n" +
                     "Under RupeeCRM financial integrity rules, a quotation cannot be converted more than once.";
 
             List<List<Map<String, String>>> rows = new ArrayList<>();
             if (convId != null) {
-                rows.add(List.of(Map.of("text", "📥 Download Existing Invoice (" + invNum + ")", "callback_data", "CONFIRM_DL_PDF|" + convId)));
+                rows.add(List.of(Map.of("text", "📥 Download Existing Invoice (" + invNum + ")", "callback_data",
+                        "CONFIRM_DL_PDF|" + convId)));
             }
             rows.add(List.of(Map.of("text", "🔙 Back to Estimates", "callback_data", "CONV_EST_BACK")));
             rows.add(List.of(Map.of("text", "❌ Cancel", "callback_data", "NAV_MENU")));
@@ -1987,8 +2058,7 @@ public class TelegramUpdateDispatcher {
 
             Map<String, Object> keyboard = Map.of("inline_keyboard", List.of(
                     List.of(Map.of("text", "🔙 Back to Estimates", "callback_data", "CONV_EST_BACK")),
-                    List.of(Map.of("text", "❌ Cancel", "callback_data", "NAV_MENU"))
-            ));
+                    List.of(Map.of("text", "❌ Cancel", "callback_data", "NAV_MENU"))));
             apiClient.sendMessage(botToken, chatId, msg, "Markdown", keyboard);
             return;
         }
@@ -1997,7 +2067,8 @@ public class TelegramUpdateDispatcher {
         renderConvertEstimateDetails(chatId, firmId, estimate, botToken);
     }
 
-    private void renderConvertEstimateDetails(Long chatId, Long firmId, Invoice estimate, String botToken) throws Exception {
+    private void renderConvertEstimateDetails(Long chatId, Long firmId, Invoice estimate, String botToken)
+            throws Exception {
         String estNum = estimate.getEstimateNumber() != null ? estimate.getEstimateNumber() : "EST-" + estimate.getId();
         String custName = estimate.getCustomer() != null ? estimate.getCustomer().getName() : "Customer";
         String dateStr = estimate.getInvoiceDate() != null ? estimate.getInvoiceDate().format(DISPLAY_DATE) : "—";
@@ -2027,12 +2098,16 @@ public class TelegramUpdateDispatcher {
         }
 
         sb.append("────────────────────────\n");
-        sb.append("Subtotal (Taxable): ₹").append(estimate.getSubtotalWithoutTax() != null ? estimate.getSubtotalWithoutTax() : BigDecimal.ZERO).append("\n");
-        sb.append("Tax (GST): ₹").append(estimate.getTotalTax() != null ? estimate.getTotalTax() : BigDecimal.ZERO).append("\n");
+        sb.append("Subtotal (Taxable): ₹")
+                .append(estimate.getSubtotalWithoutTax() != null ? estimate.getSubtotalWithoutTax() : BigDecimal.ZERO)
+                .append("\n");
+        sb.append("Tax (GST): ₹").append(estimate.getTotalTax() != null ? estimate.getTotalTax() : BigDecimal.ZERO)
+                .append("\n");
         if (estimate.getRoundOff() != null && estimate.getRoundOff().compareTo(BigDecimal.ZERO) != 0) {
             sb.append("Roundoff: ₹").append(estimate.getRoundOff()).append("\n");
         }
-        sb.append("Invoice Grand Total: *₹").append(estimate.getTotalAmount() != null ? estimate.getTotalAmount() : BigDecimal.ZERO).append("*\n");
+        sb.append("Invoice Grand Total: *₹")
+                .append(estimate.getTotalAmount() != null ? estimate.getTotalAmount() : BigDecimal.ZERO).append("*\n");
         if (estimate.getCustomerNote() != null && !estimate.getCustomerNote().isBlank()) {
             sb.append("Note: _").append(estimate.getCustomerNote()).append("_\n");
         }
@@ -2042,13 +2117,13 @@ public class TelegramUpdateDispatcher {
         Map<String, Object> keyboard = Map.of("inline_keyboard", List.of(
                 List.of(Map.of("text", "✅ Confirm & Convert", "callback_data", "CONV_CONFIRM|" + estimate.getId())),
                 List.of(Map.of("text", "🔙 Back to Estimates", "callback_data", "CONV_EST_BACK")),
-                List.of(Map.of("text", "❌ Cancel", "callback_data", "NAV_MENU"))
-        ));
+                List.of(Map.of("text", "❌ Cancel", "callback_data", "NAV_MENU"))));
 
         apiClient.sendMessage(botToken, chatId, sb.toString(), "Markdown", keyboard);
     }
 
-    private void handleExecuteEstimateConversion(Long chatId, Long userId, Long firmId, Long estimateId, String installationId, String botToken) throws Exception {
+    private void handleExecuteEstimateConversion(Long chatId, Long userId, Long firmId, Long estimateId,
+            String installationId, String botToken) throws Exception {
         Long prev = TenantContext.getCurrentFirmId();
         try {
             TenantContext.setCurrentFirmId(firmId);
@@ -2062,8 +2137,7 @@ public class TelegramUpdateDispatcher {
             deliveryService.queueDelivery(
                     installationId, userId, chatId, firmId,
                     "INVOICE_PDF", saved.getId(), saved.getInvoiceNumber(),
-                    "CONVERT", custName, custPhone
-            );
+                    "CONVERT", custName, custPhone);
 
             apiClient.sendMessage(botToken, chatId,
                     "🎉 *Estimate Converted Successfully!*\n\n" +
@@ -2081,19 +2155,22 @@ public class TelegramUpdateDispatcher {
                 Long convId = estOpt.map(Invoice::getConvertedInvoiceId).orElse(null);
                 List<List<Map<String, String>>> rows = new ArrayList<>();
                 if (convId != null) {
-                    rows.add(List.of(Map.of("text", "📥 Download Existing Invoice", "callback_data", "CONFIRM_DL_PDF|" + convId)));
+                    rows.add(List.of(Map.of("text", "📥 Download Existing Invoice", "callback_data",
+                            "CONFIRM_DL_PDF|" + convId)));
                 }
                 rows.add(List.of(Map.of("text", "🔙 Back to Menu", "callback_data", "NAV_MENU")));
-                apiClient.sendMessage(botToken, chatId, "⚠️ " + e.getMessage(), "Markdown", Map.of("inline_keyboard", rows));
+                apiClient.sendMessage(botToken, chatId, "⚠️ " + e.getMessage(), "Markdown",
+                        Map.of("inline_keyboard", rows));
             } else {
                 Map<String, Object> keyboard = Map.of("inline_keyboard", List.of(
-                        List.of(Map.of("text", "🔙 Back to Menu", "callback_data", "NAV_MENU"))
-                ));
+                        List.of(Map.of("text", "🔙 Back to Menu", "callback_data", "NAV_MENU"))));
                 apiClient.sendMessage(botToken, chatId, "❌ Conversion failed: " + e.getMessage(), null, keyboard);
             }
         } finally {
-            if (prev != null) TenantContext.setCurrentFirmId(prev);
-            else TenantContext.clear();
+            if (prev != null)
+                TenantContext.setCurrentFirmId(prev);
+            else
+                TenantContext.clear();
         }
     }
 
@@ -2963,14 +3040,14 @@ public class TelegramUpdateDispatcher {
             BigDecimal amt = new BigDecimal(tokens[0]);
             String desc = tokens.length > 1 && !tokens[1].isBlank() ? tokens[1].trim() : "General Expense";
 
-            Expense saved = draftService.recordExpense(firmId, amt, desc, "General");
+            PlannerTransaction saved = draftService.recordExpense(firmId, amt, desc, "General");
             sessionManager.clearSessionState(chatId);
 
             apiClient.sendMessage(botToken, chatId,
                     "✅ *Expense Recorded Successfully!*\n\n" +
                             "• Amount: *₹" + saved.getAmount() + "*\n" +
                             "• Description: *" + saved.getTitle() + "*\n" +
-                            "• Date: *" + saved.getExpenseDate() + "*",
+                            "• Date: *" + saved.getTransactionDate() + "*",
                     "Markdown", null);
         } catch (Exception e) {
             apiClient.sendMessage(botToken, chatId,
@@ -2986,14 +3063,14 @@ public class TelegramUpdateDispatcher {
             BigDecimal amt = new BigDecimal(tokens[0]);
             String desc = tokens.length > 1 && !tokens[1].isBlank() ? tokens[1].trim() : "Savings Deposit";
 
-            SavingRecord saved = draftService.recordSaving(firmId, amt, desc);
+            PlannerTransaction saved = draftService.recordSaving(firmId, amt, desc);
             sessionManager.clearSessionState(chatId);
 
             apiClient.sendMessage(botToken, chatId,
-                    "✅ *Savings Recorded Successfully!*\n\n" +
+                    "✅ *Deposit Recorded Successfully!*\n\n" +
                             "• Amount: *₹" + saved.getAmount() + "*\n" +
                             "• Purpose: *" + saved.getTitle() + "*\n" +
-                            "• Date: *" + saved.getSavingDate() + "*",
+                            "• Date: *" + saved.getTransactionDate() + "*",
                     "Markdown", null);
         } catch (Exception e) {
             apiClient.sendMessage(botToken, chatId,

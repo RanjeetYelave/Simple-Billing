@@ -40,7 +40,10 @@ public class NoteService {
             throw new TenantSecurityException("Cross-firm access prohibited");
         }
         Long target = authoritativeFirmId != null ? authoritativeFirmId : firmId;
-        return target != null ? noteRepository.findByFirmId(target) : java.util.Collections.emptyList();
+        if (target == null || target <= 0) {
+            throw new TenantSecurityException("Active firm context is required");
+        }
+        return noteRepository.findByFirmId(target);
     }
 
     public static int countCodePoints(String s) {
@@ -70,15 +73,15 @@ public class NoteService {
     public Note create(Note note) {
         validateNote(note);
         Long authoritativeFirmId = TenantContext.getCurrentFirmId();
-        if (authoritativeFirmId != null && note.getFirmId() != null && !authoritativeFirmId.equals(note.getFirmId())) {
+        if (authoritativeFirmId == null || authoritativeFirmId <= 0) {
+            throw new TenantSecurityException("Active firm context is required");
+        }
+        if (note.getFirmId() != null && !authoritativeFirmId.equals(note.getFirmId())) {
             throw new TenantSecurityException("Cross-firm note creation prohibited");
         }
-        Long firmId = authoritativeFirmId != null ? authoritativeFirmId : note.getFirmId();
-        if (firmId != null) {
-            note.setFirmId(firmId);
-        }
+        note.setFirmId(authoritativeFirmId);
         if (note.getCustomerId() != null) {
-            if (firmId != null && !customerRepository.existsByIdAndFirmId(note.getCustomerId(), firmId)) {
+            if (!customerRepository.existsByIdAndFirmId(note.getCustomerId(), authoritativeFirmId)) {
                 throw new TenantSecurityException(
                         "Referenced customer does not belong to the current firm");
             }
@@ -90,15 +93,17 @@ public class NoteService {
     public Note update(Long id, Note updated) {
         validateNote(updated);
         Long authoritativeFirmId = TenantContext.getCurrentFirmId();
-        if (authoritativeFirmId != null && updated.getFirmId() != null && !authoritativeFirmId.equals(updated.getFirmId())) {
+        if (authoritativeFirmId == null || authoritativeFirmId <= 0) {
+            throw new TenantSecurityException("Active firm context is required");
+        }
+        if (updated.getFirmId() != null && !authoritativeFirmId.equals(updated.getFirmId())) {
             throw new TenantSecurityException("Cross-firm note update prohibited");
         }
-        Long firmId = authoritativeFirmId != null ? authoritativeFirmId : updated.getFirmId();
-        Note n = (firmId != null ? noteRepository.findByIdAndFirmId(id, firmId) : noteRepository.findById(id))
+        Note n = noteRepository.findByIdAndFirmId(id, authoritativeFirmId)
                 .orElseThrow(() -> new IllegalArgumentException("Note not found"));
 
         if (updated.getCustomerId() != null) {
-            Long targetFid = n.getFirmId() != null ? n.getFirmId() : firmId;
+            Long targetFid = n.getFirmId() != null ? n.getFirmId() : authoritativeFirmId;
             if (targetFid != null && !customerRepository.existsByIdAndFirmId(updated.getCustomerId(), targetFid)) {
                 throw new TenantSecurityException(
                         "Referenced customer does not belong to the current firm");

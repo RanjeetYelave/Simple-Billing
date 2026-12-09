@@ -95,27 +95,42 @@ class BusinessLetterAndMiscControllerRegressionTest {
     @Test
     @DisplayName("Should test Expenses, Reminders, Notes and Inbox Controller endpoints")
     void testMiscControllers() throws Exception {
-        // 1. Expense Controller
+        // 1. Planner Money Controller
+        Map<String, Object> acctReq = Map.of(
+                "name", "Main Bank",
+                "accountType", "BANK",
+                "openingBalance", 100000.0,
+                "firmId", testFirmId
+        );
+        String acctJson = mockMvc.perform(post("/api/planner/money/accounts?firmId=" + testFirmId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(acctReq)))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        Long acctId = objectMapper.readTree(acctJson).get("id").asLong();
+
         Map<String, Object> expReq = Map.of(
+                "type", "EXPENSE",
+                "accountId", acctId,
                 "title", "Office Rent",
                 "amount", 25000.0,
                 "category", "Rent",
-                "expenseDate", LocalDate.now().toString(),
+                "transactionDate", LocalDate.now().toString(),
                 "firmId", testFirmId
         );
-        mockMvc.perform(post("/api/expenses?firmId=" + testFirmId)
+        mockMvc.perform(post("/api/planner/money/transactions?firmId=" + testFirmId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(expReq)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.title").value("Office Rent"));
 
-        mockMvc.perform(get("/api/expenses?firmId=" + testFirmId))
+        mockMvc.perform(get("/api/planner/money/transactions?firmId=" + testFirmId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray());
 
-        mockMvc.perform(get("/api/expenses/summary?firmId=" + testFirmId))
+        mockMvc.perform(get("/api/planner/money/summary?firmId=" + testFirmId))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.totalAllTime").exists());
+                .andExpect(jsonPath("$.totalBalance").exists());
 
         // 2. Reminder Controller
         Map<String, Object> reminderReq = Map.of(

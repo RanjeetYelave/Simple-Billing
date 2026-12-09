@@ -5316,17 +5316,13 @@ const BillsoftSearchEngine = {
           category: 'actions',
           action: () => {
             if (semanticRes.action === 'THEME_TOGGLE') {
-              const isDark = document.body.classList.contains('theme-dark');
-              if (isDark) {
-                document.body.classList.remove('theme-dark');
-                try { localStorage.setItem('billsoft_theme', 'light'); } catch (e) { }
-              } else {
-                document.body.classList.add('theme-dark');
-                try { localStorage.setItem('billsoft_theme', 'dark'); } catch (e) { }
-              }
-              window.dispatchEvent(new CustomEvent('billsoft:theme-change'));
+              const cur = document.documentElement.getAttribute('data-theme') || 'light';
+              const next = cur === 'dark' ? 'light' : 'dark';
+              document.documentElement.setAttribute('data-theme', next);
+              try { localStorage.setItem('theme', next); } catch (e) { }
+              window.dispatchEvent(new CustomEvent('theme-changed', { detail: { theme: next } }));
             } else if (semanticRes.action === 'APP_LOCK') {
-              window.dispatchEvent(new CustomEvent('billsoft:app-lock'));
+              window.dispatchEvent(new CustomEvent('billsoft:lock-session'));
             }
           }
         };
@@ -5394,16 +5390,25 @@ const BillsoftSearchEngine = {
                   if (window.showToast) window.showToast(`✓ ${data.type === 'reminder' ? 'Reminder' : 'Task'} saved successfully!`, 'success');
                   window.dispatchEvent(new CustomEvent('billsoft:app-refresh'));
                 }
-              } else if (kind === 'expense') {
-                if (API.expenses && API.expenses.create) {
-                  await API.expenses.create({
-                    title: data.title || 'General Expense',
+              } else if (kind === 'expense' || kind === 'income' || kind === 'transfer') {
+                if (API.plannerMoney && API.plannerMoney.createTransaction) {
+                  const accts = await API.plannerMoney.accounts(false).catch(() => []);
+                  const targetAcct = accts.find(a => !data.accountName || a.name.toLowerCase().includes(String(data.accountName).toLowerCase())) || accts[0];
+                  const destAcct = kind === 'transfer' ? accts.find(a => data.destAccountName && a.name.toLowerCase().includes(String(data.destAccountName).toLowerCase())) : null;
+                  if (!targetAcct) {
+                    if (window.showToast) window.showToast('Create a Money account first in Planner → Money', 'error');
+                    return;
+                  }
+                  await API.plannerMoney.createTransaction({
+                    type: kind.toUpperCase(),
+                    title: data.title || (kind === 'income' ? 'Income' : (kind === 'transfer' ? 'Transfer' : 'Expense')),
                     amount: parseFloat(data.amount) || 0,
-                    expenseDate: data.expenseDate || BillsoftUtils.getBusinessDateString(),
+                    transactionDate: data.transactionDate || data.expenseDate || BillsoftUtils.getBusinessDateString(),
                     category: data.category || 'General',
-                    paymentMode: data.paymentMode || 'Cash'
+                    accountId: targetAcct.id,
+                    transferAccountId: destAcct ? destAcct.id : null
                   });
-                  if (window.showToast) window.showToast(`✓ Expense of ₹${data.amount || 0} recorded successfully!`, 'success');
+                  if (window.showToast) window.showToast(`✓ ${kind} of ₹${data.amount || 0} recorded!`, 'success');
                   window.dispatchEvent(new CustomEvent('billsoft:app-refresh'));
                 }
               } else if (kind === 'note') {
@@ -6110,13 +6115,20 @@ const BillsoftSearchEngine = {
         },
         action: async () => {
           try {
-            if (API.expenses && API.expenses.create) {
+            if (API.plannerMoney && API.plannerMoney.createTransaction) {
+              const accts = await API.plannerMoney.accounts(false).catch(() => []);
+              if (!accts.length) {
+                if (window.showToast) window.showToast('Create a Money account first in Planner → Money', 'error');
+                return;
+              }
               const today = BillsoftUtils.getBusinessDateString();
-              await API.expenses.create({
+              await API.plannerMoney.createTransaction({
+                type: 'EXPENSE',
                 title: inlineExpense.title,
                 amount: inlineExpense.amount,
-                expenseDate: today,
-                category: 'General'
+                transactionDate: today,
+                category: 'General',
+                accountId: accts[0].id
               });
               if (window.showToast) window.showToast(`✓ Expense of ₹${inlineExpense.amount} recorded successfully!`, 'success');
               window.dispatchEvent(new CustomEvent('billsoft:app-refresh'));
@@ -6483,7 +6495,7 @@ const BillsoftSearchEngine = {
 
     for (const exp of expenses) {
       if (!exp) continue;
-      if (matchText(exp.title) || matchSub(exp.title) || matchText(exp.category) || matchSub(exp.category)) {
+      if (matchText(exp.title) || matchSub(exp.title) || matchText(exp.category) || matchSub(exp.category) || matchSub(exp.notes) || matchSub(exp.type)) {
         results.expenses.push(exp);
       }
     }
@@ -6504,13 +6516,45 @@ const BillsoftSearchEngine = {
 
     for (const rem of reminders) {
       if (!rem) continue;
-      if (matchText(rem.title) || matchSub(rem.title) || matchSub(rem.type) || matchSub(rem.status)) {
+      if (matchText(rem.title) || matchSub(rem.title) || matchSub(rem.note) || matchSub(rem.tags) || matchSub(rem.priority) || matchSub(rem.type) || matchSub(rem.status)) {
         results.reminders.push(rem);
       }
     }
 
+    results.notes = [];
+    for (const n of (data.notes || [])) {
+      if (!n) continue;
+      if (matchText(n.title) || matchSub(n.title) || matchSub(n.content) || matchSub(n.tags)) {
+        results.notes.push(n);
+      }
+    }
+
+    results.goals = [];
+    for (const g of (data.goals || [])) {
+      if (!g) continue;
+      if (matchText(g.title) || matchSub(g.title) || matchSub(g.goalType) || matchSub(g.notes)) {
+        results.goals.push(g);
+      }
+    }
+
+    results.plannerAccounts = [];
+    for (const a of (data.plannerAccounts || [])) {
+      if (!a) continue;
+      if (matchText(a.name) || matchSub(a.name) || matchSub(a.accountType) || matchSub(a.description)) {
+        results.plannerAccounts.push(a);
+      }
+    }
+
+    results.plannerRecurring = [];
+    for (const r of (data.plannerRecurring || [])) {
+      if (!r) continue;
+      if (matchText(r.title) || matchSub(r.title) || matchSub(r.category) || matchSub(r.frequency)) {
+        results.plannerRecurring.push(r);
+      }
+    }
+
     // E. Suggestions
-    if (results.smartTasks.length === 0 && results.actions.length === 0 && results.customers.length === 0 && results.invoices.length === 0 && results.utilities.length === 0 && results.staff.length === 0 && results.products.length === 0 && results.parties.length === 0) {
+    if (results.smartTasks.length === 0 && results.actions.length === 0 && results.customers.length === 0 && results.invoices.length === 0 && results.utilities.length === 0 && results.staff.length === 0 && results.products.length === 0 && results.parties.length === 0 && results.reminders.length === 0 && results.notes.length === 0 && results.goals.length === 0 && results.plannerAccounts.length === 0) {
       results.suggestions = this.getSuggestions(raw);
     }
 

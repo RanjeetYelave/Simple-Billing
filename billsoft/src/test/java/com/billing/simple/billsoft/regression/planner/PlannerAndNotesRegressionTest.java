@@ -1,13 +1,14 @@
 package com.billing.simple.billsoft.regression.planner;
 
-import com.billing.simple.billsoft.entities.Expense;
 import com.billing.simple.billsoft.entities.FirmDetails;
 import com.billing.simple.billsoft.entities.Note;
+import com.billing.simple.billsoft.entities.PlannerAccount;
+import com.billing.simple.billsoft.entities.PlannerTransaction;
 import com.billing.simple.billsoft.entities.Reminder;
 import com.billing.simple.billsoft.repo.FirmDetailsRepository;
 import com.billing.simple.billsoft.security.TenantContext;
-import com.billing.simple.billsoft.service.ExpenseService;
 import com.billing.simple.billsoft.service.NoteService;
+import com.billing.simple.billsoft.service.PlannerMoneyService;
 import com.billing.simple.billsoft.service.ReminderService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,7 +42,7 @@ class PlannerAndNotesRegressionTest {
     private NoteService noteService;
 
     @Autowired
-    private ExpenseService expenseService;
+    private PlannerMoneyService plannerMoneyService;
 
     @Autowired
     private FirmDetailsRepository firmRepo;
@@ -102,28 +103,21 @@ class PlannerAndNotesRegressionTest {
     }
 
     @Test
-    @DisplayName("Should log business expenses and calculate total by category and firm")
+    @DisplayName("Should log business expenses via PlannerMoneyService and calculate total")
     void shouldManageExpenses() {
-        Expense exp1 = expenseService.createExpense(Expense.builder()
-                .title("Office Internet Bill")
-                .amount(BigDecimal.valueOf(1999.00))
-                .category("Utilities")
-                .expenseDate(LocalDate.now())
-                .firmId(testFirmId)
-                .build());
+        PlannerAccount acc = plannerMoneyService.createAccount(PlannerAccount.builder()
+                .firmId(testFirmId).name("Bank").accountType("BANK").openingBalance(BigDecimal.valueOf(20000)).build());
+        plannerMoneyService.createTransaction(PlannerTransaction.builder()
+                .firmId(testFirmId).type("EXPENSE").accountId(acc.getId()).title("Office Internet Bill")
+                .amount(BigDecimal.valueOf(1999.00)).category("Utilities").transactionDate(LocalDate.now()).build());
+        plannerMoneyService.createTransaction(PlannerTransaction.builder()
+                .firmId(testFirmId).type("EXPENSE").accountId(acc.getId()).title("Printer Cartridges")
+                .amount(BigDecimal.valueOf(2500.00)).category("Stationery").transactionDate(LocalDate.now()).build());
 
-        Expense exp2 = expenseService.createExpense(Expense.builder()
-                .title("Printer Cartridges")
-                .amount(BigDecimal.valueOf(2500.00))
-                .category("Stationery")
-                .expenseDate(LocalDate.now())
-                .firmId(testFirmId)
-                .build());
-
-        List<Expense> expenses = expenseService.getExpensesByFirm(testFirmId);
+        List<PlannerTransaction> expenses = plannerMoneyService.listTransactions(testFirmId, null, null, null, "EXPENSE");
         assertThat(expenses).hasSize(2);
 
-        BigDecimal total = expenses.stream().map(Expense::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal total = expenses.stream().map(PlannerTransaction::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
         assertThat(total).isEqualByComparingTo("4499.00");
     }
 }

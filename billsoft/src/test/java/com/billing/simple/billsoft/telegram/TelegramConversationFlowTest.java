@@ -79,6 +79,9 @@ public class TelegramConversationFlowTest {
     private TelegramDocumentDeliveryRepository deliveryRepo;
 
     @Autowired
+    private com.billing.simple.billsoft.repo.PlannerAccountRepository plannerAccountRepo;
+
+    @Autowired
     private ObjectMapper objectMapper;
 
     @MockitoBean
@@ -105,6 +108,7 @@ public class TelegramConversationFlowTest {
         authUser.setUserId(testUserId);
         authUser.setDisplayName("Test Operator");
         authUser.setStatus("ACTIVE");
+        authUser.setAllowedFirmIds(String.valueOf(testFirmId));
         authUser.setAuthorizedAt(LocalDateTime.now());
         userRepo.save(authUser);
 
@@ -113,6 +117,14 @@ public class TelegramConversationFlowTest {
         session.setActiveFirmId(testFirmId);
         session.setConversationState("IDLE");
         sessionRepo.save(session);
+
+        // Seed Planner Cash account for fast expense/income commands
+        plannerAccountRepo.save(com.billing.simple.billsoft.entities.PlannerAccount.builder()
+                .firmId(testFirmId)
+                .name("Cash")
+                .accountType("CASH")
+                .openingBalance(new BigDecimal("10000.00"))
+                .build());
 
         // Seed customer
         customer = new Customer();
@@ -516,7 +528,7 @@ public class TelegramConversationFlowTest {
         verify(apiClient, atLeastOnce()).sendMessage(eq(botToken), eq(testChatId), savCaptor.capture(), eq("Markdown"), isNull());
 
         String savResp = savCaptor.getValue();
-        assertTrue(savResp.contains("Savings Recorded Successfully"));
+        assertTrue(savResp.contains("Deposit Recorded Successfully"));
         assertTrue(savResp.contains("₹2500"));
         assertTrue(savResp.contains("Emergency Reserve"));
     }

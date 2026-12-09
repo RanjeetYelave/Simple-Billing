@@ -65,6 +65,9 @@ public class TelegramSixFunctionsTest {
     private LeaveRecordRepository leaveRepo;
 
     @Autowired
+    private PlannerAccountRepository plannerAccountRepo;
+
+    @Autowired
     private EmployeeAdvanceRepository advanceRepo;
 
     @Autowired
@@ -219,16 +222,19 @@ public class TelegramSixFunctionsTest {
         assertEquals(3000.0, postSalaryEmp.getCurrentAdvanceBalance());
     }
 
-    // Function 6: Record Expenses / Savings
+    // Function 6: Record Expenses / Deposits via PlannerMoneyService
     @Test
     void testFunction6_RecordExpensesAndSavings() {
+        plannerAccountRepo.save(PlannerAccount.builder()
+                .firmId(testFirmId).name("Cash").accountType("CASH")
+                .openingBalance(BigDecimal.valueOf(10000)).calculatedBalance(BigDecimal.valueOf(10000)).build());
         // Record Expense
-        Expense exp = draftService.recordExpense(testFirmId, BigDecimal.valueOf(450.00), "Vehicle Diesel", "Travel");
+        PlannerTransaction exp = draftService.recordExpense(testFirmId, BigDecimal.valueOf(450.00), "Vehicle Diesel", "Travel");
         assertNotNull(exp.getId());
         assertEquals(BigDecimal.valueOf(450.00).setScale(2), exp.getAmount().setScale(2));
 
-        // Record Savings
-        SavingRecord sav = draftService.recordSaving(testFirmId, BigDecimal.valueOf(5000.00), "Emergency Fund Reserve");
+        // Record Deposit
+        PlannerTransaction sav = draftService.recordSaving(testFirmId, BigDecimal.valueOf(5000.00), "Emergency Fund Reserve");
         assertNotNull(sav.getId());
         assertEquals(BigDecimal.valueOf(5000.00).setScale(2), sav.getAmount().setScale(2));
     }

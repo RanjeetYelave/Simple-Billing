@@ -220,7 +220,8 @@ public class SupportPackageService {
         counts.put("partyPayments", b.getPartyPayments() != null ? b.getPartyPayments().size() : 0);
         counts.put("purchaseOrders", b.getPurchaseOrders() != null ? b.getPurchaseOrders().size() : 0);
         counts.put("purchaseOrderReceipts", b.getPurchaseOrderReceipts() != null ? b.getPurchaseOrderReceipts().size() : 0);
-        counts.put("expenses", b.getExpenses() != null ? b.getExpenses().size() : 0);
+        counts.put("plannerAccounts", b.getPlannerAccounts() != null ? b.getPlannerAccounts().size() : 0);
+        counts.put("plannerTransactions", b.getPlannerTransactions() != null ? b.getPlannerTransactions().size() : 0);
         counts.put("salesReturns", b.getSalesReturns() != null ? b.getSalesReturns().size() : 0);
         counts.put("employees", b.getEmployees() != null ? b.getEmployees().size() : 0);
         counts.put("employeeDocuments", b.getEmployeeDocuments() != null ? b.getEmployeeDocuments().size() : 0);

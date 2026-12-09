@@ -37,7 +37,7 @@ class ApiDiagnosticsServiceTest {
     private FirmDetailsService firmService;
     private NoteService noteService;
     private BusinessLetterService letterService;
-    private ExpenseService expenseService;
+    private PlannerMoneyService plannerMoneyService;
     private ReminderService reminderService;
     private DevLogService devLogService;
     private UpdateService updateService;
@@ -49,7 +49,6 @@ class ApiDiagnosticsServiceTest {
     private NotificationService notificationService;
     private KpiService kpiService;
     private GoalService goalService;
-    private SavingService savingService;
     private SavedItemService savedItemService;
     private ItemDeduplicationService deduplicationService;
     private AnnouncementService announcementService;
@@ -71,7 +70,7 @@ class ApiDiagnosticsServiceTest {
         firmService = Mockito.mock(FirmDetailsService.class);
         noteService = Mockito.mock(NoteService.class);
         letterService = Mockito.mock(BusinessLetterService.class);
-        expenseService = Mockito.mock(ExpenseService.class);
+        plannerMoneyService = Mockito.mock(PlannerMoneyService.class);
         reminderService = Mockito.mock(ReminderService.class);
         devLogService = Mockito.mock(DevLogService.class);
         updateService = Mockito.mock(UpdateService.class);
@@ -83,7 +82,6 @@ class ApiDiagnosticsServiceTest {
         notificationService = Mockito.mock(NotificationService.class);
         kpiService = Mockito.mock(KpiService.class);
         goalService = Mockito.mock(GoalService.class);
-        savingService = Mockito.mock(SavingService.class);
         savedItemService = Mockito.mock(SavedItemService.class);
         deduplicationService = Mockito.mock(ItemDeduplicationService.class);
         announcementService = Mockito.mock(AnnouncementService.class);
@@ -94,10 +92,10 @@ class ApiDiagnosticsServiceTest {
 
         apiDiagnosticsService = new ApiDiagnosticsService(
                 invoiceService, customerService, productService, partyService, poService,
-                statementService, firmService, noteService, letterService, expenseService,
+                statementService, firmService, noteService, letterService, plannerMoneyService,
                 reminderService, devLogService, updateService,
                 autoBackupService, systemMetricsService, employeeRepo, appConfigRepo,
-                notificationService, kpiService, goalService, savingService,
+                notificationService, kpiService, goalService,
                 savedItemService, deduplicationService, announcementService,
                 quickHelpService, dataProtectionService, tenantDataIntegrityAuditService,
                 networkReachabilityService
@@ -137,16 +135,13 @@ class ApiDiagnosticsServiceTest {
         when(poService.getPurchaseOrdersByFirm(any())).thenReturn(Collections.emptyList());
         when(poService.generateNextPoNumber(any())).thenReturn("PO-001");
 
-        // Expenses & Savings & Goals
-        when(expenseService.getExpensesByFirm(any())).thenReturn(Collections.emptyList());
-        when(expenseService.getSummaryByFirm(any())).thenReturn(Map.of("total", 0));
+        // Planner Money & Goals
+        when(plannerMoneyService.listAccounts(any(), anyBoolean())).thenReturn(Collections.emptyList());
+        when(plannerMoneyService.listTransactions(any(), any(), any(), any(), any())).thenReturn(Collections.emptyList());
+        when(plannerMoneyService.getMoneySummary(any(), any(), any())).thenReturn(Collections.emptyMap());
         when(goalService.getGoalsByFirm(any())).thenReturn(Collections.emptyList());
-        when(savingService.getSavingsByFirm(any())).thenReturn(Collections.emptyList());
-        when(savingService.getSummaryByFirm(any())).thenReturn(Map.of("total", 0));
-        when(savingService.getCategoriesByFirm(any())).thenReturn(Collections.emptyList());
 
         // Reminders, Messages, Notifications
-        when(reminderService.getAll()).thenReturn(Collections.emptyList());
         when(reminderService.getActiveByFirm(any())).thenReturn(Collections.emptyList());
         when(notificationService.listNotifications(any(), anyString(), any(), anyInt())).thenReturn(Collections.emptyList());
         when(notificationService.getSummary(any())).thenReturn(NotificationSummaryResponse.builder().unreadCount(0).build());

@@ -37,7 +37,7 @@ public class OmnisearchQuickHelpService {
     private final PartyRepository partyRepo;
     private final PartyPaymentRepository partyPaymentRepo;
     private final PurchaseOrderRepository purchaseOrderRepo;
-    private final ExpenseRepository expenseRepo;
+    private final PlannerTransactionRepository plannerTxnRepo;
     private final ProductRepository productRepo;
     private final EmployeeRepository employeeRepo;
     private final AttendanceRecordRepository attendanceRecordRepo;
@@ -59,7 +59,7 @@ public class OmnisearchQuickHelpService {
             PartyRepository partyRepo,
             PartyPaymentRepository partyPaymentRepo,
             PurchaseOrderRepository purchaseOrderRepo,
-            ExpenseRepository expenseRepo,
+            PlannerTransactionRepository plannerTxnRepo,
             ProductRepository productRepo,
             EmployeeRepository employeeRepo,
             AttendanceRecordRepository attendanceRecordRepo,
@@ -76,7 +76,7 @@ public class OmnisearchQuickHelpService {
         this.partyRepo = partyRepo;
         this.partyPaymentRepo = partyPaymentRepo;
         this.purchaseOrderRepo = purchaseOrderRepo;
-        this.expenseRepo = expenseRepo;
+        this.plannerTxnRepo = plannerTxnRepo;
         this.productRepo = productRepo;
         this.employeeRepo = employeeRepo;
         this.attendanceRecordRepo = attendanceRecordRepo;
@@ -789,8 +789,10 @@ public class OmnisearchQuickHelpService {
         QuickHelpResponse<ExpenseSummaryDTO> response = new QuickHelpResponse<>();
         response.setCapabilityId("QH_EXPENSE_SUMMARY");
 
-        List<Expense> expenses = expenseRepo.findByFirmIdAndExpenseDateBetweenOrderByExpenseDateDescIdDesc(
-                firmId, window.fromDate, window.toDate);
+        List<PlannerTransaction> expenses = plannerTxnRepo.findByFirmIdAndTransactionDateBetweenOrderByTransactionDateDescIdDesc(
+                firmId, window.fromDate, window.toDate).stream()
+                .filter(t -> "EXPENSE".equalsIgnoreCase(t.getType()))
+                .collect(Collectors.toList());
 
         if (categoryFilter != null && !categoryFilter.trim().isEmpty()) {
             String filter = categoryFilter.trim().toLowerCase();
@@ -809,12 +811,12 @@ public class OmnisearchQuickHelpService {
         Map<String, BigDecimal> modeMap = new HashMap<>();
         List<ExpenseItemDTO> recent = new ArrayList<>();
 
-        for (Expense e : expenses) {
+        for (PlannerTransaction e : expenses) {
             BigDecimal amt = e.getAmount() != null ? e.getAmount() : BigDecimal.ZERO;
             totalExpense = totalExpense.add(amt);
             String cat = e.getCategory() != null && !e.getCategory().trim().isEmpty() ? e.getCategory() : "General";
             catMap.merge(cat, amt, BigDecimal::add);
-            String mode = e.getPaymentMode() != null && !e.getPaymentMode().trim().isEmpty() ? e.getPaymentMode() : "Cash";
+            String mode = "Account #" + e.getAccountId();
             modeMap.merge(mode, amt, BigDecimal::add);
 
             if (recent.size() < 5) {
@@ -823,7 +825,7 @@ public class OmnisearchQuickHelpService {
                 item.setTitle(e.getTitle());
                 item.setAmount(amt);
                 item.setCategory(cat);
-                item.setExpenseDate(e.getExpenseDate());
+                item.setExpenseDate(e.getTransactionDate());
                 item.setPaymentMode(mode);
                 recent.add(item);
             }
@@ -1644,7 +1646,8 @@ public class OmnisearchQuickHelpService {
         }).collect(Collectors.toList()));
 
         // 6. Expenses
-        List<Expense> exps = expenseRepo.findByFirmIdOrderByExpenseDateDescIdDesc(firmId).stream()
+        List<PlannerTransaction> exps = plannerTxnRepo.findByFirmIdOrderByTransactionDateDescIdDesc(firmId).stream()
+                .filter(e -> "EXPENSE".equalsIgnoreCase(e.getType()))
                 .filter(e -> e.getTitle() != null && e.getTitle().toLowerCase().contains(q.toLowerCase()))
                 .limit(5)
                 .collect(Collectors.toList());

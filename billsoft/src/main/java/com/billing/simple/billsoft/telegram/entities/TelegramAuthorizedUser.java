@@ -29,6 +29,12 @@ public class TelegramAuthorizedUser {
     @Column(name = "last_active_at")
     private LocalDateTime lastActiveAt;
 
+    @Column(name = "allowed_firm_ids", length = 500)
+    private String allowedFirmIds; // Comma-separated firm IDs, or "*" for explicit all-firms access
+
+    @Column(name = "planner_notifications_enabled", nullable = false)
+    private boolean plannerNotificationsEnabled = false;
+
     public TelegramAuthorizedUser() {}
 
     public TelegramAuthorizedUser(Long userId, String displayName, String username, String authorizedBy) {
@@ -60,4 +66,10 @@ public class TelegramAuthorizedUser {
 
     public LocalDateTime getLastActiveAt() { return lastActiveAt; }
     public void setLastActiveAt(LocalDateTime lastActiveAt) { this.lastActiveAt = lastActiveAt; }
+
+    public String getAllowedFirmIds() { return allowedFirmIds; }
+    public void setAllowedFirmIds(String allowedFirmIds) { this.allowedFirmIds = allowedFirmIds; }
+
+    public boolean isPlannerNotificationsEnabled() { return plannerNotificationsEnabled; }
+    public void setPlannerNotificationsEnabled(boolean plannerNotificationsEnabled) { this.plannerNotificationsEnabled = plannerNotificationsEnabled; }
 }

@@ -14,11 +14,10 @@ import com.billing.simple.billsoft.repo.InvoicePaymentRepository;
 import com.billing.simple.billsoft.repo.InvoiceRepository;
 import com.billing.simple.billsoft.repo.SalesReturnRepository;
 import com.billing.simple.billsoft.security.TenantContext;
-import com.billing.simple.billsoft.service.ExpenseService;
+import com.billing.simple.billsoft.service.PlannerMoneyService;
 import com.billing.simple.billsoft.service.InvoiceService;
 import com.billing.simple.billsoft.service.PartyService;
 import com.billing.simple.billsoft.service.ProductService;
-import com.billing.simple.billsoft.service.SavingService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -52,10 +51,7 @@ class KpiServiceTest {
     private ProductService productService;
 
     @Mock
-    private ExpenseService expenseService;
-
-    @Mock
-    private SavingService savingService;
+    private PlannerMoneyService plannerMoneyService;
 
     @Mock
     private CustomerRepository customerRepo;
@@ -130,20 +126,6 @@ class KpiServiceTest {
         );
         when(productService.getInventorySummary(FIRM_A)).thenReturn(invSummary);
 
-        // Setup ExpenseService summary
-        Map<String, Object> expSummary = Map.of(
-                "totalAllTime", new BigDecimal("85000.00"),
-                "totalCurrentMonth", new BigDecimal("12000.00")
-        );
-        when(expenseService.getSummaryByFirm(FIRM_A)).thenReturn(expSummary);
-
-        // Setup SavingService summary
-        Map<String, Object> savSummary = Map.of(
-                "totalAllTime", new BigDecimal("35000.00"),
-                "totalCurrentMonth", new BigDecimal("5000.00")
-        );
-        when(savingService.getSummaryByFirm(FIRM_A)).thenReturn(savSummary);
-
         // Execute
         KpiDashboardResponse resp = kpiService.getDashboardKpis(FIRM_A);
 
@@ -173,11 +155,11 @@ class KpiServiceTest {
         assertEquals(1L, resp.getOutOfStockCount());
         assertEquals(45L, resp.getTotalProducts());
 
-        // Expenses & Savings
-        assertEquals(85000.0, resp.getTotalExpenses());
-        assertEquals(12000.0, resp.getCurrentMonthExpenses());
-        assertEquals(35000.0, resp.getTotalSavings());
-        assertEquals(5000.0, resp.getCurrentMonthSavings());
+        // Legacy Expenses & Savings removed in Planner redesign
+        assertEquals(0.0, resp.getTotalExpenses());
+        assertEquals(0.0, resp.getCurrentMonthExpenses());
+        assertEquals(0.0, resp.getTotalSavings());
+        assertEquals(0.0, resp.getCurrentMonthSavings());
     }
 
     @Test
@@ -318,8 +300,6 @@ class KpiServiceTest {
         when(invoiceService.getFirmAnalytics(FIRM_B)).thenReturn(new FirmAnalyticsResponse());
         when(partyService.getAllPartiesWithFinancialSummaries(FIRM_B)).thenReturn(Collections.emptyList());
         when(productService.getInventorySummary(FIRM_B)).thenReturn(Collections.emptyMap());
-        when(expenseService.getSummaryByFirm(FIRM_B)).thenReturn(Collections.emptyMap());
-        when(savingService.getSummaryByFirm(FIRM_B)).thenReturn(Collections.emptyMap());
 
         KpiDashboardResponse dash = kpiService.getDashboardKpis(FIRM_B);
         assertNotNull(dash);

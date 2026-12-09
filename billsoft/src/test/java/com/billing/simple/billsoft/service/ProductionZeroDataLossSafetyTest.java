@@ -49,8 +49,6 @@ class ProductionZeroDataLossSafetyTest {
     @Mock
     private NoteRepository noteRepo;
     @Mock
-    private ExpenseRepository expenseRepo;
-    @Mock
     private EmployeeRepository employeeRepo;
     @Mock
     private AttendanceRecordRepository attendanceRecordRepo;
@@ -78,8 +76,6 @@ class ProductionZeroDataLossSafetyTest {
     private SalesReturnRepository salesReturnRepo;
     @Mock
     private SalesReturnItemRepository salesReturnItemRepo;
-    @Mock
-    private SavingRepository savingRepo;
     @Mock
     private GoalRepository goalRepo;
     @Mock
@@ -298,9 +294,7 @@ class ProductionZeroDataLossSafetyTest {
         verify(advanceRepo, times(1)).deleteAllInBatch();
         verify(employeeRepo, times(1)).deleteAllInBatch();
         verify(goalLogRepo, times(1)).deleteAllInBatch();
-        verify(savingRepo, times(1)).deleteAllInBatch();
         verify(goalRepo, times(1)).deleteAllInBatch();
-        verify(expenseRepo, times(1)).deleteAllInBatch();
         verify(reminderRepo, times(1)).deleteAllInBatch();
         verify(notificationRepo, times(1)).deleteAllInBatch();
         verify(notificationPreferenceRepo, times(1)).deleteAllInBatch();
@@ -385,8 +379,6 @@ class ProductionZeroDataLossSafetyTest {
         when(purchaseOrderRepo.findAll()).thenReturn(Collections.emptyList());
         when(reminderRepo.findAll()).thenReturn(Collections.emptyList());
         when(noteRepo.findAll()).thenReturn(Collections.emptyList());
-        when(expenseRepo.findAll()).thenReturn(Collections.emptyList());
-        when(savingRepo.findAll()).thenReturn(Collections.emptyList());
         when(goalRepo.findAll()).thenReturn(Collections.emptyList());
         when(goalLogRepo.findAllByOrderByLogDateAscCreatedAtAsc()).thenReturn(Collections.emptyList());
         when(employeeRepo.findAll()).thenReturn(Collections.emptyList());

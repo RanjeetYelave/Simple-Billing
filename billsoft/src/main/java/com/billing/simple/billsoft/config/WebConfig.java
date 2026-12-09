@@ -32,6 +32,10 @@ public class WebConfig implements WebMvcConfigurer {
                 .addPathPatterns(
                         "/api/employees/**",
                         "/api/notifications/**",
+                        "/api/reminders/**",
+                        "/api/notes/**",
+                        "/api/goals/**",
+                        "/api/planner/**",
                         "/api/invoices/**",
                         "/api/returns/**",
                         "/api/firm/**",

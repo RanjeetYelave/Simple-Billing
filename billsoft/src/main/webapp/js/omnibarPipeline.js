@@ -4409,6 +4409,10 @@
         return { status: 'NO_MATCH', category: 'SEARCH', message: '' };
       }
 
+      // 0. Planner NLP fast-path (Money, Tasks, Goals/Habits, Notes)
+      const plannerMatch = PlannerNlpHelper.tryMatch(rawQuery, ctx);
+      if (plannerMatch) return plannerMatch;
+
       // 1. Deterministic NLP Normalization
       const normalized = DeterministicNormalizer.normalize(rawQuery);
 
@@ -5067,16 +5071,21 @@
       let ambiguousCustomers = [];
       let textWithoutCustomer = textWithoutTags;
 
-      const atMatch = textWithoutCustomer.match(/@([a-zA-Z0-9\s._-]+)/);
-      if (atMatch) {
-        const queryName = atMatch[1].trim().toLowerCase();
+      let queryName = explicitCustomerName ? explicitCustomerName.toLowerCase() : null;
+      const atMatch = !queryName ? textWithoutCustomer.match(/@([a-zA-Z0-9\s._-]+)/) : null;
+      if (!queryName && atMatch) {
+        queryName = atMatch[1].trim().toLowerCase();
+      }
+      if (queryName) {
         const candidateMatches = customers.filter(c => {
           const cName = (c.name || c.customerName || '').toLowerCase();
           return cName.includes(queryName);
         });
         if (candidateMatches.length === 1) {
           matchedCustomer = candidateMatches[0];
-          textWithoutCustomer = textWithoutCustomer.replace(atMatch[0], ' ').replace(/\s+/g, ' ').trim();
+          if (atMatch) {
+            textWithoutCustomer = textWithoutCustomer.replace(atMatch[0], ' ').replace(/\s+/g, ' ').trim();
+          }
         } else if (candidateMatches.length > 1) {
           ambiguousCustomers = candidateMatches.slice(0, 4);
         }
@@ -5322,6 +5331,136 @@
     }
   };
 
+  const PlannerNlpHelper = {
+    tryMatch(rawQuery, ctx = {}) {
+      const q = String(rawQuery || '').trim();
+      if (!q || q.startsWith('/')) return null;
+
+      // Transfer: "transfer 10000 from bank to cash" / "move 5000 from hdfc to sbi"
+      const transferM = q.match(/^(?:transfer|move)\s+(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d{1,2})?)\s+from\s+(.+?)\s+to\s+(.+)$/i);
+      if (transferM) {
+        const amount = parseFloat(transferM[1]);
+        const fromName = transferM[2].trim();
+        const toName = transferM[3].trim();
+        if (amount > 0 && fromName && toName) {
+          return {
+            status: 'ACTION',
+            category: 'ACTION',
+            capabilityId: 'PLANNER_TRANSFER',
+            title: `🔁 Transfer ₹${amount.toLocaleString('en-IN')} (${fromName} → ${toName})`,
+            subtitle: 'Planner Money • Atomic Account Transfer',
+            action: { type: 'planner_transfer', amount, fromName, toName },
+            data: { amount, fromName, toName }
+          };
+        }
+      }
+
+      // Income: "received 5000 salary" / "income 2500 client" / "earned 1200"
+      const incM = q.match(/^(?:add\s+)?(?:income|received|earned|salary)\s+(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d{1,2})?)(?:\s+(?:from|for|on)\s+|\s+)(.*)$/i)
+        || q.match(/^(?:add\s+)?(?:income|received|earned)\s+(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d{1,2})?)$/i);
+      if (incM) {
+        const amount = parseFloat(incM[1]);
+        const description = (incM[2] || '').trim() || 'Income';
+        if (amount > 0) {
+          return {
+            status: 'ACTION',
+            category: 'ACTION',
+            capabilityId: 'PLANNER_INCOME',
+            title: `💰 Record Income ₹${amount.toLocaleString('en-IN')} — ${description}`,
+            subtitle: 'Planner Money • Income Transaction',
+            action: { type: 'planner_income', amount, description },
+            data: { amount, description }
+          };
+        }
+      }
+
+      // Expense: "spent 500 on food" / "expense 300 coffee" / "paid 200 for lunch"
+      const expM = q.match(/^(?:add\s+)?(?:expense|spent|paid)\s+(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d{1,2})?)(?:\s+(?:on|for)\s+|\s+)(.*)$/i)
+        || q.match(/^(?:add\s+)?(?:expense|spent|paid)\s+(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d{1,2})?)$/i);
+      if (expM && !/\b(?:udhari|customer|supplier|party|invoice)\b/i.test(q)) {
+        const amount = parseFloat(expM[1]);
+        const description = (expM[2] || '').trim() || 'Expense';
+        if (amount > 0) {
+          return {
+            status: 'ACTION',
+            category: 'ACTION',
+            capabilityId: 'PLANNER_EXPENSE',
+            title: `💸 Record Expense ₹${amount.toLocaleString('en-IN')} — ${description}`,
+            subtitle: 'Planner Money • Expense Transaction',
+            action: { type: 'planner_expense', amount, description },
+            data: { amount, description }
+          };
+        }
+      }
+
+      // Quick Note: "note: meeting at 4pm" / "add note check stock"
+      const noteM = q.match(/^(?:add\s+|create\s+|quick\s+)?note\s*[:\-]?\s+(.+)$/i);
+      if (noteM && !/^(?:s|list|open|show|view)$/i.test(noteM[1].trim())) {
+        const text = noteM[1].trim();
+        return {
+          status: 'ACTION',
+          category: 'ACTION',
+          capabilityId: 'PLANNER_NOTE',
+          title: `📝 Save Note: "${text.slice(0, 60)}"`,
+          subtitle: 'Planner Notes • Quick Capture',
+          action: { type: 'planner_note', title: text.slice(0, 80), content: text },
+          data: { title: text.slice(0, 80), content: text }
+        };
+      }
+
+      // Habit check-in: "check in workout" / "habit done meditation"
+      const habitM = q.match(/^(?:check\s*in|habit\s+done|mark\s+habit|completed\s+habit)\s+(.+)$/i);
+      if (habitM) {
+        const habitQuery = habitM[1].trim();
+        return {
+          status: 'ACTION',
+          category: 'ACTION',
+          capabilityId: 'PLANNER_HABIT_CHECKIN',
+          title: `✅ Check In Habit: "${habitQuery}"`,
+          subtitle: 'Planner Goals & Habits',
+          action: { type: 'planner_habit_checkin', query: habitQuery },
+          data: { query: habitQuery }
+        };
+      }
+
+      // Create Task / Reminder: "add task call supplier" / "task: review gst"
+      const taskM = q.match(/^(?:add\s+|create\s+|new\s+)?(?:task|todo)\s*[:\-]?\s+(.+)$/i);
+      if (taskM && !/^(?:s|list|board|open|show|view)$/i.test(taskM[1].trim())) {
+        const title = taskM[1].trim();
+        return {
+          status: 'ACTION',
+          category: 'ACTION',
+          capabilityId: 'PLANNER_TASK',
+          title: `📋 Add Task: "${title.slice(0, 60)}"`,
+          subtitle: 'Planner Tasks • TO DO',
+          action: { type: 'planner_task', title },
+          data: { title }
+        };
+      }
+
+      // Navigation shortcuts
+      const navM = q.match(/^(?:open|show|view|go\s+to|my)\s+(tasks?|kanban|reminders?|money|accounts?|balances?|goals?|habits?|notes?|planner)$/i);
+      if (navM) {
+        const target = navM[1].toLowerCase();
+        let plannerTab = 'tasks';
+        if (/^(money|accounts?|balances?)$/.test(target)) plannerTab = 'money';
+        else if (/^(goals?|habits?)$/.test(target)) plannerTab = 'goals';
+        else if (/^notes?$/.test(target)) plannerTab = 'notes';
+        return {
+          status: 'ACTION',
+          category: 'ACTION',
+          capabilityId: 'PLANNER_NAVIGATE',
+          title: `🧭 Open Planner — ${plannerTab.charAt(0).toUpperCase() + plannerTab.slice(1)}`,
+          subtitle: 'Navigate to Planner section',
+          action: { type: 'navigate', page: 'planner', plannerTab },
+          data: { page: 'planner', plannerTab }
+        };
+      }
+
+      return null;
+    }
+  };
+
   return {
     DeterministicNormalizer,
     SessionContextManager,
@@ -5335,6 +5474,7 @@
     QuickHelpAdapter,
     OmnibarPipeline,
     QuickActionParser,
+    PlannerNlpHelper,
     parseQuickAction: (type, text, ctx) => QuickActionParser.parse(type, text, ctx),
     processQuery: (q, ctx) => OmnibarPipeline.processQuery(q, ctx),
     setFirmContext: (firmId, ctx) => SessionContextManager.setContext(firmId, ctx),

@@ -60,9 +60,7 @@ public class MultiTenantSecurityTest {
     private SalesReturnRepository salesReturnRepo;
 
     @Autowired
-    private ExpenseRepository expenseRepo;
 
-    @Autowired
     private EmployeeRepository employeeRepo;
 
     @Autowired
@@ -79,9 +77,6 @@ public class MultiTenantSecurityTest {
 
     @Autowired
     private CustomerService customerService;
-
-    @Autowired
-    private ExpenseService expenseService;
 
     @Autowired
     private NoteService noteService;
@@ -103,9 +98,6 @@ public class MultiTenantSecurityTest {
 
     private Invoice quoteA;
     private Invoice quoteB;
-
-    private Expense expenseA;
-    private Expense expenseB;
 
     private Employee employeeA;
     private Employee employeeB;
@@ -194,21 +186,6 @@ public class MultiTenantSecurityTest {
                 .status(InvoiceStatus.ESTIMATE)
                 .totalAmount(new BigDecimal("700.00"))
                 .paid(false)
-                .build());
-
-        // 6. Expenses
-        expenseA = expenseRepo.save(Expense.builder()
-                .firmId(firmAId)
-                .title("Expense A")
-                .amount(new BigDecimal("50.00"))
-                .expenseDate(LocalDate.now())
-                .build());
-
-        expenseB = expenseRepo.save(Expense.builder()
-                .firmId(firmBId)
-                .title("Expense B")
-                .amount(new BigDecimal("90.00"))
-                .expenseDate(LocalDate.now())
                 .build());
 
         // 7. Employees
@@ -447,16 +424,16 @@ public class MultiTenantSecurityTest {
     void testManipulatingFirmIdInDtoDoesNotChangeOwnership() {
         TenantContext.setCurrentFirmId(firmAId);
 
-        Expense updated = new Expense();
-        updated.setTitle("Altered Title");
-        updated.setAmount(new BigDecimal("999.00"));
+        Note updated = new Note();
+        updated.setTitle("Altered Note Title");
+        updated.setContent("Altered Content");
         updated.setFirmId(firmBId); // Malicious firmId attempt
 
-        expenseService.updateExpense(expenseA.getId(), updated);
+        assertThrows(com.billing.simple.billsoft.security.TenantSecurityException.class,
+                () -> noteService.update(noteA.getId(), updated));
+        Note freshA = noteRepo.findById(noteA.getId()).orElseThrow();
 
-        Expense freshA = expenseRepo.findById(expenseA.getId()).orElseThrow();
         assertEquals(firmAId, freshA.getFirmId(), "Firm ID ownership must remain immutable!");
-        assertEquals("Altered Title", freshA.getTitle());
     }
 
     // ─── 14. Header FirmId Validation ───

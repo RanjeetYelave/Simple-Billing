@@ -44,8 +44,6 @@ class BackupServiceTest {
     @Mock
     private NoteRepository noteRepo;
     @Mock
-    private ExpenseRepository expenseRepo;
-    @Mock
     private EmployeeRepository employeeRepo;
     @Mock
     private AttendanceRecordRepository attendanceRecordRepo;
@@ -70,8 +68,6 @@ class BackupServiceTest {
     private SalesReturnRepository salesReturnRepo;
     @Mock
     private SalesReturnItemRepository salesReturnItemRepo;
-    @Mock
-    private SavingRepository savingRepo;
     @Mock
     private GoalRepository goalRepo;
     @Mock
@@ -116,7 +112,7 @@ class BackupServiceTest {
         assertNotNull(result);
         assertEquals("Test Firm", result.getFirmDetails().getFirmName());
         assertNotNull(result.getMetadata());
-        assertEquals("2.0", result.getMetadata().get("version"));
+        assertEquals("3.0", result.getMetadata().get("version"));
         assertNotNull(result.getEmployeeDocuments());
         assertNotNull(result.getAppConfigs());
     }

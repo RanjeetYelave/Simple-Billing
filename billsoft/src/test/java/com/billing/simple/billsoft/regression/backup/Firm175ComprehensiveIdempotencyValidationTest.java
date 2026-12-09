@@ -60,8 +60,6 @@ public class Firm175ComprehensiveIdempotencyValidationTest {
     @Autowired
     private NoteRepository noteRepo;
     @Autowired
-    private ExpenseRepository expenseRepo;
-    @Autowired
     private EmployeeRepository employeeRepo;
     @Autowired
     private AttendanceRecordRepository attendanceRecordRepo;
@@ -79,8 +77,6 @@ public class Firm175ComprehensiveIdempotencyValidationTest {
     private BusinessLetterRepository businessLetterRepo;
     @Autowired
     private NotificationRepository notificationRepo;
-    @Autowired
-    private SavingRepository savingRepo;
     @Autowired
     private GoalRepository goalRepo;
     @Autowired
@@ -242,14 +238,6 @@ public class Firm175ComprehensiveIdempotencyValidationTest {
         advanceRepo.save(adv);
 
         // Expense, Reminder, Note, Goal, Saving, GoalLog
-        Expense exp = Expense.builder()
-                .firmId(firmId)
-                .title("Shop Cleaning")
-                .amount(new BigDecimal("800.00"))
-                .category("Maintenance")
-                .expenseDate(LocalDate.of(2026, 9, 15))
-                .build();
-        expenseRepo.save(exp);
 
         Reminder rem = Reminder.builder()
                 .firmId(firmId)
@@ -271,20 +259,12 @@ public class Firm175ComprehensiveIdempotencyValidationTest {
         Goal goal = Goal.builder()
                 .firmId(firmId)
                 .title("Lube Sales Target")
-                .goalType(GoalType.SAVINGS_TARGET)
+                .goalType(GoalType.GOAL)
                 .targetValue(new BigDecimal("100000.00"))
                 .currentValue(new BigDecimal("30000.00"))
                 .build();
         goal = goalRepo.save(goal);
 
-        SavingRecord sav = SavingRecord.builder()
-                .firmId(firmId)
-                .goalId(goal.getId())
-                .title("Lube Reserve")
-                .amount(new BigDecimal("10000.00"))
-                .savingDate(LocalDate.of(2026, 9, 18))
-                .build();
-        savingRepo.save(sav);
 
         GoalLog gl = GoalLog.builder()
                 .firmId(firmId)
@@ -344,11 +324,9 @@ public class Firm175ComprehensiveIdempotencyValidationTest {
             assertEquals(1, partyRepo.findByFirmIdOrderByNameAsc(firmId).size(), "Iteration " + i + ": Vendor count changed");
             assertEquals(1, partyPaymentRepo.findByFirmIdOrderByPaymentDateDescIdDesc(firmId).size(), "Iteration " + i + ": Vendor payment count changed");
             assertEquals(1, employeeRepo.findByFirmId(firmId).size(), "Iteration " + i + ": Employee count changed");
-            assertEquals(1, expenseRepo.countByFirmId(firmId), "Iteration " + i + ": Expense count changed");
             assertEquals(1, reminderRepo.findByFirmId(firmId).size(), "Iteration " + i + ": Reminder count changed");
             assertEquals(1, noteRepo.findByFirmId(firmId).size(), "Iteration " + i + ": Note count changed");
             assertEquals(1, goalRepo.findByFirmIdOrderByCreatedAtDesc(firmId).size(), "Iteration " + i + ": Goal count changed");
-            assertEquals(1, savingRepo.findByFirmIdOrderBySavingDateDescIdDesc(firmId).size(), "Iteration " + i + ": Saving count changed");
             assertEquals(1, goalLogRepo.findByFirmIdOrderByLogDateAscCreatedAtAsc(firmId).size(), "Iteration " + i + ": Goal log count changed");
             assertEquals(1, businessLetterRepo.findByFirmIdOrderByLetterDateDescIdDesc(firmId).size(), "Iteration " + i + ": Letter count changed");
             assertEquals(1, notificationRepo.findByFirmId(firmId).size(), "Iteration " + i + ": Notification count changed");

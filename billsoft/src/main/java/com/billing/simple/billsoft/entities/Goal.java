@@ -59,7 +59,16 @@ public class Goal {
     private String notes;
 
     @Column(length = 255)
-    private String tags; // e.g. Car, Vehicle, SIP
+    private String tags;
+
+    @Column(length = 20)
+    private String frequency; // DAILY, WEEKDAYS, CUSTOM_DAYS
+
+    @Column(length = 60)
+    private String daysOfWeek; // e.g. MON,WED,FRI
+
+    @Column(nullable = false)
+    private boolean archived = false;
 
     private LocalDateTime createdAt;
 
@@ -87,7 +96,10 @@ public class Goal {
             longestStreak = 0;
         }
         if (goalType == null) {
-            goalType = GoalType.SAVINGS_TARGET;
+            goalType = GoalType.GOAL;
+        }
+        if (frequency == null || frequency.isBlank()) {
+            frequency = "DAILY";
         }
     }
 
@@ -142,6 +154,15 @@ public class Goal {
     public String getTags() { return tags; }
     public void setTags(String tags) { this.tags = tags; }
 
+    public String getFrequency() { return frequency; }
+    public void setFrequency(String frequency) { this.frequency = frequency; }
+
+    public String getDaysOfWeek() { return daysOfWeek; }
+    public void setDaysOfWeek(String daysOfWeek) { this.daysOfWeek = daysOfWeek; }
+
+    public boolean isArchived() { return archived; }
+    public void setArchived(boolean archived) { this.archived = archived; }
+
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
 
@@ -167,6 +188,9 @@ public class Goal {
         private String color;
         private String notes;
         private String tags;
+        private String frequency;
+        private String daysOfWeek;
+        private boolean archived = false;
         private LocalDateTime createdAt;
 
         public GoalBuilder id(Long id) { this.id = id; return this; }
@@ -186,6 +210,9 @@ public class Goal {
         public GoalBuilder color(String color) { this.color = color; return this; }
         public GoalBuilder notes(String notes) { this.notes = notes; return this; }
         public GoalBuilder tags(String tags) { this.tags = tags; return this; }
+        public GoalBuilder frequency(String frequency) { this.frequency = frequency; return this; }
+        public GoalBuilder daysOfWeek(String daysOfWeek) { this.daysOfWeek = daysOfWeek; return this; }
+        public GoalBuilder archived(boolean archived) { this.archived = archived; return this; }
         public GoalBuilder createdAt(LocalDateTime createdAt) { this.createdAt = createdAt; return this; }
 
         public Goal build() {
@@ -193,7 +220,7 @@ public class Goal {
             g.id = this.id;
             g.firmId = this.firmId;
             g.title = this.title;
-            g.goalType = this.goalType != null ? this.goalType : GoalType.SAVINGS_TARGET;
+            g.goalType = this.goalType != null ? this.goalType : GoalType.GOAL;
             g.targetValue = this.targetValue != null ? this.targetValue : BigDecimal.ZERO;
             g.currentValue = this.currentValue != null ? this.currentValue : BigDecimal.ZERO;
             g.unit = this.unit;
@@ -207,6 +234,9 @@ public class Goal {
             g.color = this.color;
             g.notes = this.notes;
             g.tags = this.tags;
+            g.frequency = this.frequency != null ? this.frequency : "DAILY";
+            g.daysOfWeek = this.daysOfWeek;
+            g.archived = this.archived;
             g.createdAt = this.createdAt;
             return g;
         }

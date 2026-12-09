@@ -96,9 +96,7 @@ public class MultiTenantEndToEndLifecycleIntegrationTest {
     private PurchaseOrderItemRepository poItemRepo;
 
     @Autowired
-    private ExpenseRepository expenseRepo;
 
-    @Autowired
     private EmployeeRepository employeeRepo;
 
     @Autowired
@@ -178,8 +176,13 @@ public class MultiTenantEndToEndLifecycleIntegrationTest {
     private PurchaseOrder poA;
     private PurchaseOrder poB;
 
-    private Expense expA;
-    private Expense expB;
+    @Autowired
+    private com.billing.simple.billsoft.repo.PlannerTransactionRepository plannerTxnRepo;
+    @Autowired
+    private com.billing.simple.billsoft.repo.PlannerAccountRepository plannerAccountRepo;
+
+    private PlannerTransaction expA;
+    private PlannerTransaction expB;
 
     private Employee empA;
     private Employee empB;
@@ -358,20 +361,33 @@ public class MultiTenantEndToEndLifecycleIntegrationTest {
                 .totalAmount(new BigDecimal("150000.00"))
                 .build());
 
-        // 11. Expenses (aligned with OmnisearchQuickHelpService BUSINESS_ZONE)
+        // 11. Planner Expenses (aligned with OmnisearchQuickHelpService BUSINESS_ZONE)
         LocalDate businessToday = LocalDate.now(java.time.ZoneId.of("Asia/Kolkata"));
-        expA = expenseRepo.save(Expense.builder()
+        PlannerAccount accA = plannerAccountRepo.save(PlannerAccount.builder()
+                .firmId(firmAId).name("Cash A").accountType("CASH")
+                .openingBalance(new BigDecimal("10000.00")).build());
+        PlannerAccount accB = plannerAccountRepo.save(PlannerAccount.builder()
+                .firmId(firmBId).name("Cash B").accountType("CASH")
+                .openingBalance(new BigDecimal("100000.00")).build());
+
+        expA = plannerTxnRepo.save(PlannerTransaction.builder()
                 .firmId(firmAId)
+                .type("EXPENSE")
+                .accountId(accA.getId())
                 .title("Alpha Factory Power")
+                .category("Utilities")
                 .amount(new BigDecimal("1500.00"))
-                .expenseDate(businessToday)
+                .transactionDate(businessToday)
                 .build());
 
-        expB = expenseRepo.save(Expense.builder()
+        expB = plannerTxnRepo.save(PlannerTransaction.builder()
                 .firmId(firmBId)
+                .type("EXPENSE")
+                .accountId(accB.getId())
                 .title("Beta Logistics Freight")
+                .category("Freight")
                 .amount(new BigDecimal("75000.00"))
-                .expenseDate(businessToday)
+                .transactionDate(businessToday)
                 .build());
 
         // 12. Employees

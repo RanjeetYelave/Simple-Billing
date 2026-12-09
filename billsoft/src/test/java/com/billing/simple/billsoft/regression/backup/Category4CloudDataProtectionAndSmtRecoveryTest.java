@@ -95,7 +95,6 @@ public class Category4CloudDataProtectionAndSmtRecoveryTest {
     private PurchaseOrderRepository purchaseOrderRepo;
     private ReminderRepository reminderRepo;
     private NoteRepository noteRepo;
-    private ExpenseRepository expenseRepo;
     private EmployeeRepository employeeRepo;
     private AttendanceRecordRepository attendanceRecordRepo;
     private LeaveRecordRepository leaveRecordRepo;
@@ -107,7 +106,6 @@ public class Category4CloudDataProtectionAndSmtRecoveryTest {
     private AppConfigRepository appConfigRepo;
     private SalesReturnRepository salesReturnRepo;
     private SalesReturnItemRepository salesReturnItemRepo;
-    private SavingRepository savingRepo;
     private GoalRepository goalRepo;
     private GoalLogRepository goalLogRepo;
     private BackupEntityMappingRepository backupEntityMappingRepo;
@@ -306,8 +304,6 @@ public class Category4CloudDataProtectionAndSmtRecoveryTest {
         when(reminderRepo.findAll()).thenReturn(Collections.emptyList());
         noteRepo = mock(NoteRepository.class);
         when(noteRepo.findAll()).thenReturn(Collections.emptyList());
-        expenseRepo = mock(ExpenseRepository.class);
-        when(expenseRepo.findAll()).thenReturn(Collections.emptyList());
         employeeRepo = mock(EmployeeRepository.class);
         when(employeeRepo.findAll()).thenReturn(Collections.emptyList());
         attendanceRecordRepo = mock(AttendanceRecordRepository.class);
@@ -328,8 +324,6 @@ public class Category4CloudDataProtectionAndSmtRecoveryTest {
         when(salesReturnRepo.findAll()).thenReturn(Collections.emptyList());
         salesReturnItemRepo = mock(SalesReturnItemRepository.class);
         when(salesReturnItemRepo.findAll()).thenReturn(Collections.emptyList());
-        savingRepo = mock(SavingRepository.class);
-        when(savingRepo.findAll()).thenReturn(Collections.emptyList());
         goalRepo = mock(GoalRepository.class);
         when(goalRepo.findAll()).thenReturn(Collections.emptyList());
         goalLogRepo = mock(GoalLogRepository.class);
@@ -340,10 +334,9 @@ public class Category4CloudDataProtectionAndSmtRecoveryTest {
                 firmDetailsRepo, customerRepo, productRepo, stockMovementRepo,
                 invoiceRepo, mock(InvoiceItemRepository.class), partyRepo, mock(PartyPaymentRepository.class),
                 purchaseOrderRepo, mock(PurchaseOrderItemRepository.class), reminderRepo,
-                noteRepo, expenseRepo, employeeRepo, attendanceRecordRepo, leaveRecordRepo,
+                noteRepo, employeeRepo, attendanceRecordRepo, leaveRecordRepo,
                 salaryRepo, advanceRepo, promotionRepo, employeeDocumentRepo, businessLetterRepo,
-                appConfigRepo, invoicePaymentRepo, salesReturnRepo, salesReturnItemRepo,
-                savingRepo, goalRepo, goalLogRepo, backupEntityMappingRepo,
+                appConfigRepo, invoicePaymentRepo, salesReturnRepo, salesReturnItemRepo, goalRepo, goalLogRepo, backupEntityMappingRepo,
                 notificationRepo, notificationPreferenceRepo, backupValidationService,
                 null, null, null, null, null, null, null, null, null, null, null, null,
                 null, null, null, new BackupRecoveryCoordinator(), objectMapper, mock(javax.sql.DataSource.class)

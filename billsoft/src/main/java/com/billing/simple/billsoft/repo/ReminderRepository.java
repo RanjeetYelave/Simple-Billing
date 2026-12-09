@@ -12,6 +12,10 @@ public interface ReminderRepository extends JpaRepository<Reminder, Long> {
 
     List<Reminder> findByFirmId(Long firmId);
 
+    List<Reminder> findByFirmIdOrderBySortOrderAscCreatedAtDesc(Long firmId);
+
+    List<Reminder> findByFirmIdAndArchivedFalseOrderBySortOrderAscCreatedAtDesc(Long firmId);
+
     List<Reminder> findByFirmIdAndCompletedFalse(Long firmId);
 
     List<Reminder> findByCompletedFalse();

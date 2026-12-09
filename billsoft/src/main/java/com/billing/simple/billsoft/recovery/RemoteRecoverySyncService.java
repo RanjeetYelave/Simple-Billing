@@ -45,7 +45,7 @@ public class RemoteRecoverySyncService {
     @Autowired(required = false)
     private RemoteRecoveryExecutionService executionService;
 
-    @Value("${smt.server.base-url:http://127.0.0.1:8090}")
+    @Value("${smt.server.base-url:http://127.0.0.1:28090}")
     private String smtBaseUrl;
 
     public RemoteRecoverySyncService(AppConfigRepository appConfigRepo,

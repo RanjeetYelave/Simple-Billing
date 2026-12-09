@@ -34,6 +34,9 @@ public class AuthController {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.billing.simple.billsoft.recovery.RemoteRecoverySyncService remoteRecoverySyncService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.billing.simple.billsoft.service.scheduler.GitCheckSchedulerService gitCheckSchedulerService;
+
     private static final Map<String, LocalDateTime> ACTIVE_SESSIONS = new ConcurrentHashMap<>();
 
     public AuthController(AppConfigRepository appConfigRepo, FirmDetailsRepository firmDetailsRepo) {
@@ -657,5 +660,57 @@ public class AuthController {
             return ResponseEntity.status(org.springframework.http.HttpStatus.INTERNAL_SERVER_ERROR)
                     .body(Map.of("success", false, "error", "Failed to complete remote recovery: " + e.getMessage()));
         }
+    }
+
+    @GetMapping("/sync-status")
+    public ResponseEntity<Map<String, Object>> getLockScreenSyncStatus() {
+        Map<String, Object> resp = new java.util.LinkedHashMap<>();
+        if (gitCheckSchedulerService != null) {
+            resp.putAll(gitCheckSchedulerService.getSyncStatus());
+        } else {
+            resp.put("inFlight", false);
+            resp.put("outcome", "IDLE");
+            resp.put("lastSuccessAt", null);
+        }
+        resp.put("authEnabled", "true".equalsIgnoreCase(
+                appConfigRepo.findById("auth_enabled").map(AppConfig::getConfigValue).orElse("false")));
+        resp.put("recoveryPendingScope",
+                appConfigRepo.findById("recovery_pending_scope").map(AppConfig::getConfigValue).orElse(null));
+        return ResponseEntity.ok(resp);
+    }
+
+    @PostMapping("/sync-refresh")
+    public ResponseEntity<Map<String, Object>> triggerLockScreenSyncRefresh() {
+        Map<String, Object> resp = new java.util.LinkedHashMap<>();
+        if (gitCheckSchedulerService != null) {
+            resp.putAll(gitCheckSchedulerService.syncAll(true));
+        } else {
+            boolean ok = true;
+            if (remoteRecoverySyncService != null) {
+                try {
+                    ok = remoteRecoverySyncService.pollRecoveryEnvelope();
+                } catch (Exception e) {
+                    ok = false;
+                }
+            }
+            if (licenseCoordinator != null) {
+                try {
+                    licenseCoordinator.syncWithRegistry(true);
+                } catch (Exception e) {
+                    ok = false;
+                }
+            }
+            resp.put("success", ok);
+            resp.put("outcome", ok ? "SUCCESS" : "OFFLINE_OR_ERROR");
+            if (!ok) {
+                resp.put("error", "Unable to reach remote server. Retained last known state.");
+            }
+        }
+        boolean authEnabled = "true".equalsIgnoreCase(
+                appConfigRepo.findById("auth_enabled").map(AppConfig::getConfigValue).orElse("false"));
+        resp.put("authEnabled", authEnabled);
+        resp.put("recoveryPendingScope",
+                appConfigRepo.findById("recovery_pending_scope").map(AppConfig::getConfigValue).orElse(null));
+        return ResponseEntity.ok(resp);
     }
 }

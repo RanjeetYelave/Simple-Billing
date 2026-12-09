@@ -250,7 +250,7 @@ public class LicensingController {
     @PostMapping("/check-online")
     public ResponseEntity<Map<String, Object>> checkOnline() {
         if (schedulerService != null) {
-            schedulerService.triggerCheck(com.billing.simple.billsoft.service.scheduler.CheckType.LICENSE, true);
+            schedulerService.syncAll(true);
         } else {
             coordinator.syncWithRegistry(true);
         }
@@ -261,7 +261,7 @@ public class LicensingController {
     public ResponseEntity<Map<String, Object>> recoverEmi() {
         // "I HAVE PAID EMI" deliberate recovery action with in-flight mutex
         if (schedulerService != null) {
-            schedulerService.triggerCheck(com.billing.simple.billsoft.service.scheduler.CheckType.LICENSE, true);
+            schedulerService.syncAll(true);
         } else {
             coordinator.syncWithRegistry(true);
         }

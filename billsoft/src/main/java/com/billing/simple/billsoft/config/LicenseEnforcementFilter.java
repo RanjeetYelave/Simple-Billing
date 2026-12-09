@@ -29,6 +29,8 @@ public class LicenseEnforcementFilter implements Filter {
             "/api/auth/logout",
             "/api/auth/verify",
             "/api/auth/recovery-info",
+            "/api/auth/sync-status",
+            "/api/auth/sync-refresh",
             "/api/system/version-info",
             "/api/system/runtime-identity",
             "/api/system/support-context",

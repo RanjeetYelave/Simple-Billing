@@ -41890,6 +41890,9 @@ function PartyDetailModal({
       const [loading, setLoading] = useState(false);
       const [showRecovery, setShowRecovery] = useState(false);
       const [appPasswordSetupRequired, setAppPasswordSetupRequired] = useState(false);
+      const [syncRefreshing, setSyncRefreshing] = useState(false);
+      const [syncLastAt, setSyncLastAt] = useState(null);
+      const [syncMsg, setSyncMsg] = useState(null);
 
       useEffect(() => {
         API.auth.status()
@@ -41899,7 +41902,41 @@ function PartyDetailModal({
             }
           })
           .catch(() => {});
+        fetch('/api/auth/sync-status')
+          .then(r => r.ok ? r.json() : null)
+          .then(st => {
+            if (st && st.lastSuccessAt) setSyncLastAt(st.lastSuccessAt);
+          })
+          .catch(() => {});
       }, []);
+
+      const handleLockScreenSyncRefresh = async () => {
+        if (syncRefreshing) return;
+        setSyncRefreshing(true);
+        setSyncMsg(null);
+        try {
+          const resp = await fetch('/api/auth/sync-refresh', { method: 'POST' });
+          const data = await resp.json().catch(() => ({}));
+          if (data && data.lastSuccessAt) setSyncLastAt(data.lastSuccessAt);
+          if (data && data.allSucceeded) {
+            setSyncMsg({ ok: true, text: 'Synced with server.' });
+          } else if (data && data.success) {
+            setSyncMsg({ ok: true, text: 'Sync completed with partial updates.' });
+          } else {
+            setSyncMsg({ ok: false, text: (data && data.error) || 'Unable to reach server. Retained last known state.' });
+          }
+          try {
+            const st = await API.auth.status();
+            if (st && st.appPasswordSetupRequired) {
+              setAppPasswordSetupRequired(true);
+            }
+          } catch (_) {}
+        } catch (_) {
+          setSyncMsg({ ok: false, text: 'Unable to reach server. Retained last known state.' });
+        } finally {
+          setSyncRefreshing(false);
+        }
+      };
 
       if (showRecovery) {
         return React.createElement(ContactAdminRecovery, { onBackToLogin: () => setShowRecovery(false) });
@@ -42014,6 +42051,29 @@ function PartyDetailModal({
               className: 'login-footer-link',
               onClick: () => window.openRupeeSupportCentre && window.openRupeeSupportCentre({ defaultCategory: 'Forgot password/PIN' })
             }, 'Support Centre')
+          ),
+
+          React.createElement('div', { style: { marginTop: 14, paddingTop: 12, borderTop: '1px solid var(--border, #e2e8f0)', display: 'flex', flexDirection: 'column', gap: 6, alignItems: 'center' } },
+            React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', width: '100%', gap: 8 } },
+              React.createElement('span', { style: { fontSize: '0.78rem', color: 'var(--text-secondary)' } },
+                syncLastAt ? ('Last synced: ' + new Date(syncLastAt).toLocaleString()) : 'Not synced yet'
+              ),
+              React.createElement('button', {
+                type: 'button',
+                className: 'btn btn-outline',
+                disabled: syncRefreshing,
+                onClick: handleLockScreenSyncRefresh,
+                style: { padding: '5px 12px', fontSize: '0.78rem', borderRadius: '6px' }
+              }, syncRefreshing ? 'Refreshing...' : 'Refresh')
+            ),
+            syncMsg && React.createElement('div', {
+              style: {
+                width: '100%',
+                fontSize: '0.78rem',
+                textAlign: 'left',
+                color: syncMsg.ok ? '#166534' : '#b91c1c'
+              }
+            }, syncMsg.text)
           )
         ),
         window.DeveloperAccessTriggerButton && React.createElement(window.DeveloperAccessTriggerButton, { corner: true })

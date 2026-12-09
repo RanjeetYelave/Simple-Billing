@@ -22,6 +22,9 @@ public class UpdateController {
 
     private final UpdateService updateService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.billing.simple.billsoft.service.scheduler.GitCheckSchedulerService schedulerService;
+
     public UpdateController(UpdateService updateService) {
         this.updateService = updateService;
     }
@@ -31,6 +34,9 @@ public class UpdateController {
             @RequestParam(name = "force", required = false, defaultValue = "false") boolean force,
             @RequestParam(name = "forceRefresh", required = false, defaultValue = "false") boolean forceRefresh) {
         boolean doForce = force || forceRefresh;
+        if (doForce && schedulerService != null) {
+            schedulerService.syncAllExcept(com.billing.simple.billsoft.service.scheduler.CheckType.APP_UPDATES, true);
+        }
         return ResponseEntity.ok(updateService.checkUpdate(doForce));
     }
 

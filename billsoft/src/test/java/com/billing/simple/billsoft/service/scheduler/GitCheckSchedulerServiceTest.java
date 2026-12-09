@@ -374,4 +374,81 @@ public class GitCheckSchedulerServiceTest {
         assertTrue(result2.isSuccess());
         assertEquals(1, callCount.get());
     }
+
+    @Test
+    void testSyncAll_ExecutesAllRegisteredChecksAndPreservesLastSuccessOnOfflineFailure() {
+        AtomicInteger licenseCalls = new AtomicInteger(0);
+        AtomicInteger annCalls = new AtomicInteger(0);
+        AtomicInteger updateCalls = new AtomicInteger(0);
+        AtomicInteger recoveryCalls = new AtomicInteger(0);
+
+        scheduler.registerHandler(CheckType.LICENSE, (t, e) -> {
+            licenseCalls.incrementAndGet();
+            return GitCheckExecutionResult.success("lic-1");
+        });
+        scheduler.registerHandler(CheckType.ANNOUNCEMENTS, (t, e) -> {
+            annCalls.incrementAndGet();
+            return GitCheckExecutionResult.success("ann-1");
+        });
+        scheduler.registerHandler(CheckType.APP_UPDATES, (t, e) -> {
+            updateCalls.incrementAndGet();
+            return GitCheckExecutionResult.success(null);
+        });
+        scheduler.registerHandler(CheckType.RECOVERY, (t, e) -> {
+            recoveryCalls.incrementAndGet();
+            return GitCheckExecutionResult.success(null);
+        });
+
+        java.util.Map<String, Object> firstSync = scheduler.syncAll(true);
+        assertEquals(true, firstSync.get("allSucceeded"));
+        assertEquals(1, licenseCalls.get());
+        assertEquals(1, annCalls.get());
+        assertEquals(1, updateCalls.get());
+        assertEquals(1, recoveryCalls.get());
+        String firstSuccessAt = (String) firstSync.get("lastSuccessAt");
+        assertNotNull(firstSuccessAt);
+
+        // Advance past manual debounce and simulate offline failure for all checks
+        testClock.advance(Duration.ofSeconds(35));
+        scheduler.registerHandler(CheckType.LICENSE, (t, e) -> GitCheckExecutionResult.networkError("offline"));
+        scheduler.registerHandler(CheckType.ANNOUNCEMENTS, (t, e) -> GitCheckExecutionResult.networkError("offline"));
+        scheduler.registerHandler(CheckType.APP_UPDATES, (t, e) -> GitCheckExecutionResult.networkError("offline"));
+        scheduler.registerHandler(CheckType.RECOVERY, (t, e) -> GitCheckExecutionResult.networkError("offline"));
+
+        java.util.Map<String, Object> offlineSync = scheduler.syncAll(true);
+        assertEquals(false, offlineSync.get("allSucceeded"));
+        assertEquals("OFFLINE_OR_ERROR", offlineSync.get("outcome"));
+        assertEquals(firstSuccessAt, offlineSync.get("lastSuccessAt"),
+                "Offline failure must preserve previous lastSuccessAt");
+    }
+
+    @Test
+    void testSyncAll_CoalescesConcurrentCalls() throws Exception {
+        AtomicInteger calls = new AtomicInteger(0);
+        java.util.concurrent.CountDownLatch entered = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch release = new java.util.concurrent.CountDownLatch(1);
+
+        scheduler.registerHandler(CheckType.RECOVERY, (t, e) -> {
+            calls.incrementAndGet();
+            entered.countDown();
+            try {
+                release.await(2, java.util.concurrent.TimeUnit.SECONDS);
+            } catch (InterruptedException ignored) {}
+            return GitCheckExecutionResult.success(null);
+        });
+
+        java.util.concurrent.CompletableFuture<java.util.Map<String, Object>> f1 =
+                java.util.concurrent.CompletableFuture.supplyAsync(() -> scheduler.syncAll(true));
+        assertTrue(entered.await(2, java.util.concurrent.TimeUnit.SECONDS));
+
+        java.util.concurrent.CompletableFuture<java.util.Map<String, Object>> f2 =
+                java.util.concurrent.CompletableFuture.supplyAsync(() -> scheduler.syncAll(true));
+
+        release.countDown();
+        java.util.Map<String, Object> r1 = f1.get(5, java.util.concurrent.TimeUnit.SECONDS);
+        java.util.Map<String, Object> r2 = f2.get(5, java.util.concurrent.TimeUnit.SECONDS);
+        assertEquals(true, r1.get("allSucceeded"));
+        assertEquals(true, r2.get("allSucceeded"));
+        assertEquals(1, calls.get(), "Concurrent syncAll calls must coalesce to a single execution");
+    }
 }

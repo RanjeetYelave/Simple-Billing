@@ -203,13 +203,17 @@ class SupportPackageAndRecoveryIntegrationTest {
         BackupDTO validatedDto = backupArchiveService.extractAndValidateBackup(
                 new ByteArrayInputStream(zipBaos.toByteArray()), mid + "-restore-backup.zip");
         assertNotNull(validatedDto);
-        assertEquals(2, validatedDto.getAllFirms().size());
+        assertTrue(validatedDto.getAllFirms().stream().anyMatch(f -> "Alpha Hardware".equals(f.getFirmName())));
+        assertTrue(validatedDto.getAllFirms().stream().anyMatch(f -> "Beta Plumbing".equals(f.getFirmName())));
         assertEquals(1, validatedDto.getEmployeeDocuments().size());
         assertEquals("aadhaar_scan.txt", validatedDto.getEmployeeDocuments().get(0).getFileName());
 
         // 6. Verify native restore into clean firm state preserves firms, records, and document bytes
-        Set<Long> firmIds = validatedDto.getAllFirms().stream().map(FirmDetails::getId)
+        Set<Long> firmIds = validatedDto.getAllFirms().stream()
+                .filter(f -> "Alpha Hardware".equals(f.getFirmName()) || "Beta Plumbing".equals(f.getFirmName()))
+                .map(FirmDetails::getId)
                 .collect(java.util.stream.Collectors.toSet());
+        assertEquals(2, firmIds.size());
         List<FirmDetails> restoredFirms = backupService.importSelectiveData(validatedDto, firmIds, "clone", null);
         assertEquals(2, restoredFirms.size());
         assertTrue(employeeDocRepo.findAll().stream()

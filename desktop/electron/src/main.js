@@ -2217,6 +2217,11 @@ app.whenReady().then(async () => {
         { name: 'Documents', extensions: ['pdf', 'zip', 'csv', 'xlsx', 'json'] },
         { name: 'All Files', extensions: ['*'] }
       ];
+    } else if (ext === 'txt') {
+      filters = [
+        { name: 'Text Files', extensions: ['txt'] },
+        { name: 'All Files', extensions: ['*'] }
+      ];
     } else {
       filters = [
         { name: 'Documents', extensions: ['pdf', 'zip', 'csv', 'xlsx', 'json'] },

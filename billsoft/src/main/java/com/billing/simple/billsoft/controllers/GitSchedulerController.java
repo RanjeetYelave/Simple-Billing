@@ -79,19 +79,7 @@ public class GitSchedulerController {
 
     @PostMapping("/refresh-all")
     public ResponseEntity<Map<String, Object>> refreshAll(@RequestParam(value = "force", defaultValue = "false") boolean force) {
-        Map<String, Object> resp = new HashMap<>();
-        Map<String, Object> results = new HashMap<>();
-        for (CheckType type : CheckType.values()) {
-            GitCheckExecutionResult result = schedulerService.triggerCheck(type, force);
-            results.put(type.name(), Map.of(
-                    "success", result.isSuccess(),
-                    "resultStatus", result.getResultStatus(),
-                    "notModified", result.isNotModified()
-            ));
-        }
-        resp.put("success", true);
-        resp.put("results", results);
-        return ResponseEntity.ok(resp);
+        return ResponseEntity.ok(schedulerService.syncAll(force));
     }
 }
 

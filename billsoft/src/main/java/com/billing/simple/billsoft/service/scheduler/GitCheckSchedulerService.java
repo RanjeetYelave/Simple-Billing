@@ -102,6 +102,12 @@ public class GitCheckSchedulerService {
     private final Map<CheckType, GitCheckHandler> handlers = new ConcurrentHashMap<>();
     private final Map<CheckType, AtomicBoolean> inFlightLocks = new EnumMap<>(CheckType.class);
     private final Map<CheckType, Instant> lastManualRefreshTimes = new ConcurrentHashMap<>();
+    private final Object syncAllCoalesceLock = new Object();
+    private volatile java.util.concurrent.CompletableFuture<Map<String, Object>> activeSyncAllFuture;
+    private volatile Instant lastSyncAttemptAt;
+    private volatile Instant lastSyncSuccessAt;
+    private volatile String lastSyncOutcome = "IDLE";
+    private volatile String lastSyncError;
 
     private GitSchedulerState currentState;
     private java.util.function.Supplier<LicensePayload> licenseSupplier;
@@ -292,11 +298,160 @@ public class GitCheckSchedulerService {
      * currently due.
      */
     public void evaluateDueChecks() {
+        boolean anyTriggered = false;
+        boolean anySuccess = false;
+        boolean anyFailure = false;
+        String firstErr = null;
         for (CheckType type : CheckType.values()) {
             if (isCheckDue(type)) {
-                triggerCheck(type, false);
+                anyTriggered = true;
+                GitCheckExecutionResult res = triggerCheck(type, false);
+                if (res != null && res.isSuccess()) {
+                    anySuccess = true;
+                } else if (res != null && handlers.containsKey(type)) {
+                    anyFailure = true;
+                    if (firstErr == null && res.getErrorMessage() != null) {
+                        firstErr = res.getErrorMessage();
+                    }
+                }
             }
         }
+        if (anyTriggered) {
+            recordSyncSummary(anySuccess, anyFailure, firstErr);
+        }
+    }
+
+    /**
+     * Runs a single coordinated synchronization cycle across all registered remote checks
+     * (licence, announcements, app updates, recovery, data protection).
+     * Concurrent callers coalesce onto the active in-flight cycle so duplicate network
+     * requests are never issued. Offline/network errors preserve existing local state.
+     */
+    public Map<String, Object> syncAll(boolean force) {
+        return syncAllExcept(null, force);
+    }
+
+    public Map<String, Object> syncAllExcept(CheckType excludedType, boolean force) {
+        java.util.concurrent.CompletableFuture<Map<String, Object>> future;
+        boolean isOwner = false;
+        synchronized (syncAllCoalesceLock) {
+            if (activeSyncAllFuture != null && !activeSyncAllFuture.isDone()) {
+                future = activeSyncAllFuture;
+            } else {
+                future = new java.util.concurrent.CompletableFuture<>();
+                activeSyncAllFuture = future;
+                isOwner = true;
+            }
+        }
+        if (!isOwner) {
+            return future.join();
+        }
+        try {
+            Map<String, Object> summary = executeSyncAllCycle(excludedType, force);
+            future.complete(summary);
+            return summary;
+        } catch (Throwable t) {
+            Map<String, Object> fallback = new java.util.LinkedHashMap<>(getSyncStatus());
+            fallback.put("success", false);
+            fallback.put("outcome", "ERROR");
+            fallback.put("error", t.getMessage());
+            future.complete(fallback);
+            return fallback;
+        } finally {
+            synchronized (syncAllCoalesceLock) {
+                if (activeSyncAllFuture == future) {
+                    activeSyncAllFuture = null;
+                }
+            }
+        }
+    }
+
+    private Map<String, Object> executeSyncAllCycle(CheckType excludedType, boolean force) {
+        Instant now = Instant.now(clock);
+        this.lastSyncAttemptAt = now;
+        Map<String, Object> results = new java.util.LinkedHashMap<>();
+        boolean anySuccess = false;
+        boolean anyFailure = false;
+        String firstError = null;
+
+        for (CheckType type : CheckType.values()) {
+            if (type == excludedType || !handlers.containsKey(type)) {
+                continue;
+            }
+            GitCheckExecutionResult result = triggerCheck(type, force);
+            boolean ok = result != null && result.isSuccess();
+            if (ok) {
+                anySuccess = true;
+            } else {
+                anyFailure = true;
+                if (firstError == null && result != null && result.getErrorMessage() != null) {
+                    firstError = result.getErrorMessage();
+                }
+            }
+            Map<String, Object> item = new java.util.LinkedHashMap<>();
+            item.put("success", ok);
+            item.put("resultStatus", result != null ? result.getResultStatus() : "UNKNOWN");
+            item.put("notModified", result != null && result.isNotModified());
+            if (result != null && result.getErrorMessage() != null) {
+                item.put("errorMessage", result.getErrorMessage());
+            }
+            results.put(type.name(), item);
+        }
+
+        recordSyncSummary(anySuccess, anyFailure, firstError);
+        Map<String, Object> response = new java.util.LinkedHashMap<>(getSyncStatus());
+        response.put("success", !anyFailure || anySuccess);
+        response.put("allSucceeded", !anyFailure);
+        response.put("results", results);
+        return response;
+    }
+
+    private void recordSyncSummary(boolean anySuccess, boolean anyFailure, String firstError) {
+        Instant now = Instant.now(clock);
+        this.lastSyncAttemptAt = now;
+        if (anySuccess && !anyFailure) {
+            this.lastSyncSuccessAt = now;
+            this.lastSyncOutcome = "SUCCESS";
+            this.lastSyncError = null;
+        } else if (anySuccess) {
+            this.lastSyncSuccessAt = now;
+            this.lastSyncOutcome = "PARTIAL";
+            this.lastSyncError = firstError;
+        } else if (anyFailure) {
+            this.lastSyncOutcome = "OFFLINE_OR_ERROR";
+            this.lastSyncError = firstError != null ? firstError : "Unable to reach remote server.";
+        }
+    }
+
+    public Map<String, Object> getSyncStatus() {
+        Instant resolvedSuccess = this.lastSyncSuccessAt;
+        Instant resolvedAttempt = this.lastSyncAttemptAt;
+        Map<String, Object> checksSummary = new java.util.LinkedHashMap<>();
+        synchronized (this) {
+            for (Map.Entry<CheckType, GitCheckState> entry : currentState.getChecks().entrySet()) {
+                GitCheckState st = entry.getValue();
+                if (st.getLastSuccessAt() != null && (resolvedSuccess == null || st.getLastSuccessAt().isAfter(resolvedSuccess))) {
+                    resolvedSuccess = st.getLastSuccessAt();
+                }
+                if (st.getLastAttemptAt() != null && (resolvedAttempt == null || st.getLastAttemptAt().isAfter(resolvedAttempt))) {
+                    resolvedAttempt = st.getLastAttemptAt();
+                }
+                Map<String, Object> c = new java.util.LinkedHashMap<>();
+                c.put("lastSuccessAt", st.getLastSuccessAt() != null ? st.getLastSuccessAt().toString() : null);
+                c.put("lastResult", st.getLastResult());
+                c.put("consecutiveFailures", st.getConsecutiveFailures());
+                checksSummary.put(entry.getKey().name(), c);
+            }
+        }
+        Map<String, Object> status = new java.util.LinkedHashMap<>();
+        boolean inFlight = activeSyncAllFuture != null && !activeSyncAllFuture.isDone();
+        status.put("inFlight", inFlight);
+        status.put("lastAttemptAt", resolvedAttempt != null ? resolvedAttempt.toString() : null);
+        status.put("lastSuccessAt", resolvedSuccess != null ? resolvedSuccess.toString() : null);
+        status.put("outcome", this.lastSyncOutcome);
+        status.put("error", this.lastSyncError);
+        status.put("checks", checksSummary);
+        return status;
     }
 
     /**

@@ -3201,7 +3201,7 @@
           if (API.parties && API.parties.list) API.parties.list().then(res => setParties(norm(res))).catch(() => { });
           if (API.employees && (API.employees.list || API.employees.getAll)) (API.employees.list || API.employees.getAll)().then(res => setStaff(norm(res))).catch(() => { });
           if (API.purchaseOrders && API.purchaseOrders.list) API.purchaseOrders.list().then(res => setPurchaseOrders(norm(res))).catch(() => { });
-          if (API.plannerMoney && API.plannerMoney.transactions) API.plannerMoney.transactions({ type: 'EXPENSE' }).then(res => setExpenses(norm(res))).catch(() => { });
+          if (API.plannerMoney && API.plannerMoney.transactions) API.plannerMoney.transactions({}).then(res => setExpenses(norm(res))).catch(() => { });
           if (API.plannerMoney && API.plannerMoney.accounts) API.plannerMoney.accounts().then(res => setPlannerAccounts(norm(res))).catch(() => { });
           if (API.plannerMoney && API.plannerMoney.recurring) API.plannerMoney.recurring().then(res => setPlannerRecurring(norm(res))).catch(() => { });
           if (API.returns && API.returns.list) API.returns.list().then(res => setReturns(norm(res))).catch(() => { });
@@ -3570,11 +3570,47 @@
           (res.reminders || []).forEach(rem => list.push({
             id: rem.id,
             title: `⏰ ${rem.title || 'Task'}`,
-            subtitle: `Due: ${rem.dueDate ? String(rem.dueDate).slice(0, 10) : 'Today'} • Status: ${rem.status || 'TODO'} • Priority: ${rem.priority || 'MEDIUM'}`,
+            subtitle: `Due: ${rem.dueDate ? String(rem.dueDate).slice(0, 10) : 'Today'} • Status: ${rem.status || 'TO_DO'} • Priority: ${rem.priority || 'MEDIUM'}`,
             icon: '⏰',
             raw: rem,
             itemType: 'reminder',
-            badge: 'Planner Task'
+            badge: rem.type === 'reminder' ? 'Reminder' : 'Planner Task'
+          }));
+          (res.notes || []).forEach(n => list.push({
+            id: n.id,
+            title: `📝 ${n.title || 'Note'}`,
+            subtitle: `${n.tags ? '#' + n.tags + ' • ' : ''}${(n.content || '').slice(0, 80)}`,
+            icon: '📝',
+            raw: n,
+            itemType: 'note',
+            badge: 'Note'
+          }));
+          (res.goals || []).forEach(g => list.push({
+            id: g.id,
+            title: `${g.icon || '🎯'} ${g.title || 'Goal'}`,
+            subtitle: `${g.goalType || 'GOAL'} • Streak: ${g.currentStreak || 0}d • Progress: ${g.currentValue || 0}/${g.targetValue || 0}`,
+            icon: g.icon || '🎯',
+            raw: g,
+            itemType: 'goal',
+            badge: g.goalType === 'HABIT' ? 'Habit' : (g.goalType === 'QUIT_HABIT' ? 'Quit Habit' : 'Goal')
+          }));
+          (res.plannerAccounts || []).forEach(a => list.push({
+            id: a.id,
+            title: `🏦 ${a.name || 'Account'}`,
+            subtitle: `${a.accountType || 'ACCOUNT'} • Balance: ${BillsoftUtils.formatCurrency(a.calculatedBalance != null ? a.calculatedBalance : (a.openingBalance || 0))}`,
+            icon: '🏦',
+            raw: a,
+            itemType: 'planner_account',
+            badge: 'Money Account'
+          }));
+          (res.plannerRecurring || []).forEach(r => list.push({
+            id: r.id,
+            title: `🔁 ${r.title || 'Recurring'}`,
+            subtitle: `${r.type || 'EXPENSE'} • ${r.frequency || 'MONTHLY'} • ${BillsoftUtils.formatCurrency(r.amount || 0)} • Next: ${r.nextRunDate || 'Scheduled'}`,
+            icon: '🔁',
+            raw: r,
+            itemType: 'planner_recurring',
+            badge: 'Recurring'
           }));
         }
 
@@ -3814,13 +3850,18 @@
           }
 
           if (kind === 'expense' || inspectingItem.type === 'smart_expense') {
-            if (API.expenses && API.expenses.create) {
-              await API.expenses.create({
+            if (API.plannerMoney && API.plannerMoney.accounts && API.plannerMoney.createTransaction) {
+              const accts = await API.plannerMoney.accounts();
+              const targetAcct = Array.isArray(accts) && accts.find(a => !a.archived);
+              if (!targetAcct) throw new Error('Create a Money Account in Planner first.');
+              await API.plannerMoney.createTransaction({
+                type: 'EXPENSE',
+                accountId: targetAcct.id,
                 title: data.title || 'General Expense',
                 amount: parseFloat(data.amount) || 0,
-                expenseDate: data.expenseDate || BillsoftUtils.todayStr(),
+                transactionDate: data.expenseDate || BillsoftUtils.todayStr(),
                 category: data.category || 'General',
-                paymentMode: data.paymentMode || 'Cash'
+                notes: data.paymentMode ? `Mode: ${data.paymentMode}` : ''
               });
               if (window.showToast) window.showToast(`✓ Expense of ₹${data.amount || 0} recorded successfully!`, 'success');
               window.dispatchEvent(new CustomEvent('billsoft:app-refresh'));
@@ -12315,35 +12356,8 @@ if (typeof window !== 'undefined') {
         }
       };
 
-      const handleSaveDeduct = () => {
-        if (!deductModalGoal) return;
-        const amt = parseFloat(deductAmount);
-        if (isNaN(amt) || amt <= 0) {
-          showToast('Please enter a valid amount to deduct', 'error');
-          return;
-        }
-        if (onDeductGoal) {
-          onDeductGoal(deductModalGoal.id, amt, deductPaymentMode, deductNotes.trim());
-        }
-        setDeductModalGoal(null);
-        setDeductAmount('');
-        setDeductNotes('');
-      };
-
-      const handleSaveReconcile = () => {
-        if (!reconcileModalGoal) return;
-        const val = parseFloat(reconcileValue);
-        if (isNaN(val) || val < 0) {
-          showToast('Please enter a valid target balance', 'error');
-          return;
-        }
-        if (onReconcileGoal) {
-          onReconcileGoal(reconcileModalGoal.id, val, reconcileNotes.trim());
-        }
-        setReconcileModalGoal(null);
-        setReconcileValue('');
-        setReconcileNotes('');
-      };
+      const handleSaveDeduct = () => {};
+      const handleSaveReconcile = () => {};
 
       if (loading) return React.createElement(RupeeCRMLoader, { message: 'Loading dashboard intelligence...', size: 64 });
       if (!data) return React.createElement('div', { className: 'empty-state' }, React.createElement('h3', null, 'No business data available'));
@@ -12411,7 +12425,10 @@ if (typeof window !== 'undefined') {
       const netCashBalance = plannerSummary && plannerSummary.totalBalance != null ? Number(plannerSummary.totalBalance) : activeAccountBalances;
       const monthIncome = plannerSummary && plannerSummary.moneyIn != null ? Number(plannerSummary.moneyIn) : 0;
       const monthExpense = plannerSummary && plannerSummary.moneyOut != null ? Number(plannerSummary.moneyOut) : 0;
-      const pendingTasksCount = (reminders || []).filter(r => !r.completed && !r.archived).length;
+      const pendingTasksList = (reminders || []).filter(r => !r.completed && !r.archived);
+      const pendingTasksCount = pendingTasksList.length;
+      const nowIsoPrefix = BillsoftUtils.todayStr();
+      const overdueTasksCount = pendingTasksList.filter(r => r.dueDate && String(r.dueDate).slice(0, 10) < nowIsoPrefix).length;
       const todayHabitsList = (goals || []).filter(g => !g.archived && g.status !== 'ARCHIVED' && (g.goalType === 'HABIT' || g.goalType === 'QUIT_HABIT' || g.goalType === 'HABIT_STREAK'));
       const activeGoalsList = (goals || []).filter(g => !g.archived && g.status !== 'ARCHIVED' && (g.goalType === 'GOAL' || g.goalType === 'LIFE_MILESTONE'));
 
@@ -12435,8 +12452,8 @@ if (typeof window !== 'undefined') {
         {
           label: 'Active Tasks & Reminders',
           value: `${pendingTasksCount} Pending`,
-          sub: `${(reminders || []).filter(r => r.type === 'reminder' && !r.completed && !r.archived).length} reminders • ${(reminders || []).filter(r => r.type !== 'reminder' && !r.completed && !r.archived).length} tasks`,
-          cls: 'kpi-amber',
+          sub: `${overdueTasksCount > 0 ? overdueTasksCount + ' overdue • ' : ''}${pendingTasksList.filter(r => r.type === 'reminder').length} reminders • ${pendingTasksList.filter(r => r.type !== 'reminder').length} tasks`,
+          cls: overdueTasksCount > 0 ? 'kpi-red' : 'kpi-amber',
           icon: '📋',
           target: { page: 'planner', plannerTab: 'tasks' }
         },
@@ -12508,13 +12525,19 @@ if (typeof window !== 'undefined') {
               React.createElement('button', {
                 type: 'button',
                 className: 'btn btn-sm btn-outline',
-                onClick: () => openGesturePalette('reminder'),
+                onClick: () => {
+                  BillsoftSearchEngine.dispatchNavigate({ page: 'planner', plannerTab: 'tasks' });
+                  setTimeout(() => window.dispatchEvent(new CustomEvent('billsoft:planner-action', { detail: { action: 'create-reminder' } })), 60);
+                },
                 style: { gap: 4, fontSize: '0.76rem', padding: '3px 8px', height: 28, display: 'inline-flex', alignItems: 'center', whiteSpace: 'nowrap' }
               }, '🔔 + Reminder'),
               React.createElement('button', {
                 type: 'button',
                 className: 'btn btn-sm btn-outline',
-                onClick: () => openGesturePalette('task'),
+                onClick: () => {
+                  BillsoftSearchEngine.dispatchNavigate({ page: 'planner', plannerTab: 'tasks' });
+                  setTimeout(() => window.dispatchEvent(new CustomEvent('billsoft:planner-action', { detail: { action: 'create-task' } })), 60);
+                },
                 style: { gap: 4, fontSize: '0.76rem', padding: '3px 8px', height: 28, display: 'inline-flex', alignItems: 'center', whiteSpace: 'nowrap' }
               }, '📋 + Task'),
               React.createElement('button', {
@@ -12522,7 +12545,7 @@ if (typeof window !== 'undefined') {
                 className: 'btn btn-sm btn-outline',
                 onClick: () => {
                   BillsoftSearchEngine.dispatchNavigate({ page: 'planner', plannerTab: 'money' });
-                  setTimeout(() => window.dispatchEvent(new CustomEvent('billsoft:planner-action', { detail: { type: 'new-expense' } })), 60);
+                  setTimeout(() => window.dispatchEvent(new CustomEvent('billsoft:planner-action', { detail: { action: 'create-expense' } })), 60);
                 },
                 style: { gap: 4, fontSize: '0.76rem', padding: '3px 8px', height: 28, display: 'inline-flex', alignItems: 'center', whiteSpace: 'nowrap' }
               }, '💸 + Expense'),
@@ -12531,7 +12554,7 @@ if (typeof window !== 'undefined') {
                 className: 'btn btn-sm btn-outline',
                 onClick: () => {
                   BillsoftSearchEngine.dispatchNavigate({ page: 'planner', plannerTab: 'money' });
-                  setTimeout(() => window.dispatchEvent(new CustomEvent('billsoft:planner-action', { detail: { type: 'new-income' } })), 60);
+                  setTimeout(() => window.dispatchEvent(new CustomEvent('billsoft:planner-action', { detail: { action: 'create-income' } })), 60);
                 },
                 style: { gap: 4, fontSize: '0.76rem', padding: '3px 8px', height: 28, display: 'inline-flex', alignItems: 'center', whiteSpace: 'nowrap' }
               }, '💰 + Income'),
@@ -12539,15 +12562,27 @@ if (typeof window !== 'undefined') {
                 type: 'button',
                 className: 'btn btn-sm btn-outline',
                 onClick: () => {
+                  BillsoftSearchEngine.dispatchNavigate({ page: 'planner', plannerTab: 'money' });
+                  setTimeout(() => window.dispatchEvent(new CustomEvent('billsoft:planner-action', { detail: { action: 'create-transfer' } })), 60);
+                },
+                style: { gap: 4, fontSize: '0.76rem', padding: '3px 8px', height: 28, display: 'inline-flex', alignItems: 'center', whiteSpace: 'nowrap' }
+              }, '⇄ Transfer'),
+              React.createElement('button', {
+                type: 'button',
+                className: 'btn btn-sm btn-outline',
+                onClick: () => {
                   BillsoftSearchEngine.dispatchNavigate({ page: 'planner', plannerTab: 'goals' });
-                  setTimeout(() => window.dispatchEvent(new CustomEvent('billsoft:planner-action', { detail: { type: 'new-goal' } })), 60);
+                  setTimeout(() => window.dispatchEvent(new CustomEvent('billsoft:planner-action', { detail: { action: 'create-goal' } })), 60);
                 },
                 style: { gap: 4, fontSize: '0.76rem', padding: '3px 8px', height: 28, display: 'inline-flex', alignItems: 'center', whiteSpace: 'nowrap' }
               }, '🎯 + Goal'),
               React.createElement('button', {
                 type: 'button',
                 className: 'btn btn-sm btn-outline',
-                onClick: () => openGesturePalette('note'),
+                onClick: () => {
+                  BillsoftSearchEngine.dispatchNavigate({ page: 'planner', plannerTab: 'notes' });
+                  setTimeout(() => window.dispatchEvent(new CustomEvent('billsoft:planner-action', { detail: { action: 'create-note' } })), 60);
+                },
                 style: { gap: 4, fontSize: '0.76rem', padding: '3px 8px', height: 28, display: 'inline-flex', alignItems: 'center', whiteSpace: 'nowrap' }
               }, '📝 + Note')
             )
@@ -12949,8 +12984,8 @@ if (typeof window !== 'undefined') {
                   React.createElement('div', { className: 'rcrm-dash-workspace-subtitle' }, 'Today’s priorities, due reminders & quick notes')
                 ),
                 React.createElement('div', { className: 'rcrm-dash-workspace-actions' },
-                  React.createElement('button', { className: 'rcrm-dash-action-btn', onClick: () => openGesturePalette('task') }, '+ Task'),
-                  React.createElement('button', { className: 'rcrm-dash-action-btn', onClick: () => openGesturePalette('note') }, '+ Note'),
+                  React.createElement('button', { className: 'rcrm-dash-action-btn', onClick: () => { BillsoftSearchEngine.dispatchNavigate({ page: 'planner', plannerTab: 'tasks' }); setTimeout(() => window.dispatchEvent(new CustomEvent('billsoft:planner-action', { detail: { action: 'create-task' } })), 60); } }, '+ Task'),
+                  React.createElement('button', { className: 'rcrm-dash-action-btn', onClick: () => { BillsoftSearchEngine.dispatchNavigate({ page: 'planner', plannerTab: 'notes' }); setTimeout(() => window.dispatchEvent(new CustomEvent('billsoft:planner-action', { detail: { action: 'create-note' } })), 60); } }, '+ Note'),
                   React.createElement('button', { className: 'rcrm-dash-viewall-btn', onClick: () => navigateTo('planner', 'tasks') }, 'Tasks →')
                 )
               ),
@@ -13061,14 +13096,14 @@ if (typeof window !== 'undefined') {
                     className: 'rcrm-dash-action-btn',
                     onClick: () => {
                       BillsoftSearchEngine.dispatchNavigate({ page: 'planner', plannerTab: 'money' });
-                      setTimeout(() => window.dispatchEvent(new CustomEvent('billsoft:planner-action', { detail: { type: 'new-expense' } })), 60);
+                      setTimeout(() => window.dispatchEvent(new CustomEvent('billsoft:planner-action', { detail: { action: 'create-expense' } })), 60);
                     }
                   }, '+ Expense'),
                   React.createElement('button', {
                     className: 'rcrm-dash-action-btn',
                     onClick: () => {
                       BillsoftSearchEngine.dispatchNavigate({ page: 'planner', plannerTab: 'money' });
-                      setTimeout(() => window.dispatchEvent(new CustomEvent('billsoft:planner-action', { detail: { type: 'new-income' } })), 60);
+                      setTimeout(() => window.dispatchEvent(new CustomEvent('billsoft:planner-action', { detail: { action: 'create-income' } })), 60);
                     }
                   }, '+ Income'),
                   React.createElement('button', { className: 'rcrm-dash-viewall-btn', onClick: () => navigateTo('planner', 'money') }, 'Money →')
@@ -13299,67 +13334,7 @@ if (typeof window !== 'undefined') {
           )
         ),
 
-        // ════════════════════════════════════════════════════════════════════════
-        // DEDUCTION MODAL
-        // ════════════════════════════════════════════════════════════════════════
-        deductModalGoal && React.createElement('div', { className: 'modal-overlay', onClick: () => setDeductModalGoal(null) },
-          React.createElement('div', { className: 'card modal-content', style: { maxWidth: 420, width: '90%', margin: '60px auto', padding: 24, display: 'flex', flexDirection: 'column', gap: 14 }, onClick: e => e.stopPropagation() },
-            React.createElement('div', { style: { borderBottom: '1px solid var(--border)', paddingBottom: 8 } },
-              React.createElement('h3', { style: { margin: 0, fontSize: '1.1rem', color: '#dc2626', display: 'flex', alignItems: 'center', gap: 8 } },
-                '💸 Deduct from Goal'
-              ),
-              React.createElement('div', { style: { fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 2 } },
-                `${deductModalGoal.title} (Current: ${BillsoftUtils.formatCurrency(deductModalGoal.currentValue || 0)})`
-              )
-            ),
-            React.createElement('div', null,
-              React.createElement('label', { style: { fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: 4 } }, 'Deduction Amount (₹) *'),
-              React.createElement('input', { className: 'input w-full', type: 'number', step: '0.01', placeholder: 'e.g. 2500', value: deductAmount, onChange: e => setDeductAmount(e.target.value) })
-            ),
-            React.createElement('div', null,
-              React.createElement('label', { style: { fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: 4 } }, 'Payment Channel / Destination'),
-              React.createElement('select', { className: 'select w-full', value: deductPaymentMode, onChange: e => setDeductPaymentMode(e.target.value) },
-                paymentModes.map(m => React.createElement('option', { key: m, value: m }, m))
-              )
-            ),
-            React.createElement('div', null,
-              React.createElement('label', { style: { fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: 4 } }, 'Reason / Notes'),
-              React.createElement('input', { className: 'input w-full', placeholder: 'e.g. Emergency medical payment, withdrawal', value: deductNotes, onChange: e => setDeductNotes(e.target.value) })
-            ),
-            React.createElement('div', { className: 'modal-actions', style: { display: 'flex', justifyContent: 'flex-end', gap: 12, marginTop: 8 } },
-              React.createElement('button', { className: 'btn btn-outline', onClick: () => setDeductModalGoal(null) }, 'Cancel'),
-              React.createElement('button', { className: 'btn btn-danger', onClick: handleSaveDeduct }, 'Confirm Deduction')
-            )
-          )
-        ),
-
-        // ════════════════════════════════════════════════════════════════════════
-        // RECONCILE / UPDATE VALUE TO MODAL
-        // ════════════════════════════════════════════════════════════════════════
-        reconcileModalGoal && React.createElement('div', { className: 'modal-overlay', onClick: () => setReconcileModalGoal(null) },
-          React.createElement('div', { className: 'card modal-content', style: { maxWidth: 420, width: '90%', margin: '60px auto', padding: 24, display: 'flex', flexDirection: 'column', gap: 14 }, onClick: e => e.stopPropagation() },
-            React.createElement('div', { style: { borderBottom: '1px solid var(--border)', paddingBottom: 8 } },
-              React.createElement('h3', { style: { margin: 0, fontSize: '1.1rem', color: 'var(--primary)', display: 'flex', alignItems: 'center', gap: 8 } },
-                '🎯 Reconcile Balance ("Update Value To")'
-              ),
-              React.createElement('div', { style: { fontSize: '0.8rem', color: 'var(--text-secondary)', marginTop: 2 } },
-                `Set exact verified bank balance for "${reconcileModalGoal.title}"`
-              )
-            ),
-            React.createElement('div', null,
-              React.createElement('label', { style: { fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: 4 } }, 'New Current Balance (₹) *'),
-              React.createElement('input', { className: 'input w-full', type: 'number', step: '0.01', placeholder: 'e.g. 75000', value: reconcileValue, onChange: e => setReconcileValue(e.target.value) })
-            ),
-            React.createElement('div', null,
-              React.createElement('label', { style: { fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: 4 } }, 'Audit Reason / Notes'),
-              React.createElement('input', { className: 'input w-full', placeholder: 'e.g. Monthly bank passbook reconciliation', value: reconcileNotes, onChange: e => setReconcileNotes(e.target.value) })
-            ),
-            React.createElement('div', { className: 'modal-actions', style: { display: 'flex', justifyContent: 'flex-end', gap: 12, marginTop: 8 } },
-              React.createElement('button', { className: 'btn btn-outline', onClick: () => setReconcileModalGoal(null) }, 'Cancel'),
-              React.createElement('button', { className: 'btn btn-primary', onClick: handleSaveReconcile }, 'Set Exact Balance')
-            )
-          )
-        ),
+        // Legacy deduct/reconcile/saving modals removed in Planner redesign
 
         // ════════════════════════════════════════════════════════════════════════
         // UNIVERSAL QUICK CREATION MODAL OVERLAY
@@ -13367,7 +13342,7 @@ if (typeof window !== 'undefined') {
         quickModalOpen && React.createElement('div', { className: 'modal-overlay', onClick: () => setQuickModalOpen(false) },
           React.createElement('div', { className: 'card modal-content', style: { maxWidth: 480, width: '90%', margin: '60px auto', padding: 24, display: 'flex', flexDirection: 'column', gap: 12 }, onClick: e => e.stopPropagation() },
             React.createElement('h3', { style: { margin: 0, borderBottom: '1px solid var(--border)', paddingBottom: 8, display: 'flex', alignItems: 'center', gap: 8 } },
-              quickModalType === 'reminder' ? '🔔 Quick Reminder' : (quickModalType === 'task' ? '📋 Quick Task' : (quickModalType === 'expense' ? '💳 Quick Expense' : (quickModalType === 'saving' ? '💰 Quick Saving' : (quickModalType === 'goal' ? '🎯 Quick Goal / Habit' : '📝 Quick Note'))))
+              quickModalType === 'reminder' ? '🔔 Quick Reminder' : (quickModalType === 'task' ? '📋 Quick Task' : (quickModalType === 'goal' ? '🎯 Quick Goal / Habit' : '📝 Quick Note'))
             ),
 
             // Title Input
@@ -13382,50 +13357,10 @@ if (typeof window !== 'undefined') {
                 className: 'input w-full',
                 type: 'text',
                 maxLength: quickModalType === 'note' ? 200 : undefined,
-                placeholder: quickModalType === 'expense' ? 'e.g. Office Supplies, Internet' : (quickModalType === 'saving' ? 'e.g. Monthly SIP, Gold Purchase' : (quickModalType === 'goal' ? 'e.g. Save ₹2 Lakhs, Daily 30m Reading' : 'Enter Title')),
+                placeholder: quickModalType === 'goal' ? 'e.g. Daily 30m Reading, Launch v2' : 'Enter Title',
                 value: qTitle,
                 onChange: e => setQTitle(e.target.value)
               })
-            ),
-
-            // Expense or Saving Specific Fields
-            (quickModalType === 'expense' || quickModalType === 'saving') && React.createElement(Fragment, null,
-              React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 } },
-                React.createElement('div', null,
-                  React.createElement('label', { style: { fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: 4 } }, 'Amount (₹) *'),
-                  React.createElement('input', { className: 'input w-full', type: 'number', step: '0.01', placeholder: '0.00', value: qAmount, onChange: e => setQAmount(e.target.value) })
-                ),
-                React.createElement('div', null,
-                  React.createElement('label', { style: { fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: 4 } }, 'Category'),
-                  React.createElement('select', { className: 'select w-full', value: qCategory, onChange: e => setQCategory(e.target.value) },
-                    (quickModalType === 'saving' ? savingCategories : expenseCategories).map(c => React.createElement('option', { key: c, value: c }, c)),
-                    React.createElement('option', { value: '__custom__' }, '+ Custom Category...')
-                  )
-                )
-              ),
-              qCategory === '__custom__' && React.createElement('div', null,
-                React.createElement('label', { style: { fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: 4 } }, 'Custom Category Name *'),
-                React.createElement('input', { className: 'input w-full', type: 'text', placeholder: 'Enter custom category name...', value: qCustomCategory, onChange: e => setQCustomCategory(e.target.value) })
-              ),
-              React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 } },
-                React.createElement('div', null,
-                  React.createElement('label', { style: { fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: 4 } }, 'Date'),
-                  React.createElement('input', { className: 'input w-full', type: 'date', value: qExpenseDate, onChange: e => setQExpenseDate(e.target.value) })
-                ),
-                React.createElement('div', null,
-                  React.createElement('label', { style: { fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: 4 } }, 'Payment Mode'),
-                  React.createElement('select', { className: 'select w-full', value: qPaymentMode, onChange: e => setQPaymentMode(e.target.value) },
-                    paymentModes.map(m => React.createElement('option', { key: m, value: m }, m))
-                  )
-                )
-              ),
-              quickModalType === 'saving' && React.createElement('div', null,
-                React.createElement('label', { style: { fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: 4 } }, 'Link to Financial Goal (Optional)'),
-                React.createElement('select', { className: 'select w-full', value: qGoalId, onChange: e => setQGoalId(e.target.value) },
-                  React.createElement('option', { value: '' }, '-- Unlinked / General Saving --'),
-                  (goals || []).filter(g => g.type === 'SAVINGS_TARGET' || g.goalType === 'SAVINGS_TARGET' || !g.goalType).map(g => React.createElement('option', { key: g.id, value: String(g.id) }, `${g.title} (${BillsoftUtils.formatCurrency(g.currentValue || g.currentAmount || 0)} / ${BillsoftUtils.formatCurrency(g.targetValue || g.targetAmount || 0)})`))
-                )
-              )
             ),
 
             // Goal Specific Fields for Quick Modal
@@ -13435,31 +13370,29 @@ if (typeof window !== 'undefined') {
                   React.createElement('label', { style: { fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: 4 } }, 'Goal Type'),
                   React.createElement('select', {
                     className: 'select w-full',
-                    value: qGoalType,
+                    value: qGoalType === 'SAVINGS_TARGET' ? 'GOAL' : qGoalType,
                     onChange: e => {
                       const gt = e.target.value;
                       setQGoalType(gt);
-                      if (gt === 'SAVINGS_TARGET') { setQUnit('₹'); setQIcon('💰'); }
-                      else if (gt === 'HABIT_STREAK') { setQUnit('days'); setQIcon('🔥'); }
+                      if (gt === 'HABIT') { setQUnit('days'); setQIcon('🔥'); }
                       else if (gt === 'QUIT_HABIT') { setQUnit('days'); setQIcon('🌿'); }
                       else { setQUnit('count'); setQIcon('🎯'); }
                     }
                   },
-                    React.createElement('option', { value: 'SAVINGS_TARGET' }, '💰 Savings Financial Target'),
-                    React.createElement('option', { value: 'HABIT_STREAK' }, '🔥 Daily Habit Streak'),
-                    React.createElement('option', { value: 'QUIT_HABIT' }, '🌿 Quit Habit / Clean Days'),
-                    React.createElement('option', { value: 'LIFE_MILESTONE' }, '🎯 Milestone Counter')
+                    React.createElement('option', { value: 'GOAL' }, '🎯 Personal Goal'),
+                    React.createElement('option', { value: 'HABIT' }, '🔥 Daily Habit'),
+                    React.createElement('option', { value: 'QUIT_HABIT' }, '🌿 Quit Habit')
                   )
                 ),
                 React.createElement('div', null,
                   React.createElement('label', { style: { fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: 4 } }, 'Target Value / Days'),
-                  React.createElement('input', { className: 'input w-full', type: 'number', step: '0.01', placeholder: qGoalType === 'SAVINGS_TARGET' ? 'e.g. 500000' : 'e.g. 30', value: qTargetValue, onChange: e => setQTargetValue(e.target.value) })
+                  React.createElement('input', { className: 'input w-full', type: 'number', step: '0.01', placeholder: 'e.g. 30', value: qTargetValue, onChange: e => setQTargetValue(e.target.value) })
                 )
               ),
               React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 } },
                 React.createElement('div', null,
                   React.createElement('label', { style: { fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: 4 } }, 'Icon / Emoji'),
-                  React.createElement('input', { className: 'input w-full', placeholder: '💰, 🔥, 🌿, 🎯', value: qIcon, onChange: e => setQIcon(e.target.value) })
+                  React.createElement('input', { className: 'input w-full', placeholder: '🔥, 🌿, 🎯', value: qIcon, onChange: e => setQIcon(e.target.value) })
                 ),
                 React.createElement('div', null,
                   React.createElement('label', { style: { fontSize: '0.8rem', color: 'var(--text-secondary)', display: 'block', marginBottom: 4 } }, 'Target Deadline (Optional)'),
@@ -50946,88 +50879,18 @@ function PartyDetailModal({
         });
       };
 
-      const handleCreateExpense = (data) => {
-        const formatted = {
-          ...data,
-          tags: Array.isArray(data.tags) ? data.tags.join(',') : (data.tags || ''),
-          firmId: data.firmId || API.firmId
-        };
-        return API.expenses.create(formatted).then(newExp => {
-          if (!newExp.firmId || !API.firmId || String(newExp.firmId) === String(API.firmId)) {
-            setExpenses(prev => [newExp, ...prev]);
-            showToast('Expense recorded successfully', 'success');
-          } else {
-            const targetFirm = (firms || []).find(f => String(f.id) === String(newExp.firmId));
-            showToast(`Expense recorded for ${targetFirm ? targetFirm.firmName : 'Firm #' + newExp.firmId}`, 'success');
-          }
-          return newExp;
-        }).catch(e => {
-          showToast(e && e.message ? e.message : 'Failed to record expense', 'error');
-          throw e;
-        });
-      };
-      const handleUpdateExpense = (id, data) => {
-        return API.expenses.update(id, data).then(updated => {
-          setExpenses(prev => prev.map(e => e.id === id ? updated : e));
-          showToast('Expense updated successfully', 'success');
-        }).catch(e => {
-          showToast('Failed to update expense', 'error');
-        });
-      };
-      const handleDeleteExpense = (id) => {
-        return API.expenses.delete(id).then(() => {
-          setExpenses(prev => prev.filter(e => e.id !== id));
-          showToast('Expense deleted successfully', 'success');
-        }).catch(e => {
-          showToast('Failed to delete expense', 'error');
-        });
-      };
-
+      const handleCreateExpense = () => Promise.resolve();
+      const handleUpdateExpense = () => Promise.resolve();
+      const handleDeleteExpense = () => Promise.resolve();
       const refreshGoals = () => {
         if (API.goals && typeof API.goals.list === 'function') {
           API.goals.list().then(setGoals).catch(() => { });
         }
       };
-      const refreshSavings = () => {
-        if (API.savings && typeof API.savings.listByFirm === 'function' && API.firmId) {
-          API.savings.listByFirm(API.firmId).then(setSavings).catch(() => { });
-        }
-      };
-
-      const handleCreateSaving = (data) => {
-        return API.savings.create(data).then(newSav => {
-          if (!newSav.firmId || !API.firmId || String(newSav.firmId) === String(API.firmId)) {
-            setSavings(prev => [newSav, ...prev]);
-            showToast('Savings recorded successfully', 'success');
-          } else {
-            const targetFirm = (firms || []).find(f => String(f.id) === String(newSav.firmId));
-            showToast(`Savings recorded for ${targetFirm ? targetFirm.firmName : 'Firm #' + newSav.firmId}`, 'success');
-          }
-          refreshGoals();
-          return newSav;
-        }).catch(e => {
-          showToast(e && e.message ? e.message : 'Failed to record savings', 'error');
-          throw e;
-        });
-      };
-      const handleUpdateSaving = (id, data) => {
-        return API.savings.update(id, data).then(updated => {
-          setSavings(prev => prev.map(s => s.id === id ? updated : s));
-          showToast('Savings updated successfully', 'success');
-          refreshGoals();
-        }).catch(e => {
-          showToast('Failed to update savings', 'error');
-        });
-      };
-      const handleDeleteSaving = (id) => {
-        return API.savings.delete(id).then(() => {
-          setSavings(prev => prev.filter(s => s.id !== id));
-          showToast('Savings record deleted', 'success');
-          refreshGoals();
-        }).catch(e => {
-          showToast('Failed to delete savings record', 'error');
-        });
-      };
+      const refreshSavings = () => {};
+      const handleCreateSaving = () => Promise.resolve();
+      const handleUpdateSaving = () => Promise.resolve();
+      const handleDeleteSaving = () => Promise.resolve();
 
       const handleCreateGoal = (data) => {
         return API.goals.create(data).then(newGoal => {
@@ -51088,33 +50951,9 @@ function PartyDetailModal({
           showToast('Failed to reset goal timer', 'error');
         });
       };
-      const handleQuickSavingGoal = (id, amount, notes) => {
-        return API.goals.quickSaving(id, amount, 'UPI', notes).then(updated => {
-          setGoals(prev => prev.map(g => g.id === id ? updated : g));
-          refreshSavings();
-          showToast(`₹${amount.toLocaleString('en-IN')} added to goal savings!`, 'success');
-        }).catch(e => {
-          showToast('Failed to add quick saving', 'error');
-        });
-      };
-      const handleDeductGoal = (id, amount, paymentMode, notes) => {
-        return API.goals.deduct(id, amount, paymentMode, notes).then(updated => {
-          setGoals(prev => prev.map(g => g.id === id ? updated : g));
-          refreshSavings();
-          showToast(`₹${amount.toLocaleString('en-IN')} deducted from goal savings`, 'info');
-        }).catch(e => {
-          showToast('Failed to deduct from goal', 'error');
-        });
-      };
-      const handleReconcileGoal = (id, targetValue, notes) => {
-        return API.goals.reconcile(id, targetValue, notes).then(updated => {
-          setGoals(prev => prev.map(g => g.id === id ? updated : g));
-          refreshSavings();
-          showToast(`Goal balance updated to ₹${Number(targetValue).toLocaleString('en-IN')}`, 'success');
-        }).catch(e => {
-          showToast('Failed to update goal balance', 'error');
-        });
-      };
+      const handleQuickSavingGoal = () => Promise.resolve();
+      const handleDeductGoal = () => Promise.resolve();
+      const handleReconcileGoal = () => Promise.resolve();
       const handleIncrementStreakGoal = (id, days) => {
         return API.goals.incrementStreak(id, days).then(updated => {
           setGoals(prev => prev.map(g => g.id === id ? updated : g));

@@ -91,6 +91,10 @@ public class TelegramPlannerHandler {
         }
 
         // ── TASKS ──
+        if ("PL_TASKS".equals(data) || "PL_TASK_NEW".equals(data) || "PL_TASK_LIST".equals(data)
+                || "PL_REM_LIST".equals(data) || data.startsWith("PL_TASK_MOVE|")) {
+            if (!requireFirmAuth(chatId, userId, firmId, botToken)) return true;
+        }
         if ("PL_TASKS".equals(data)) {
             Map<String, Object> kb = Map.of("inline_keyboard", List.of(
                     List.of(Map.of("text", "➕ Create Task", "callback_data", "PL_TASK_NEW"),
@@ -217,6 +221,10 @@ public class TelegramPlannerHandler {
         }
 
         // ── GOALS & HABITS ──
+        if ("PL_GOALS".equals(data) || "PL_GOAL_LIST".equals(data) || data.startsWith("PL_HABIT_CI|")
+                || data.startsWith("PL_GOAL_INC|") || data.startsWith("PL_QUIT_RST|")) {
+            if (!requireFirmAuth(chatId, userId, firmId, botToken)) return true;
+        }
         if ("PL_GOALS".equals(data) || "PL_GOAL_LIST".equals(data)) {
             List<Goal> list = withFirm(firmId, () -> goalService.getGoalsByFirm(firmId))
                     .stream().filter(g -> !g.isArchived()).limit(8).toList();
@@ -264,6 +272,10 @@ public class TelegramPlannerHandler {
         }
 
         // ── NOTES ──
+        if ("PL_NOTES".equals(data) || "PL_NOTE_NEW".equals(data) || "PL_NOTE_SEARCH".equals(data)
+                || "PL_NOTE_LIST".equals(data) || data.startsWith("PL_NOTE_VIEW|")) {
+            if (!requireFirmAuth(chatId, userId, firmId, botToken)) return true;
+        }
         if ("PL_NOTES".equals(data)) {
             Map<String, Object> kb = Map.of("inline_keyboard", List.of(
                     List.of(Map.of("text", "➕ New Note", "callback_data", "PL_NOTE_NEW"),
@@ -306,6 +318,10 @@ public class TelegramPlannerHandler {
 
     public boolean handleStateInput(Long chatId, Long userId, Long firmId, String state, String text, String botToken) throws Exception {
         if ("PL_AWAITING_TASK_INPUT".equals(state)) {
+            if (!requireFirmAuth(chatId, userId, firmId, botToken)) {
+                sessionManager.clearSessionState(chatId);
+                return true;
+            }
             String[] parts = text.split("\\|");
             String title = parts[0].trim();
             LocalDate due = parts.length > 1 && !parts[1].isBlank() ? LocalDate.parse(parts[1].trim()) : null;
@@ -375,6 +391,10 @@ public class TelegramPlannerHandler {
             return true;
         }
         if ("PL_AWAITING_NOTE_INPUT".equals(state)) {
+            if (!requireFirmAuth(chatId, userId, firmId, botToken)) {
+                sessionManager.clearSessionState(chatId);
+                return true;
+            }
             String[] parts = text.split("\\|", 2);
             String title = parts[0].trim();
             String content = parts.length > 1 ? parts[1].trim() : "";
@@ -384,6 +404,10 @@ public class TelegramPlannerHandler {
             return true;
         }
         if ("PL_AWAITING_NOTE_SEARCH".equals(state)) {
+            if (!requireFirmAuth(chatId, userId, firmId, botToken)) {
+                sessionManager.clearSessionState(chatId);
+                return true;
+            }
             String q = text.trim().toLowerCase();
             List<Note> hits = withFirm(firmId, () -> noteService.getByFirm(firmId)).stream()
                     .filter(n -> (n.getTitle() != null && n.getTitle().toLowerCase().contains(q)) || (n.getContent() != null && n.getContent().toLowerCase().contains(q)))

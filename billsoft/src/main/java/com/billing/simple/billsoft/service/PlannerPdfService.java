@@ -66,6 +66,24 @@ public class PlannerPdfService {
             String format,
             String theme,
             String color) throws Exception {
+        return generateMoneyStatementPdf(transactions, accounts, from, to, accountIdFilter, typeFilter,
+                null, null, firm, size, format, theme, color);
+    }
+
+    public byte[] generateMoneyStatementPdf(
+            List<PlannerTransaction> transactions,
+            List<PlannerAccount> accounts,
+            LocalDate from,
+            LocalDate to,
+            Long accountIdFilter,
+            String typeFilter,
+            BigDecimal periodOpeningBalance,
+            BigDecimal periodClosingBalance,
+            FirmDetails firm,
+            String size,
+            String format,
+            String theme,
+            String color) throws Exception {
 
         InvoicePrintOptions options = InvoicePrintOptions.resolve(size, format, theme, color, firm);
         InvoiceTheme themeEnum = options.getTheme();
@@ -140,11 +158,17 @@ public class PlannerPdfService {
         addKpiBox(kpi, "MONEY OUT", "Rs. " + fmt(moneyOut), "Expense entries", lightTint, subText, bold, subText);
         addKpiBox(kpi, "NET CASHFLOW", "Rs. " + fmt(netCashflow), "Money In - Money Out", lightTint, subText, bold, subText);
         String fourthLabel = filteredAccount != null ? "CLOSING BALANCE" : "TRANSFERS";
+        BigDecimal displayClosing = filteredAccount != null
+                ? (periodClosingBalance != null ? periodClosingBalance : filteredAccount.getCalculatedBalance())
+                : null;
+        BigDecimal displayOpening = filteredAccount != null
+                ? (periodOpeningBalance != null ? periodOpeningBalance : filteredAccount.getOpeningBalance())
+                : null;
         String fourthVal = filteredAccount != null
-                ? "Rs. " + fmt(filteredAccount.getCalculatedBalance())
+                ? "Rs. " + fmt(displayClosing)
                 : "Rs. " + fmt(transferTotal);
         String fourthSub = filteredAccount != null
-                ? "Opening: Rs. " + fmt(filteredAccount.getOpeningBalance())
+                ? "Opening: Rs. " + fmt(displayOpening)
                 : "Excluded from Net";
         addKpiBox(kpi, fourthLabel, fourthVal, fourthSub, lightTint, subText, bold, subText);
         doc.add(kpi);

@@ -5332,83 +5332,169 @@
   };
 
   const PlannerNlpHelper = {
+    _extractCustomerAndClean(text, ctx = {}) {
+      let clean = String(text || '').trim();
+      let matchedCustomer = null;
+      const atM = clean.match(/@([a-zA-Z0-9\s._-]+?)(?=\s+(?:at|on|tomorrow|today|from|to|for)\b|\s*$)/i) || clean.match(/@([a-zA-Z0-9._-]+)/i);
+      if (atM) {
+        const cQuery = atM[1].trim().toLowerCase();
+        clean = clean.replace(atM[0], '').replace(/\s+/g, ' ').trim();
+        const customers = Array.isArray(ctx.customers) ? ctx.customers : [];
+        matchedCustomer = customers.find(c => ((c.name || c.customerName || '').toLowerCase().includes(cQuery))) || { name: atM[1].trim() };
+      }
+      return { clean, matchedCustomer };
+    },
+
+    _resolveAccountHint(text, ctx = {}) {
+      const accounts = Array.isArray(ctx.plannerAccounts) ? ctx.plannerAccounts.filter(a => !a.archived) : [];
+      if (accounts.length === 0) return { account: null, matches: [], needsClarification: false };
+      const q = String(text || '').toLowerCase();
+      const matches = accounts.filter(a => a.name && q.includes(a.name.toLowerCase()));
+      if (matches.length === 1) return { account: matches[0], matches, needsClarification: false };
+      if (matches.length > 1) return { account: null, matches, needsClarification: true };
+      if (accounts.length === 1) return { account: accounts[0], matches: accounts, needsClarification: false };
+      return { account: null, matches: accounts, needsClarification: true };
+    },
+
     tryMatch(rawQuery, ctx = {}) {
       const q = String(rawQuery || '').trim();
       if (!q || q.startsWith('/')) return null;
 
-      // Transfer: "transfer 10000 from bank to cash" / "move 5000 from hdfc to sbi"
+      // 1. Account balance query: "account balance", "balance of hdfc", "how much in cash"
+      const balM = q.match(/^(?:account\s+balances?|my\s+balances?|check\s+balances?|how\s+much\s+in\s+(.+)|balance\s+(?:of|in)\s+(.+))$/i);
+      if (balM) {
+        const hint = (balM[1] || balM[2] || '').trim();
+        const accounts = Array.isArray(ctx.plannerAccounts) ? ctx.plannerAccounts.filter(a => !a.archived) : [];
+        const matched = hint ? accounts.filter(a => (a.name || '').toLowerCase().includes(hint.toLowerCase())) : accounts;
+        const total = matched.reduce((s, a) => s + Number(a.calculatedBalance != null ? a.calculatedBalance : (a.openingBalance || 0)), 0);
+        return {
+          status: 'ANSWER',
+          category: 'ACTION',
+          capabilityId: 'PLANNER_BALANCE_QUERY',
+          title: hint && matched.length === 1
+            ? `🏦 ${matched[0].name}: ₹${Number(matched[0].calculatedBalance != null ? matched[0].calculatedBalance : (matched[0].openingBalance || 0)).toLocaleString('en-IN')}`
+            : `🏦 Account Balances Total: ₹${total.toLocaleString('en-IN')}`,
+          subtitle: matched.length > 0 ? matched.map(a => `${a.name}: ₹${Number(a.calculatedBalance != null ? a.calculatedBalance : (a.openingBalance || 0)).toLocaleString('en-IN')}`).join(' • ') : 'Open Planner → Money → Accounts',
+          action: { type: 'navigate', page: 'planner', plannerTab: 'money', moneySubTab: 'accounts' },
+          data: { accounts: matched, total }
+        };
+      }
+
+      // 2. Recurring transaction: "recurring 5000 monthly rent", "add recurring 1200 weekly groceries"
+      const recM = q.match(/^(?:add\s+|create\s+)?recurring\s+(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d{1,2})?)\s+(daily|weekly|monthly|yearly)\s+(.+)$/i);
+      if (recM) {
+        const amount = parseFloat(recM[1]);
+        const frequency = recM[2].toUpperCase();
+        const title = recM[3].trim();
+        const acctRes = this._resolveAccountHint(title, ctx);
+        return {
+          status: 'ACTION',
+          category: 'ACTION',
+          capabilityId: 'PLANNER_RECURRING',
+          title: `🔁 Recurring ${frequency}: ₹${amount.toLocaleString('en-IN')} — ${title}`,
+          subtitle: acctRes.needsClarification ? 'Please select account before confirming' : 'Planner Money • Recurring Rule (confirm to save)',
+          action: { type: 'planner_recurring', amount, frequency, title, accountId: acctRes.account ? acctRes.account.id : null, needsClarification: acctRes.needsClarification, availableAccounts: acctRes.matches },
+          data: { amount, frequency, title, accountId: acctRes.account ? acctRes.account.id : null, needsClarification: acctRes.needsClarification }
+        };
+      }
+
+      // 3. Transfer: "transfer 10000 from bank to cash" / "move 5000 from hdfc to sbi"
       const transferM = q.match(/^(?:transfer|move)\s+(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d{1,2})?)\s+from\s+(.+?)\s+to\s+(.+)$/i);
       if (transferM) {
         const amount = parseFloat(transferM[1]);
         const fromName = transferM[2].trim();
         const toName = transferM[3].trim();
         if (amount > 0 && fromName && toName) {
+          const accounts = Array.isArray(ctx.plannerAccounts) ? ctx.plannerAccounts.filter(a => !a.archived) : [];
+          const fromMatches = accounts.filter(a => (a.name || '').toLowerCase().includes(fromName.toLowerCase()));
+          const toMatches = accounts.filter(a => (a.name || '').toLowerCase().includes(toName.toLowerCase()));
+          const needsClarification = accounts.length > 0 && (fromMatches.length !== 1 || toMatches.length !== 1 || fromMatches[0].id === toMatches[0].id);
           return {
             status: 'ACTION',
             category: 'ACTION',
             capabilityId: 'PLANNER_TRANSFER',
             title: `🔁 Transfer ₹${amount.toLocaleString('en-IN')} (${fromName} → ${toName})`,
-            subtitle: 'Planner Money • Atomic Account Transfer',
-            action: { type: 'planner_transfer', amount, fromName, toName },
-            data: { amount, fromName, toName }
+            subtitle: needsClarification ? 'Clarification needed: confirm source & destination accounts' : 'Planner Money • Atomic Account Transfer',
+            action: { type: 'planner_transfer', amount, fromName, toName, fromAccountId: fromMatches.length === 1 ? fromMatches[0].id : null, toAccountId: toMatches.length === 1 ? toMatches[0].id : null, needsClarification, availableAccounts: accounts },
+            data: { amount, fromName, toName, needsClarification }
           };
         }
       }
 
-      // Income: "received 5000 salary" / "income 2500 client" / "earned 1200"
+      // 4. Income: "received 5000 salary" / "income 2500 client" / "earned 1200"
       const incM = q.match(/^(?:add\s+)?(?:income|received|earned|salary)\s+(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d{1,2})?)(?:\s+(?:from|for|on)\s+|\s+)(.*)$/i)
         || q.match(/^(?:add\s+)?(?:income|received|earned)\s+(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d{1,2})?)$/i);
       if (incM) {
         const amount = parseFloat(incM[1]);
-        const description = (incM[2] || '').trim() || 'Income';
+        const { clean, matchedCustomer } = this._extractCustomerAndClean(incM[2] || '', ctx);
+        const description = clean || 'Income';
+        const acctRes = this._resolveAccountHint(description, ctx);
         if (amount > 0) {
           return {
             status: 'ACTION',
             category: 'ACTION',
             capabilityId: 'PLANNER_INCOME',
             title: `💰 Record Income ₹${amount.toLocaleString('en-IN')} — ${description}`,
-            subtitle: 'Planner Money • Income Transaction',
-            action: { type: 'planner_income', amount, description },
-            data: { amount, description }
+            subtitle: acctRes.needsClarification ? 'Clarification needed: select target account (confirm to save)' : `Planner Money • ${acctRes.account ? acctRes.account.name : 'Income Transaction'}`,
+            action: { type: 'planner_income', amount, description, customerId: matchedCustomer ? matchedCustomer.id : null, accountId: acctRes.account ? acctRes.account.id : null, needsClarification: acctRes.needsClarification, availableAccounts: acctRes.matches },
+            data: { amount, description, customer: matchedCustomer, needsClarification: acctRes.needsClarification }
           };
         }
       }
 
-      // Expense: "spent 500 on food" / "expense 300 coffee" / "paid 200 for lunch"
+      // 5. Expense: "spent 500 on food" / "expense 300 coffee" / "paid 200 for lunch"
       const expM = q.match(/^(?:add\s+)?(?:expense|spent|paid)\s+(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d{1,2})?)(?:\s+(?:on|for)\s+|\s+)(.*)$/i)
         || q.match(/^(?:add\s+)?(?:expense|spent|paid)\s+(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d{1,2})?)$/i);
       if (expM && !/\b(?:udhari|customer|supplier|party|invoice)\b/i.test(q)) {
         const amount = parseFloat(expM[1]);
-        const description = (expM[2] || '').trim() || 'Expense';
+        const { clean, matchedCustomer } = this._extractCustomerAndClean(expM[2] || '', ctx);
+        const description = clean || 'Expense';
+        const acctRes = this._resolveAccountHint(description, ctx);
         if (amount > 0) {
           return {
             status: 'ACTION',
             category: 'ACTION',
             capabilityId: 'PLANNER_EXPENSE',
             title: `💸 Record Expense ₹${amount.toLocaleString('en-IN')} — ${description}`,
-            subtitle: 'Planner Money • Expense Transaction',
-            action: { type: 'planner_expense', amount, description },
-            data: { amount, description }
+            subtitle: acctRes.needsClarification ? 'Clarification needed: select source account (confirm to save)' : `Planner Money • ${acctRes.account ? acctRes.account.name : 'Expense Transaction'}`,
+            action: { type: 'planner_expense', amount, description, customerId: matchedCustomer ? matchedCustomer.id : null, accountId: acctRes.account ? acctRes.account.id : null, needsClarification: acctRes.needsClarification, availableAccounts: acctRes.matches },
+            data: { amount, description, customer: matchedCustomer, needsClarification: acctRes.needsClarification }
           };
         }
       }
 
-      // Quick Note: "note: meeting at 4pm" / "add note check stock"
+      // 6. Quick Note: "note: meeting at 4pm" / "add note check stock"
       const noteM = q.match(/^(?:add\s+|create\s+|quick\s+)?note\s*[:\-]?\s+(.+)$/i);
       if (noteM && !/^(?:s|list|open|show|view)$/i.test(noteM[1].trim())) {
-        const text = noteM[1].trim();
+        const { clean, matchedCustomer } = this._extractCustomerAndClean(noteM[1], ctx);
         return {
           status: 'ACTION',
           category: 'ACTION',
           capabilityId: 'PLANNER_NOTE',
-          title: `📝 Save Note: "${text.slice(0, 60)}"`,
+          title: `📝 Save Note: "${clean.slice(0, 60)}"`,
           subtitle: 'Planner Notes • Quick Capture',
-          action: { type: 'planner_note', title: text.slice(0, 80), content: text },
-          data: { title: text.slice(0, 80), content: text }
+          action: { type: 'planner_note', title: clean.slice(0, 80), content: clean, customerId: matchedCustomer ? matchedCustomer.id : null },
+          data: { title: clean.slice(0, 80), content: clean, customer: matchedCustomer }
         };
       }
 
-      // Habit check-in: "check in workout" / "habit done meditation"
+      // 7. Quit Habit: "quit smoking" / "start quit habit sugar" / "relapse quit habit smoking"
+      const quitM = q.match(/^(?:start\s+)?(?:quit(?:\s+habit)?|relapse)\s+(.+)$/i);
+      if (quitM) {
+        const title = quitM[1].trim();
+        const isRelapse = /^relapse\b/i.test(q);
+        return {
+          status: 'ACTION',
+          category: 'ACTION',
+          capabilityId: 'PLANNER_QUIT_HABIT',
+          title: isRelapse ? `↺ Log Quit Habit Relapse: "${title}"` : `🌿 Start Quit Habit: "${title}"`,
+          subtitle: 'Planner Goals & Habits',
+          action: { type: isRelapse ? 'planner_quit_relapse' : 'planner_quit_habit', title },
+          data: { title, isRelapse }
+        };
+      }
+
+      // 8. Habit check-in: "check in workout" / "habit done meditation"
       const habitM = q.match(/^(?:check\s*in|habit\s+done|mark\s+habit|completed\s+habit)\s+(.+)$/i);
       if (habitM) {
         const habitQuery = habitM[1].trim();
@@ -5423,27 +5509,59 @@
         };
       }
 
-      // Create Task / Reminder: "add task call supplier" / "task: review gst"
-      const taskM = q.match(/^(?:add\s+|create\s+|new\s+)?(?:task|todo)\s*[:\-]?\s+(.+)$/i);
-      if (taskM && !/^(?:s|list|board|open|show|view)$/i.test(taskM[1].trim())) {
-        const title = taskM[1].trim();
+      // 9. Goal creation: "add goal read 12 books" / "create goal launch v2"
+      const goalM = q.match(/^(?:add\s+|create\s+|new\s+|set\s+)?goal\s*[:\-]?\s+(.+)$/i);
+      if (goalM && !/^(?:s|list|open|show|view)$/i.test(goalM[1].trim())) {
+        const title = goalM[1].trim();
         return {
           status: 'ACTION',
           category: 'ACTION',
-          capabilityId: 'PLANNER_TASK',
-          title: `📋 Add Task: "${title.slice(0, 60)}"`,
-          subtitle: 'Planner Tasks • TO DO',
-          action: { type: 'planner_task', title },
+          capabilityId: 'PLANNER_GOAL',
+          title: `🎯 Add Goal: "${title.slice(0, 60)}"`,
+          subtitle: 'Planner Goals',
+          action: { type: 'planner_goal', title },
           data: { title }
         };
       }
 
-      // Navigation shortcuts
-      const navM = q.match(/^(?:open|show|view|go\s+to|my)\s+(tasks?|kanban|reminders?|money|accounts?|balances?|goals?|habits?|notes?|planner)$/i);
+      // 10. Reminder with date/time: "remind me to pay rent tomorrow at 10am" / "reminder: call raj"
+      const remM = q.match(/^(?:remind\s+me\s+to|remind\s+me|add\s+reminder|create\s+reminder|reminder)\s*[:\-]?\s+(.+)$/i);
+      if (remM && !/^(?:s|list|open|show|view)$/i.test(remM[1].trim())) {
+        const { clean, matchedCustomer } = this._extractCustomerAndClean(remM[1], ctx);
+        const dt = RoleResolver.extractDateTime(clean);
+        const title = (dt && dt.cleanTitle ? dt.cleanTitle : clean).trim() || clean;
+        return {
+          status: 'ACTION',
+          category: 'ACTION',
+          capabilityId: 'PLANNER_REMINDER',
+          title: `🔔 Add Reminder: "${title.slice(0, 60)}"`,
+          subtitle: `Planner Tasks • Reminder${dt && dt.dateLabel ? ' (' + dt.dateLabel + ')' : ''}`,
+          action: { type: 'planner_reminder', title, dueDate: dt && dt.isoDate ? dt.isoDate : null, dueTime: dt && dt.timeStr ? dt.timeStr : null, customerId: matchedCustomer ? matchedCustomer.id : null },
+          data: { title, dt, customer: matchedCustomer }
+        };
+      }
+
+      // 11. Create Task: "add task call supplier" / "task: review gst"
+      const taskM = q.match(/^(?:add\s+|create\s+|new\s+)?(?:task|todo)\s*[:\-]?\s+(.+)$/i);
+      if (taskM && !/^(?:s|list|board|open|show|view)$/i.test(taskM[1].trim())) {
+        const { clean, matchedCustomer } = this._extractCustomerAndClean(taskM[1], ctx);
+        return {
+          status: 'ACTION',
+          category: 'ACTION',
+          capabilityId: 'PLANNER_TASK',
+          title: `📋 Add Task: "${clean.slice(0, 60)}"`,
+          subtitle: 'Planner Tasks • TO DO',
+          action: { type: 'planner_task', title: clean, customerId: matchedCustomer ? matchedCustomer.id : null },
+          data: { title: clean, customer: matchedCustomer }
+        };
+      }
+
+      // 12. Navigation shortcuts
+      const navM = q.match(/^(?:open|show|view|go\s+to|my)\s+(tasks?|kanban|reminders?|money|accounts?|balances?|recurring|goals?|habits?|notes?|planner)$/i);
       if (navM) {
         const target = navM[1].toLowerCase();
         let plannerTab = 'tasks';
-        if (/^(money|accounts?|balances?)$/.test(target)) plannerTab = 'money';
+        if (/^(money|accounts?|balances?|recurring)$/.test(target)) plannerTab = 'money';
         else if (/^(goals?|habits?)$/.test(target)) plannerTab = 'goals';
         else if (/^notes?$/.test(target)) plannerTab = 'notes';
         return {

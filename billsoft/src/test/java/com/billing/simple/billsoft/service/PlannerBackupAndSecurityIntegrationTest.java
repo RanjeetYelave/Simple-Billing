@@ -144,6 +144,7 @@ class PlannerBackupAndSecurityIntegrationTest {
         assertEquals("HIGH", restoredTasks.get(0).getPriority());
         assertEquals(2, restoredTasks.get(0).getSortOrder());
         assertEquals(1, noteRepo.count());
+        assertEquals("ops", noteRepo.findAll().get(0).getTags());
 
         // Verify recomputed balances & no duplicate recurring generation after restore
         PlannerAccount restoredHdfc = restoredAccounts.stream().filter(a -> "HDFC".equals(a.getName())).findFirst().orElseThrow();
@@ -163,13 +164,26 @@ class PlannerBackupAndSecurityIntegrationTest {
         appConfigRepo.save(new AppConfig(FeatureLockController.KEY_ENABLED, "true"));
         appConfigRepo.save(new AppConfig(FeatureLockController.KEY_FEATURES, "planner"));
 
-        mockMvc.perform(get("/api/planner/money/accounts").header("X-Firm-Id", firm.getId()))
-                .andExpect(status().isForbidden());
-        mockMvc.perform(get("/api/reminders").header("X-Firm-Id", firm.getId()))
-                .andExpect(status().isForbidden());
-        mockMvc.perform(get("/api/notes").header("X-Firm-Id", firm.getId()))
-                .andExpect(status().isForbidden());
-        mockMvc.perform(get("/api/goals").header("X-Firm-Id", firm.getId()))
-                .andExpect(status().isForbidden());
+        try {
+            mockMvc.perform(get("/api/planner/money/accounts").header("X-Firm-Id", firm.getId()))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(get("/api/reminders").header("X-Firm-Id", firm.getId()))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(get("/api/notes").header("X-Firm-Id", firm.getId()))
+                    .andExpect(status().isForbidden());
+            mockMvc.perform(get("/api/goals").header("X-Firm-Id", firm.getId()))
+                    .andExpect(status().isForbidden());
+        } finally {
+            appConfigRepo.deleteById(FeatureLockController.KEY_SETUP_STATE);
+            appConfigRepo.deleteById(FeatureLockController.KEY_ENABLED);
+            appConfigRepo.deleteById(FeatureLockController.KEY_FEATURES);
+        }
+    }
+
+    @Test
+    void noteServiceRejectsNullFirmContext() {
+        TenantContext.clear();
+        assertThrows(com.billing.simple.billsoft.security.TenantSecurityException.class, () -> noteService.getAll());
+        assertThrows(com.billing.simple.billsoft.security.TenantSecurityException.class, () -> noteService.delete(1L));
     }
 }

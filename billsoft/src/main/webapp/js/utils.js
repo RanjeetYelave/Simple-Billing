@@ -2596,8 +2596,8 @@ const BillsoftSearchEngine = {
         'expnse', 'expens', 'expenc', 'exps', 'khrcha', 'spnd', 'outflo', 'paty cash', 'expence', 'kharchaa', 'khrch'
       ],
       action: (ctx) => {
-        BillsoftSearchEngine.dispatchNavigate({ page: 'planner', plannerTab: 'expenses' });
-        window.dispatchEvent(new CustomEvent('billsoft:open-add-expense'));
+        BillsoftSearchEngine.dispatchNavigate({ page: 'planner', plannerTab: 'money' });
+        setTimeout(() => window.dispatchEvent(new CustomEvent('billsoft:planner-action', { detail: { action: 'create-expense' } })), 60);
       }
     },
     {
@@ -2608,7 +2608,7 @@ const BillsoftSearchEngine = {
       icon: '📉',
       badge: 'Planner',
       slashCommand: '/expenses',
-      target: { page: 'planner', plannerTab: 'expenses' },
+      target: { page: 'planner', plannerTab: 'money' },
       keywords: [
         '/expenses', '/allexp', '/kharchalist', '/outflow', 'expenses', 'allexp',
         'all expenses', 'view expenses list', 'expense sheet', 'monthly expenses',
@@ -2616,48 +2616,48 @@ const BillsoftSearchEngine = {
         'sarva kharch', 'kharchachi yadi', 'सर्व खर्च', 'खर्च नोंदवही'
       ],
       action: (ctx) => {
-        BillsoftSearchEngine.dispatchNavigate({ page: 'planner', plannerTab: 'expenses' });
+        BillsoftSearchEngine.dispatchNavigate({ page: 'planner', plannerTab: 'money' });
       }
     },
     {
-      id: 'add_saving',
-      title: 'Record Investment / Savings',
-      subtitle: 'Log SIP, mutual fund, gold or cash savings deposit & link to goals',
+      id: 'add_income',
+      title: 'Record Income / Account Transfer',
+      subtitle: 'Log income or transfer between Cash, Bank & Investment accounts',
       category: 'actions',
       icon: '💰',
       badge: 'Planner',
-      slashCommand: '/save',
-      target: { page: 'planner', plannerTab: 'savings' },
+      slashCommand: '/income',
+      target: { page: 'planner', plannerTab: 'money' },
       keywords: [
-        '/save', '/saving', '/bachat', '/invest', '/sip', '/deposit', 'save', 'saving', 'bachat', 'invest', 'sip',
+        '/save', '/saving', '/bachat', '/invest', '/sip', '/deposit', '/income', '/transfer', 'save', 'saving', 'bachat', 'invest', 'sip',
         'add saving', 'new saving', 'record saving', 'log saving', 'invest money', 'sip investment', 'gold saving', 'fixed deposit', 'emergency fund', 'savings ledger', 'savings', 'deposits',
         'bachat karo', 'bachat jodo', 'paisa bachao', 'invest karo', 'sip katao', 'बचत करो', 'बचत जोड़ो', 'पैसा बचाओ', 'निवेश करो',
         'bachat nondwa', 'paise vachva', 'shillak theva', 'guntavanuk kara', 'गुंतवणूक करा', 'बचत नोंदवा', 'पैसे वाचवा',
         'savng', 'savngs', 'bachatt', 'invst', 'bchat', 'deposite'
       ],
       action: (ctx) => {
-        BillsoftSearchEngine.dispatchNavigate({ page: 'planner', plannerTab: 'savings' });
-        window.dispatchEvent(new CustomEvent('billsoft:open-add-saving'));
+        BillsoftSearchEngine.dispatchNavigate({ page: 'planner', plannerTab: 'money' });
+        setTimeout(() => window.dispatchEvent(new CustomEvent('billsoft:planner-action', { detail: { action: 'create-income' } })), 60);
       }
     },
     {
-      id: 'view_savings',
-      title: 'Savings & Reserves Ledger',
-      subtitle: 'Review total savings, category allocations, and progress against goals',
+      id: 'view_accounts',
+      title: 'Money Accounts & Balances',
+      subtitle: 'Review Bank, Cash, Investment, SIP/MF & FD accounts',
       category: 'actions',
       icon: '📈',
       badge: 'Planner',
-      slashCommand: '/savings',
-      target: { page: 'planner', plannerTab: 'savings' },
+      slashCommand: '/accounts',
+      target: { page: 'planner', plannerTab: 'money', moneySubTab: 'accounts' },
       keywords: [
-        '/savings', '/investments', '/bachatlist', '/reserves', 'savings', 'investments',
+        '/savings', '/investments', '/bachatlist', '/reserves', '/accounts', 'savings', 'investments', 'accounts',
         'all savings', 'view savings list', 'savings sheet', 'monthly savings',
         'saari bachat', 'bachat ki list', 'सारी बचत', 'बचत लिस्ट',
         'sarva bachat', 'bachat yadi', 'सर्व बचत', 'बचत नोंदवही',
         'savng', 'savngs', 'resrve'
       ],
       action: (ctx) => {
-        BillsoftSearchEngine.dispatchNavigate({ page: 'planner', plannerTab: 'savings' });
+        BillsoftSearchEngine.dispatchNavigate({ page: 'planner', plannerTab: 'money', moneySubTab: 'accounts' });
       }
     },
     {

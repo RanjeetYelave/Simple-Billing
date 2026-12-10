@@ -105,7 +105,8 @@ test('Predefined seed dataset satisfies target business record metrics', () => {
   assert.strictEqual(data.employees.length, 8, 'Must have exactly 8 employees');
   assert.strictEqual(data.salaryRecords.length, 8, 'Must have exactly 8 salary records');
   assert.strictEqual(data.goals.length, 9, 'Must have exactly 9 goals');
-  assert.strictEqual(data.expenses.length, 20, 'Must have exactly 20 expenses');
+  assert(Array.isArray(data.plannerAccounts) && data.plannerAccounts.length >= 3, 'Must have Planner accounts');
+  assert.strictEqual(data.plannerTransactions.length, 20, 'Must have exactly 20 Planner transactions');
 });
 
 console.log('\n--- Suite 3: Backend Architecture & Database Isolation Guard ---');

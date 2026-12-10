@@ -31,7 +31,10 @@ public class NoteService {
 
     public List<Note> getAll() {
         Long firmId = TenantContext.getCurrentFirmId();
-        return firmId != null ? noteRepository.findByFirmId(firmId) : noteRepository.findAll();
+        if (firmId == null || firmId <= 0) {
+            throw new TenantSecurityException("Active firm context is required");
+        }
+        return noteRepository.findByFirmId(firmId);
     }
 
     public List<Note> getByFirm(Long firmId) {
@@ -123,16 +126,12 @@ public class NoteService {
     @Transactional
     public boolean delete(Long id) {
         Long firmId = TenantContext.getCurrentFirmId();
-        if (firmId != null) {
-            if (!noteRepository.existsByIdAndFirmId(id, firmId))
-                return false;
-            noteRepository.deleteByIdAndFirmId(id, firmId);
-            return true;
-        } else {
-            if (!noteRepository.existsById(id))
-                return false;
-            noteRepository.deleteById(id);
-            return true;
+        if (firmId == null || firmId <= 0) {
+            throw new TenantSecurityException("Active firm context is required");
         }
+        if (!noteRepository.existsByIdAndFirmId(id, firmId))
+            return false;
+        noteRepository.deleteByIdAndFirmId(id, firmId);
+        return true;
     }
 }

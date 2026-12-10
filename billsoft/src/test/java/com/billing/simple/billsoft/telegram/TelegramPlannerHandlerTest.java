@@ -59,6 +59,7 @@ class TelegramPlannerHandlerTest {
 
     @Test
     void callback_listsTasksWhenAuthorized() throws Exception {
+        when(securityManager.isFirmAuthorized(101L, 1L)).thenReturn(true);
         Reminder r = new Reminder();
         r.setId(11L);
         r.setTitle("Call Vendor");
@@ -92,6 +93,17 @@ class TelegramPlannerHandlerTest {
         verify(sessionManager).clearSessionState(500L);
         verify(apiClient).sendMessage(eq("tok"), eq(500L), contains("Income recorded"), eq("Markdown"), isNull());
         assertNull(TenantContext.getCurrentFirmId());
+    }
+
+    @Test
+    void callback_deniesUnauthorizedFirmAccessForTasksAndNotes() throws Exception {
+        when(securityManager.isFirmAuthorized(101L, 2L)).thenReturn(false);
+
+        assertTrue(handler.handleCallback(500L, 101L, 2L, "PL_TASK_LIST", "tok"));
+        assertTrue(handler.handleCallback(500L, 101L, 2L, "PL_NOTE_LIST", "tok"));
+        assertTrue(handler.handleCallback(500L, 101L, 2L, "PL_GOALS", "tok"));
+        verify(apiClient, times(3)).sendMessage(eq("tok"), eq(500L), contains("Firm Financial Access Denied"), eq("Markdown"), isNull());
+        verifyNoInteractions(reminderService, moneyService, goalService, noteService);
     }
 
     @Test

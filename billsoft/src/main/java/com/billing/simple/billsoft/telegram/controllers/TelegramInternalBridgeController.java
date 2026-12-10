@@ -293,6 +293,22 @@ public class TelegramInternalBridgeController {
         }
     }
 
+    @PostMapping("/user-firms")
+    public ResponseEntity<?> updateUserFirms(@RequestBody Map<String, Object> payload, HttpServletRequest request) {
+        if (!validateBridgeAccess(request)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body(Map.of("error", "Access denied"));
+        }
+        Object uidObj = payload.get("userId");
+        if (uidObj == null) {
+            return ResponseEntity.badRequest().body(Map.of("error", "userId required"));
+        }
+        Long userId = Long.valueOf(uidObj.toString());
+        String allowedFirmIds = payload.get("allowedFirmIds") != null ? payload.get("allowedFirmIds").toString().trim() : "";
+        securityManager.setAuthorizedFirms(userId, allowedFirmIds);
+        recordTelegramActivity("TelegramSetUserFirms", "SUCCESS", "Updated allowedFirmIds for Telegram user " + userId);
+        return ResponseEntity.ok(Map.of("success", true, "userId", userId, "allowedFirmIds", allowedFirmIds));
+    }
+
     @PostMapping("/revoke-user")
     public ResponseEntity<?> revokeUser(@RequestBody Map<String, Long> payload, HttpServletRequest request) {
         if (!validateBridgeAccess(request)) {

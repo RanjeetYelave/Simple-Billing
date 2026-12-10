@@ -33,6 +33,7 @@
       generateChallenge: (payload) => callApi('/generate-challenge', 'POST', payload),
       getUsers: () => callApi('/users', 'GET'),
       approveUser: (payload) => callApi('/approve-user', 'POST', payload),
+      setUserFirms: (payload) => callApi('/user-firms', 'POST', payload),
       sendTestMessage: (payload) => callApi('/send-test-message', 'POST', payload),
       revokeUser: (payload) => callApi('/revoke-user', 'POST', payload),
       resumePoller: () => callApi('/resume-poller', 'POST'),
@@ -42,6 +43,7 @@
 
   function SettingsTelegram() {
     const bridge = getTelegramBridge();
+    const [firmsList, setFirmsList] = useState([]);
 
     const [status, setStatus] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -94,6 +96,11 @@
     useEffect(() => {
       mountedRef.current = true;
       refreshData();
+      if (typeof window !== 'undefined' && window.API && window.API.firms && window.API.firms.list) {
+        window.API.firms.list().then(res => {
+          if (mountedRef.current && Array.isArray(res)) setFirmsList(res);
+        }).catch(() => {});
+      }
       const pollMs = challengeExpiry && (challengeExpiry > Date.now()) ? 2500 : 10000;
       const interval = setInterval(() => {
         if (mountedRef.current) refreshData();
@@ -167,6 +174,19 @@
         alert('Failed generating challenge: ' + err.message);
       } finally {
         setGeneratingChallenge(false);
+      }
+    };
+
+    const handleUpdateUserFirms = async (userId, nextAllowed) => {
+      try {
+        const res = await bridge.setUserFirms({ userId, allowedFirmIds: nextAllowed });
+        if (res && res.success) {
+          await refreshData();
+        } else {
+          alert('Failed to update firm access: ' + (res && res.error ? res.error : 'Unknown error'));
+        }
+      } catch (err) {
+        alert('Failed to update firm access: ' + err.message);
       }
     };
 
@@ -430,7 +450,7 @@
         React.createElement('div', { style: { marginBottom: 12 } },
           React.createElement('h3', { style: { margin: 0, fontSize: '1rem', fontWeight: 700 } }, '👥 Authorized Telegram Accounts'),
           React.createElement('p', { style: { margin: '2px 0 0 0', fontSize: '0.8rem', color: 'var(--text-muted)' } },
-            'All authorized accounts operate with uniform full access across all active firms.'
+            'Assign specific firms (or All Firms *) to each authorized Telegram account. Financial & Planner operations enforce these permissions server-side.'
           )
         ),
 
@@ -442,13 +462,14 @@
                 React.createElement('th', { style: { padding: '8px 10px', fontWeight: 600 } }, 'User / Display Name'),
                 React.createElement('th', { style: { padding: '8px 10px', fontWeight: 600 } }, 'Telegram ID'),
                 React.createElement('th', { style: { padding: '8px 10px', fontWeight: 600 } }, 'Linked Date'),
+                React.createElement('th', { style: { padding: '8px 10px', fontWeight: 600 } }, 'Allowed Firms'),
                 React.createElement('th', { style: { padding: '8px 10px', fontWeight: 600 } }, 'Status'),
                 React.createElement('th', { style: { padding: '8px 10px', textAlign: 'right', fontWeight: 600 } }, 'Actions')
               )
             ),
             React.createElement('tbody', null,
               users.length === 0 ? React.createElement('tr', null,
-                React.createElement('td', { colSpan: 5, style: { padding: '20px 10px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.82rem' } },
+                React.createElement('td', { colSpan: 6, style: { padding: '20px 10px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.82rem' } },
                   'No Telegram accounts linked yet. Click "➕ Generate Pairing Code" above to link an account.'
                 )
               ) : users.map(u => React.createElement('tr', { key: u.userId, style: { borderBottom: '1px solid var(--border-color, #f1f5f9)' } },
@@ -459,6 +480,42 @@
                 React.createElement('td', { style: { padding: '8px 10px', fontFamily: 'monospace' } }, u.userId),
                 React.createElement('td', { style: { padding: '8px 10px', color: 'var(--text-muted)' } },
                   u.authorizedAt ? new Date(u.authorizedAt).toLocaleDateString() : '—'
+                ),
+                React.createElement('td', { style: { padding: '8px 10px' } },
+                  (() => {
+                    const raw = String(u.allowedFirmIds || '').trim();
+                    const isAll = raw === '*';
+                    const selectedIds = isAll ? [] : raw.split(',').map(s => s.trim()).filter(Boolean);
+                    return React.createElement('div', { style: { display: 'flex', flexWrap: 'wrap', gap: 4, alignItems: 'center' } },
+                      React.createElement('button', {
+                        type: 'button',
+                        onClick: () => handleUpdateUserFirms(u.userId, isAll ? (firmsList[0] ? String(firmsList[0].id) : '') : '*'),
+                        style: {
+                          padding: '2px 7px', fontSize: '0.7rem', borderRadius: 999, cursor: 'pointer', fontWeight: 600,
+                          border: isAll ? '1px solid #059669' : '1px solid var(--border-color, #cbd5e1)',
+                          background: isAll ? '#d1fae5' : 'transparent', color: isAll ? '#065f46' : 'var(--text-muted)'
+                        }
+                      }, isAll ? '✓ All Firms' : 'All Firms'),
+                      !isAll && firmsList.map(f => {
+                        const fidStr = String(f.id);
+                        const active = selectedIds.includes(fidStr);
+                        return React.createElement('button', {
+                          key: fidStr,
+                          type: 'button',
+                          onClick: () => {
+                            const next = active ? selectedIds.filter(x => x !== fidStr) : [...selectedIds, fidStr];
+                            handleUpdateUserFirms(u.userId, next.join(','));
+                          },
+                          style: {
+                            padding: '2px 7px', fontSize: '0.7rem', borderRadius: 999, cursor: 'pointer', fontWeight: 600,
+                            border: active ? '1px solid #2563eb' : '1px solid var(--border-color, #cbd5e1)',
+                            background: active ? '#dbeafe' : 'transparent', color: active ? '#1e40af' : 'var(--text-muted)'
+                          }
+                        }, (active ? '✓ ' : '') + (f.firmName || 'Firm #' + fidStr));
+                      }),
+                      !isAll && firmsList.length === 0 && React.createElement('span', { style: { fontSize: '0.72rem', color: 'var(--text-muted)' } }, raw || 'None')
+                    );
+                  })()
                 ),
                 React.createElement('td', { style: { padding: '8px 10px' } },
                   React.createElement('span', {

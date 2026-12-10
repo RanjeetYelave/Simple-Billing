@@ -83,9 +83,10 @@ public class AuthControllerTest {
         Map<String, Object> respMap = objectMapper.readValue(responseJson, Map.class);
         String token = (String) respMap.get("token");
 
-        // 6. Request with valid X-Auth-Token succeeds
+        // 6. Request with valid X-Auth-Token and X-Firm-Id succeeds
         mockMvc.perform(get("/api/notes")
                 .header("X-Auth-Token", token)
+                .header("X-Firm-Id", "1")
                 .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk());
 
@@ -100,5 +101,10 @@ public class AuthControllerTest {
         mockMvc.perform(get("/api/auth/status"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.authEnabled").value(false));
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void cleanupAuth() {
+        appConfigRepo.deleteById("global_password");
     }
 }

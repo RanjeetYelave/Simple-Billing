@@ -129,7 +129,7 @@ public class TelegramUpdateDispatcher {
                     arg);
             if (result.isSuccess()) {
                 sessionManager.getOrCreateSession(chatId, userId);
-                sendFirmSelectionMenu(chatId, botToken,
+                sendFirmSelectionMenu(chatId, userId, botToken,
                         "✅ *Device Paired Successfully!*\nWelcome, " + firstName + ".\nPlease select an active firm:");
             } else if (result.isPendingApproval()) {
                 apiClient.sendMessage(botToken, chatId,
@@ -202,7 +202,7 @@ public class TelegramUpdateDispatcher {
         }
 
         if ("/firm".equals(cmd)) {
-            sendFirmSelectionMenu(chatId, botToken, "🏢 *Select Active Firm:*");
+            sendFirmSelectionMenu(chatId, userId, botToken, "🏢 *Select Active Firm:*");
             return;
         }
 
@@ -215,7 +215,7 @@ public class TelegramUpdateDispatcher {
 
         // Verify active firm selected
         if (session.getActiveFirmId() == null) {
-            sendFirmSelectionMenu(chatId, botToken, "⚠️ *No firm selected.* Please choose an active firm to begin:");
+            sendFirmSelectionMenu(chatId, userId, botToken, "⚠️ *No firm selected.* Please choose an active firm to begin:");
             return;
         }
 
@@ -476,7 +476,7 @@ public class TelegramUpdateDispatcher {
                 break;
 
             case "NAV_FIRM":
-                sendFirmSelectionMenu(chatId, botToken, "🏢 *Select Active Firm:*");
+                sendFirmSelectionMenu(chatId, userId, botToken, "🏢 *Select Active Firm:*");
                 break;
 
             case "F": // Select Firm: F|{firmId}
@@ -1461,11 +1461,13 @@ public class TelegramUpdateDispatcher {
         apiClient.sendMessage(botToken, chatId, "📑 *Monthly Payroll*\n\nSelect payroll target:", "Markdown", keyboard);
     }
 
-    private void sendFirmSelectionMenu(Long chatId, String botToken, String title) throws Exception {
-        List<FirmDetails> firms = readService.getActiveFirms();
+    private void sendFirmSelectionMenu(Long chatId, Long userId, String botToken, String title) throws Exception {
+        List<FirmDetails> firms = readService.getActiveFirms().stream()
+                .filter(f -> f != null && f.getId() != null && securityManager.isFirmAuthorized(userId, f.getId()))
+                .toList();
         if (firms.isEmpty()) {
             apiClient.sendMessage(botToken, chatId,
-                    "🏢 *No Active Firms Configured*\n\nPlease configure at least one active firm in RupeeCRM Desktop under Company Settings.",
+                    "🔒 *No Authorized Firms Available*\n\nAsk the desktop owner to grant firm access under *Settings → Telegram Bot*.",
                     "Markdown", null);
             return;
         }

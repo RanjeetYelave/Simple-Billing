@@ -167,7 +167,38 @@ public class PlannerMoneyController {
         FirmDetails firm = firmId != null ? firmRepo.findById(firmId).orElse(null) : null;
         List<PlannerAccount> accounts = moneyService.listAccounts(firmId, true);
         List<PlannerTransaction> txns = moneyService.listTransactions(firmId, from, to, accountId, type);
-        byte[] pdf = pdfService.generateMoneyStatementPdf(txns, accounts, from, to, accountId, type, firm, size, format, theme, color);
+        java.math.BigDecimal histOpening = null;
+        java.math.BigDecimal histClosing = null;
+        if (accountId != null) {
+            PlannerAccount filtered = accounts.stream().filter(a -> accountId.equals(a.getId())).findFirst().orElse(null);
+            if (filtered != null) {
+                java.math.BigDecimal base = filtered.getOpeningBalance() != null ? filtered.getOpeningBalance() : java.math.BigDecimal.ZERO;
+                histOpening = base;
+                histClosing = base;
+                List<PlannerTransaction> allAcctTxns = moneyService.listTransactions(firmId, null, null, accountId, null);
+                for (PlannerTransaction t : allAcctTxns) {
+                    java.math.BigDecimal amt = t.getAmount() != null ? t.getAmount() : java.math.BigDecimal.ZERO;
+                    java.math.BigDecimal delta = java.math.BigDecimal.ZERO;
+                    if ("INCOME".equalsIgnoreCase(t.getType())) {
+                        delta = amt;
+                    } else if ("EXPENSE".equalsIgnoreCase(t.getType())) {
+                        delta = amt.negate();
+                    } else if ("TRANSFER".equalsIgnoreCase(t.getType())) {
+                        if (accountId.equals(t.getAccountId())) delta = delta.subtract(amt);
+                        if (accountId.equals(t.getTransferAccountId())) delta = delta.add(amt);
+                    }
+                    LocalDate d = t.getTransactionDate();
+                    if (from != null && d != null && d.isBefore(from)) {
+                        histOpening = histOpening.add(delta);
+                    }
+                    if (to == null || (d != null && !d.isAfter(to))) {
+                        histClosing = histClosing.add(delta);
+                    }
+                }
+            }
+        }
+        byte[] pdf = pdfService.generateMoneyStatementPdf(txns, accounts, from, to, accountId, type,
+                histOpening, histClosing, firm, size, format, theme, color);
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"money-statement.pdf\"")
                 .contentType(MediaType.APPLICATION_PDF)

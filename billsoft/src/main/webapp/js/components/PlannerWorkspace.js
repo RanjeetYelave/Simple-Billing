@@ -139,9 +139,9 @@
       else if (raw === 'recurring') { section = 'money'; moneySub = 'recurring'; }
       else if (raw === 'goals' || raw === 'trackers') section = 'goals';
       else if (raw === 'notes' || raw === 'memos') section = 'notes';
-      else if (raw === 'reminders') { section = 'tasks'; taskType = 'reminder'; }
+      else if (raw === 'reminders' || (nav.taskFilter && String(nav.taskFilter).toLowerCase() === 'reminders')) { section = 'tasks'; taskType = 'reminder'; }
       else section = 'tasks';
-      return { section, moneySub, taskType, txnFilter, recordId: nav.recordId || null };
+      return { section, moneySub: nav.moneySubTab || moneySub, taskType, txnFilter: nav.moneyType || txnFilter, recordId: nav.recordId || null };
     };
 
     const initial = useMemo(() => {
@@ -251,21 +251,24 @@
     useEffect(() => {
       const onAction = (e) => {
         const d = (e && e.detail) || {};
-        if (d.action === 'create-task') {
+        const act = d.action || d.type || '';
+        if (act === 'create-task' || act === 'new-task') {
           setActiveSection('tasks');
-          setTaskModal({ type: 'task', status: 'TO_DO', priority: 'MEDIUM', title: '', note: '', dueDate: '' });
-        } else if (d.action === 'create-reminder') {
+          setTaskModal({ type: 'task', status: 'TO_DO', priority: 'MEDIUM', title: '', note: '', dueDate: '', customerId: '' });
+        } else if (act === 'create-reminder' || act === 'new-reminder') {
           setActiveSection('tasks');
-          setTaskModal({ type: 'reminder', status: 'TO_DO', priority: 'MEDIUM', title: '', note: '', dueDate: '' });
-        } else if (d.action === 'create-income' || d.action === 'create-expense' || d.action === 'create-transfer') {
+          setTaskModal({ type: 'reminder', status: 'TO_DO', priority: 'MEDIUM', title: '', note: '', dueDate: '', customerId: '' });
+        } else if (act === 'create-income' || act === 'new-income' || act === 'create-expense' || act === 'new-expense' || act === 'create-transfer' || act === 'new-transfer') {
           setActiveSection('money');
           setMoneySubTab('transactions');
-          const tType = d.action === 'create-income' ? 'INCOME' : (d.action === 'create-transfer' ? 'TRANSFER' : 'EXPENSE');
+          const tType = act.includes('income') ? 'INCOME' : (act.includes('transfer') ? 'TRANSFER' : 'EXPENSE');
           setTxnModal({ type: tType, title: '', amount: '', category: tType === 'INCOME' ? 'Salary' : 'General', transactionDate: BillsoftUtils.todayStr(), accountId: '', transferAccountId: '', notes: '' });
-        } else if (d.action === 'create-goal') {
+        } else if (act === 'create-goal' || act === 'new-goal') {
           setActiveSection('goals');
           setGoalModal({ goalType: 'GOAL', title: '', targetValue: '10', currentValue: '0', unit: 'units', frequency: 'DAILY', daysOfWeek: '' });
-        } else if (d.action === 'create-note') {
+        } else if (act === 'habit-checkin' || act === 'checkin-habit') {
+          setActiveSection('goals');
+        } else if (act === 'create-note' || act === 'new-note') {
           setActiveSection('notes');
           setNoteEditing(true);
           setNoteDraft({ title: '', content: '', tags: '' });
@@ -707,7 +710,7 @@
                     const id = draggedTaskId || Number(e.dataTransfer.getData('text/plain'));
                     const task = normalizedTasks.find(x => x.id === id);
                     setDraggedTaskId(null);
-                    if (task && task._status !== col.id) handleMoveTask(task, col.id, colTasks.length);
+                    if (task) handleMoveTask(task, col.id, colTasks.length);
                   },
                   style: {
                     background: dragOverCol === col.id ? 'var(--bg-hover)' : 'var(--bg-secondary)',
@@ -722,16 +725,26 @@
                     React.createElement('button', {
                       className: 'btn btn-ghost btn-xs',
                       title: `Add task to ${col.label}`,
-                      onClick: () => setTaskModal({ type: 'task', status: col.id, priority: 'MEDIUM', title: '', note: '', dueDate: '' })
+                      onClick: () => setTaskModal({ type: 'task', status: col.id, priority: 'MEDIUM', title: '', note: '', dueDate: '', customerId: '' })
                     }, '+')
                   ),
-                  colTasks.map(t => {
+                  colTasks.map((t, cardIdx) => {
                     const pStyle = PRIORITY_COLORS[t._priority] || PRIORITY_COLORS.MEDIUM;
                     const isHl = highlightedTaskId && String(highlightedTaskId) === String(t.id);
                     return React.createElement('div', {
                       key: t.id,
                       draggable: true,
                       onDragStart: e => { setDraggedTaskId(t.id); e.dataTransfer.setData('text/plain', String(t.id)); },
+                      onDragOver: e => { e.preventDefault(); e.stopPropagation(); },
+                      onDrop: e => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setDragOverCol(null);
+                        const id = draggedTaskId || Number(e.dataTransfer.getData('text/plain'));
+                        const task = normalizedTasks.find(x => x.id === id);
+                        setDraggedTaskId(null);
+                        if (task && task.id !== t.id) handleMoveTask(task, col.id, cardIdx);
+                      },
                       style: {
                         background: 'var(--bg-card)',
                         border: isHl ? '2px solid var(--primary)' : '1px solid var(--border)',
@@ -806,6 +819,7 @@
                     React.createElement('td', null, t.dueDate ? t.dueDate.split('T')[0] : '—'),
                     React.createElement('td', { style: { textAlign: 'right' } },
                       React.createElement('button', { className: 'btn btn-ghost btn-xs', onClick: () => setTaskModal({ ...t, type: t._type, status: t._status, priority: t._priority, dueDate: t.dueDate ? t.dueDate.split('T')[0] : '' }) }, 'Edit'),
+                      React.createElement('button', { className: 'btn btn-ghost btn-xs', onClick: () => handleArchiveTask(t) }, t.archived ? 'Restore' : 'Archive'),
                       React.createElement('button', { className: 'btn btn-ghost btn-xs', style: { color: '#dc2626' }, onClick: () => onDeleteReminder(t.id) }, 'Delete')
                     )
                   ))
@@ -849,7 +863,7 @@
             React.createElement('div', { className: 'rcrm-kpi-card' },
               React.createElement('div', { className: 'rcrm-kpi-card-label' }, 'Net Cashflow'),
               React.createElement('div', { className: 'rcrm-kpi-card-value', style: { color: (moneySummary?.netCashflow || 0) >= 0 ? '#059669' : '#dc2626' } }, BillsoftUtils.formatCurrency(moneySummary?.netCashflow || 0)),
-              React.createElement('div', { className: 'rcrm-kpi-card-sub' }, `Invested: ${BillsoftUtils.formatCurrency(moneySummary?.investmentContributions || 0)}`)
+              React.createElement('div', { className: 'rcrm-kpi-card-sub' }, `Inv In: ${BillsoftUtils.formatCurrency(moneySummary?.investmentContributions || 0)} • Out: ${BillsoftUtils.formatCurrency(moneySummary?.investmentWithdrawals || 0)}`)
             )
           ),
           React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 14 } },
@@ -1060,6 +1074,7 @@
                 React.createElement('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
                   React.createElement('button', { className: 'btn btn-primary btn-xs', onClick: () => setProgressModal({ goal: g, delta: 1, notes: '' }) }, '+ Progress'),
                   React.createElement('button', { className: 'btn btn-outline btn-xs', onClick: async () => { await API.goals.pause(g.id, g.status !== 'PAUSED'); onRefreshPlanner && onRefreshPlanner(); } }, g.status === 'PAUSED' ? 'Resume' : 'Pause'),
+                  React.createElement('button', { className: 'btn btn-ghost btn-xs', onClick: async () => { await API.goals.archive(g.id, !g.archived); onRefreshPlanner && onRefreshPlanner(); } }, g.archived ? 'Restore' : 'Archive'),
                   React.createElement('button', { className: 'btn btn-ghost btn-xs', onClick: () => setGoalModal({ ...g }) }, 'Edit'),
                   React.createElement('button', { className: 'btn btn-ghost btn-xs', style: { color: '#dc2626' }, onClick: () => onDeleteGoal(g.id) }, 'Delete')
                 )
@@ -1076,8 +1091,10 @@
             quitHabitsList.map(g => React.createElement('div', { key: g.id, style: { border: '1px solid var(--border)', borderRadius: 8, padding: 12 } },
               React.createElement('strong', null, g.title),
               React.createElement('div', { style: { margin: '8px 0', fontSize: '0.9rem', color: '#059669', fontWeight: 600 } }, `🌿 ${g.currentStreak || 0} days since reset`),
-              React.createElement('div', { style: { display: 'flex', gap: 6 } },
+              React.createElement('div', { style: { display: 'flex', gap: 6, flexWrap: 'wrap' } },
                 React.createElement('button', { className: 'btn btn-outline btn-xs', onClick: () => onResetGoal(g.id) }, 'Reset Today'),
+                React.createElement('button', { className: 'btn btn-outline btn-xs', onClick: () => setBackdateModal({ goal: g, date: BillsoftUtils.todayStr(), notes: '', mode: 'relapse' }) }, 'Log Relapse'),
+                React.createElement('button', { className: 'btn btn-ghost btn-xs', onClick: async () => { await API.goals.archive(g.id, !g.archived); onRefreshPlanner && onRefreshPlanner(); } }, g.archived ? 'Restore' : 'Archive'),
                 React.createElement('button', { className: 'btn btn-ghost btn-xs', onClick: () => setGoalModal({ ...g }) }, 'Edit'),
                 React.createElement('button', { className: 'btn btn-ghost btn-xs', style: { color: '#dc2626' }, onClick: () => onDeleteGoal(g.id) }, 'Delete')
               )
@@ -1086,11 +1103,15 @@
         )
       ),
 
-      // ── 4. NOTES SECTION (Split-view + Formatted Preview) ──
-      activeSection === 'notes' && React.createElement('div', {
-        style: { display: 'grid', gridTemplateColumns: 'minmax(260px, 340px) 1fr', gap: 14, alignItems: 'start' }
-      },
-        React.createElement('div', { className: 'card', style: { padding: 12 } },
+      // ── 4. NOTES SECTION (Desktop 2-Panel Split / Mobile List-to-Detail) ──
+      activeSection === 'notes' && (() => {
+        const isNarrow = typeof window !== 'undefined' && window.innerWidth < 768;
+        const showList = !isNarrow || (!selectedNote && !noteEditing);
+        const showDetail = !isNarrow || Boolean(selectedNote || noteEditing);
+        return React.createElement('div', {
+          style: { display: 'grid', gridTemplateColumns: isNarrow ? '1fr' : 'minmax(260px, 340px) 1fr', gap: 14, alignItems: 'start' }
+        },
+          showList && React.createElement('div', { className: 'card', style: { padding: 12 } },
           React.createElement('input', {
             className: 'input input-sm w-full',
             placeholder: 'Search notes...',
@@ -1130,7 +1151,12 @@
           filteredNotes.length === 0 && React.createElement('div', { style: { padding: 20, textAlign: 'center', color: 'var(--text-muted)' } }, 'No notes found.')
         ),
 
-        React.createElement('div', { className: 'card', style: { padding: 18, minHeight: 360 } },
+        showDetail && React.createElement('div', { className: 'card', style: { padding: 18, minHeight: 360 } },
+          (typeof window !== 'undefined' && window.innerWidth < 768) && React.createElement('button', {
+            className: 'btn btn-ghost btn-xs',
+            style: { marginBottom: 10 },
+            onClick: () => { setSelectedNoteId(null); setNoteEditing(false); setNoteDraft(null); }
+          }, '← Back to Notes'),
           noteEditing && noteDraft
             ? React.createElement(Fragment, null,
                 React.createElement('input', {
@@ -1177,7 +1203,8 @@
                 )
               : React.createElement('div', { style: { textAlign: 'center', padding: 40, color: 'var(--text-muted)' } }, 'Select a note or click "+ New Note".')
         )
-      ),
+        );
+      })(),
 
       // ── MODALS ──
       taskModal && React.createElement('div', { className: 'modal-overlay', onClick: () => setTaskModal(null) },
@@ -1193,7 +1220,15 @@
               PRIORITIES.map(p => React.createElement('option', { key: p, value: p }, p))
             )
           ),
-          React.createElement('input', { className: 'input w-full', type: 'date', value: taskModal.dueDate || '', onChange: e => setTaskModal({ ...taskModal, dueDate: e.target.value }), style: { marginBottom: 12 } }),
+          React.createElement('input', { className: 'input w-full', type: 'date', value: taskModal.dueDate || '', onChange: e => setTaskModal({ ...taskModal, dueDate: e.target.value }), style: { marginBottom: 8 } }),
+          React.createElement('select', { className: 'select w-full', value: taskModal.customerId || '', onChange: e => setTaskModal({ ...taskModal, customerId: e.target.value }), style: { marginBottom: 8 } },
+            React.createElement('option', { value: '' }, 'No Customer Linked (Optional)'),
+            (customers || []).map(c => React.createElement('option', { key: c.id, value: c.id }, c.name || c.customerName || `Customer #${c.id}`))
+          ),
+          (taskModal.createdAt || taskModal.updatedAt) && React.createElement('div', { style: { fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: 10 } },
+            (taskModal.createdAt ? `Created: ${String(taskModal.createdAt).replace('T', ' ').slice(0, 16)}` : '') +
+            (taskModal.updatedAt ? `  •  Updated: ${String(taskModal.updatedAt).replace('T', ' ').slice(0, 16)}` : '')
+          ),
           React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8 } },
             React.createElement('button', { className: 'btn btn-outline btn-sm', onClick: () => setTaskModal(null) }, 'Cancel'),
             React.createElement('button', { className: 'btn btn-primary btn-sm', onClick: handleSaveTask }, 'Save')
@@ -1335,7 +1370,7 @@
 
       backdateModal && React.createElement('div', { className: 'modal-overlay', onClick: () => setBackdateModal(null) },
         React.createElement('div', { className: 'modal-card', onClick: e => e.stopPropagation(), style: { maxWidth: 380, width: '94%' } },
-          React.createElement('h3', { style: { marginTop: 0 } }, `Backdate Check-in — ${backdateModal.goal.title}`),
+          React.createElement('h3', { style: { marginTop: 0 } }, `${backdateModal.mode === 'relapse' ? 'Log Relapse' : 'Backdate Check-in'} — ${backdateModal.goal.title}`),
           React.createElement('input', { className: 'input w-full', type: 'date', max: BillsoftUtils.todayStr(), value: backdateModal.date, onChange: e => setBackdateModal({ ...backdateModal, date: e.target.value }), style: { marginBottom: 8 } }),
           React.createElement('input', { className: 'input w-full', placeholder: 'Notes (optional)', value: backdateModal.notes, onChange: e => setBackdateModal({ ...backdateModal, notes: e.target.value }), style: { marginBottom: 12 } }),
           React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 8 } },
@@ -1343,11 +1378,15 @@
             React.createElement('button', {
               className: 'btn btn-primary btn-sm',
               onClick: async () => {
-                await API.goals.checkIn(backdateModal.goal.id, { date: backdateModal.date, notes: backdateModal.notes });
+                if (backdateModal.mode === 'relapse') {
+                  await API.goals.reset(backdateModal.goal.id, { date: backdateModal.date, notes: backdateModal.notes });
+                } else {
+                  await API.goals.checkIn(backdateModal.goal.id, { date: backdateModal.date, notes: backdateModal.notes });
+                }
                 setBackdateModal(null);
                 onRefreshPlanner && onRefreshPlanner();
               }
-            }, 'Save Check-in')
+            }, backdateModal.mode === 'relapse' ? 'Save Relapse' : 'Save Check-in')
           )
         )
       ),

@@ -11751,7 +11751,7 @@ if (typeof window !== 'undefined') {
 
       useEffect(() => {
         const loadPersonalPlanner = () => {
-          if (!API.plannerMoney) return;
+          if (typeof API === 'undefined' || !API.plannerMoney) return;
           if (API.plannerMoney.summary) {
             API.plannerMoney.summary().then(res => setPlannerSummary(res || null)).catch(() => { });
           }
@@ -11764,8 +11764,12 @@ if (typeof window !== 'undefined') {
         };
         loadPersonalPlanner();
         window.addEventListener('billsoft:app-refresh', loadPersonalPlanner);
-        return () => window.removeEventListener('billsoft:app-refresh', loadPersonalPlanner);
-      }, [firm && firm.id]);
+        window.addEventListener('billsoft:firm-changed', loadPersonalPlanner);
+        return () => {
+          window.removeEventListener('billsoft:app-refresh', loadPersonalPlanner);
+          window.removeEventListener('billsoft:firm-changed', loadPersonalPlanner);
+        };
+      }, [typeof API !== 'undefined' ? API.firmId : null]);
 
       // Deduct Modal state
       const [deductModalGoal, setDeductModalGoal] = useState(null);

@@ -67,7 +67,7 @@ public class Goal {
     @Column(length = 60)
     private String daysOfWeek; // e.g. MON,WED,FRI
 
-    @Column(nullable = false)
+    @Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
     private boolean archived = false;
 
     private LocalDateTime createdAt;

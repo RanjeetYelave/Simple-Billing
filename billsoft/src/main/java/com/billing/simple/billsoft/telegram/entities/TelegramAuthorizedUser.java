@@ -32,7 +32,7 @@ public class TelegramAuthorizedUser {
     @Column(name = "allowed_firm_ids", length = 500)
     private String allowedFirmIds; // Comma-separated firm IDs, or "*" for explicit all-firms access
 
-    @Column(name = "planner_notifications_enabled", nullable = false)
+    @Column(name = "planner_notifications_enabled", nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
     private boolean plannerNotificationsEnabled = false;
 
     public TelegramAuthorizedUser() {}

@@ -48,7 +48,7 @@ public class Reminder {
 
     private Integer sortOrder;
 
-    @Column(nullable = false)
+    @Column(nullable = false, columnDefinition = "BOOLEAN DEFAULT FALSE")
     private boolean archived = false;
 
     private LocalDateTime completedAt;

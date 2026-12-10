@@ -43,6 +43,21 @@ public class BillsoftApplication {
 				} catch (Exception ignored) {
 				}
 				try {
+					stmt.execute("ALTER TABLE reminders ADD COLUMN IF NOT EXISTS archived BOOLEAN DEFAULT FALSE NOT NULL");
+					stmt.execute("UPDATE reminders SET archived = FALSE WHERE archived IS NULL");
+				} catch (Exception ignored) {
+				}
+				try {
+					stmt.execute("ALTER TABLE goals ADD COLUMN IF NOT EXISTS archived BOOLEAN DEFAULT FALSE NOT NULL");
+					stmt.execute("UPDATE goals SET archived = FALSE WHERE archived IS NULL");
+				} catch (Exception ignored) {
+				}
+				try {
+					stmt.execute("ALTER TABLE telegram_authorized_users ADD COLUMN IF NOT EXISTS planner_notifications_enabled BOOLEAN DEFAULT FALSE NOT NULL");
+					stmt.execute("UPDATE telegram_authorized_users SET planner_notifications_enabled = FALSE WHERE planner_notifications_enabled IS NULL");
+				} catch (Exception ignored) {
+				}
+				try {
 					stmt.execute(
 							"ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS hide_prices_on_po BOOLEAN DEFAULT FALSE");
 				} catch (Exception ignored) {

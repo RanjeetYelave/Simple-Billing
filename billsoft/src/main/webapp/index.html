@@ -51,6 +51,7 @@
     })();
   </script>
   <script src="js/themeToggle.js?v=20261113_emerald_v1"></script>
+  <script src="js/crashRecovery.js?v=20261211_v1"></script>
   <script src="js/vendor/react.production.min.js"></script>
   <script src="js/vendor/react-dom.production.min.js"></script>
   <script src="js/vendor/qrcode.min.js"></script>
@@ -52927,49 +52928,159 @@ function PartyDetailModal({
     class ErrorBoundary extends React.Component {
       constructor(props) {
         super(props);
-        this.state = { hasError: false, error: null };
+        this.state = { hasError: false, error: null, diagnostics: null, actionError: '' };
       }
       static getDerivedStateFromError(error) {
         return { hasError: true, error };
       }
       componentDidCatch(error, errorInfo) {
         console.error('Unhandled UI Exception caught by ErrorBoundary:', error, errorInfo);
+        try {
+          if (window.RupeeCrashRecovery && typeof window.RupeeCrashRecovery.captureReactError === 'function') {
+            const diag = window.RupeeCrashRecovery.captureReactError(error, errorInfo);
+            this.setState({ diagnostics: diag });
+          }
+        } catch (e) {}
       }
       render() {
         if (this.state.hasError) {
-          return React.createElement('div', {
-            style: {
-              minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center',
-              backgroundColor: '#0f172a', color: '#fff', fontFamily: "'Inter', sans-serif", padding: 24
-            }
-          },
-            React.createElement('div', {
+          try {
+            const diag = this.state.diagnostics || (
+              window.RupeeCrashRecovery && window.RupeeCrashRecovery.captureReactError
+                ? window.RupeeCrashRecovery.captureReactError(this.state.error, {})
+                : {
+                    category: 'APPLICATION_RENDER_ERROR',
+                    message: String((this.state.error && this.state.error.message) || this.state.error || 'Unexpected error'),
+                    timestamp: new Date().toISOString(),
+                    version: 'Desktop / Local',
+                    component: 'ApplicationRoot',
+                    correlationId: 'N/A'
+                  }
+            );
+            const runSafe = (fn) => {
+              try {
+                this.setState({ actionError: '' });
+                fn();
+              } catch (ex) {
+                this.setState({ actionError: (ex && ex.message) || 'Could not open recovery action.' });
+              }
+            };
+            return React.createElement('div', {
+              role: 'alertdialog',
+              'aria-label': 'Application Recovery',
               style: {
-                maxWidth: 480, width: '100%', padding: '36px 30px', textAlign: 'center',
-                background: 'rgba(255,255,255,0.06)', borderRadius: 16, border: '1px solid rgba(255,255,255,0.1)'
+                minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center',
+                background: 'linear-gradient(160deg, #0f172a 0%, #111827 60%, #064e3b 100%)',
+                color: '#f8fafc', fontFamily: "'Plus Jakarta Sans', 'Inter', sans-serif", padding: 20
               }
             },
-              React.createElement('div', { style: { fontSize: '3rem', marginBottom: 14 } }, '⚠️'),
-              React.createElement('h2', { style: { fontSize: '1.4rem', fontWeight: 700, margin: '0 0 8px', color: '#f87171' } }, 'Something went wrong'),
-              React.createElement('p', { style: { color: 'rgba(255,255,255,0.65)', fontSize: '0.88rem', margin: '0 0 20px', lineHeight: 1.5 } },
-                'An unexpected error occurred in the application view. You can reload to restore normal operation.'
-              ),
-              this.state.error && React.createElement('pre', {
+              React.createElement('div', {
                 style: {
-                  background: 'rgba(0,0,0,0.4)', padding: '10px 14px', borderRadius: 8,
-                  fontSize: '0.75rem', color: '#fca5a5', textAlign: 'left', overflowX: 'auto',
-                  maxHeight: 120, marginBottom: 20
+                  maxWidth: 520, width: '100%', background: 'rgba(15,23,42,0.88)',
+                  borderRadius: 18, border: '1px solid rgba(148,163,184,0.22)',
+                  boxShadow: '0 24px 60px rgba(0,0,0,0.45)', overflow: 'hidden'
                 }
-              }, String(this.state.error.message || this.state.error)),
-              React.createElement('div', { style: { display: 'flex', flexDirection: 'column', gap: '12px', alignItems: 'center' } },
-                React.createElement('button', {
-                  className: 'btn btn-primary',
-                  style: { padding: '10px 24px', borderRadius: 8, fontWeight: 600, width: '100%' },
-                  onClick: () => { window.location.reload(); }
-                }, '🔄 Reload Application')
+              },
+                React.createElement('div', {
+                  style: {
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                    padding: '16px 24px', borderBottom: '1px solid rgba(148,163,184,0.16)',
+                    background: 'rgba(255,255,255,0.03)'
+                  }
+                },
+                  React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 10 } },
+                    React.createElement('div', {
+                      style: {
+                        width: 32, height: 32, borderRadius: 9, background: '#059669',
+                        display: 'flex', alignItems: 'center', justifyContent: 'center',
+                        fontWeight: 800, fontSize: '1rem', color: '#fff'
+                      }
+                    }, '₹'),
+                    React.createElement('div', null,
+                      React.createElement('div', { style: { fontWeight: 700, fontSize: '0.98rem' } }, 'RupeeCRM'),
+                      React.createElement('div', { style: { fontSize: '0.72rem', color: '#94a3b8' } }, 'Independent Recovery Mode')
+                    )
+                  ),
+                  React.createElement('span', {
+                    style: {
+                      padding: '4px 10px', borderRadius: 999, fontSize: '0.72rem', fontWeight: 700,
+                      background: 'rgba(239,68,68,0.18)', color: '#fca5a5', border: '1px solid rgba(239,68,68,0.35)'
+                    }
+                  }, 'Recovery Active')
+                ),
+                React.createElement('div', { style: { padding: '28px 24px', textAlign: 'center' } },
+                  React.createElement('div', {
+                    style: {
+                      width: 56, height: 56, margin: '0 auto 14px', borderRadius: 14,
+                      background: 'rgba(245,158,11,0.14)', border: '1px solid rgba(245,158,11,0.35)',
+                      display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.75rem'
+                    }
+                  }, '⚠️'),
+                  React.createElement('h2', { style: { fontSize: '1.38rem', fontWeight: 700, margin: '0 0 8px', color: '#ffffff' } }, 'Something went wrong'),
+                  React.createElement('p', { style: { color: '#cbd5e1', fontSize: '0.9rem', margin: '0 0 18px', lineHeight: 1.55 } },
+                    'An unexpected error interrupted the application view. Your company databases, invoices, and backups are completely safe.'
+                  ),
+                  this.state.actionError && React.createElement('div', {
+                    style: {
+                      marginBottom: 12, padding: '8px 12px', borderRadius: 8,
+                      background: 'rgba(239,68,68,0.16)', color: '#fca5a5', fontSize: '0.82rem'
+                    }
+                  }, this.state.actionError),
+                  React.createElement('button', {
+                    type: 'button',
+                    className: 'btn btn-primary',
+                    style: { width: '100%', padding: '12px 20px', borderRadius: 10, fontWeight: 700, marginBottom: 14 },
+                    onClick: () => runSafe(() => window.RupeeCrashRecovery ? window.RupeeCrashRecovery.reload() : window.location.reload())
+                  }, '🔄 Reload Application'),
+                  React.createElement('div', {
+                    style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8, marginBottom: 18 }
+                  },
+                    React.createElement('button', {
+                      type: 'button',
+                      className: 'btn btn-outline btn-sm',
+                      style: { color: '#e2e8f0', borderColor: 'rgba(148,163,184,0.28)', background: 'rgba(255,255,255,0.05)' },
+                      onClick: () => runSafe(() => window.RupeeCrashRecovery && window.RupeeCrashRecovery.triggerForgotPassword())
+                    }, '🔑 Forgot Password?'),
+                    React.createElement('button', {
+                      type: 'button',
+                      className: 'btn btn-outline btn-sm',
+                      style: { color: '#e2e8f0', borderColor: 'rgba(148,163,184,0.28)', background: 'rgba(255,255,255,0.05)' },
+                      onClick: () => runSafe(() => window.RupeeCrashRecovery && window.RupeeCrashRecovery.triggerSupportCentre('Application error'))
+                    }, '🛟 Need Help? Support'),
+                    React.createElement('button', {
+                      type: 'button',
+                      className: 'btn btn-outline btn-sm',
+                      style: { color: '#e2e8f0', borderColor: 'rgba(148,163,184,0.28)', background: 'rgba(255,255,255,0.05)' },
+                      onClick: () => runSafe(() => window.RupeeCrashRecovery && window.RupeeCrashRecovery.triggerDeveloperAccess())
+                    }, '🛠️ Developer Access')
+                  ),
+                  React.createElement('details', {
+                    style: {
+                      textAlign: 'left', background: 'rgba(0,0,0,0.32)',
+                      border: '1px solid rgba(148,163,184,0.18)', borderRadius: 10, padding: '10px 14px'
+                    }
+                  },
+                    React.createElement('summary', { style: { cursor: 'pointer', fontSize: '0.8rem', fontWeight: 600, color: '#94a3b8' } }, 'Technical Details'),
+                    React.createElement('div', { style: { marginTop: 10, fontSize: '0.76rem', color: '#cbd5e1', lineHeight: 1.55, wordBreak: 'break-word' } },
+                      React.createElement('div', null, React.createElement('strong', null, 'Category: '), diag.category),
+                      React.createElement('div', null, React.createElement('strong', null, 'Module: '), diag.component),
+                      React.createElement('div', null, React.createElement('strong', null, 'Version: '), diag.version),
+                      React.createElement('div', null, React.createElement('strong', null, 'Time: '), diag.timestamp),
+                      React.createElement('div', null, React.createElement('strong', null, 'Correlation ID: '), diag.correlationId),
+                      React.createElement('div', {
+                        style: { marginTop: 6, padding: 8, borderRadius: 6, background: 'rgba(0,0,0,0.35)', color: '#fca5a5', fontFamily: 'monospace' }
+                      }, diag.message)
+                    )
+                  )
+                )
               )
-            )
-          );
+            );
+          } catch (fallbackErr) {
+            if (window.RupeeCrashRecovery && typeof window.RupeeCrashRecovery.show === 'function') {
+              window.RupeeCrashRecovery.show(this.state.error || fallbackErr, { category: 'RENDER_FALLBACK_FAILURE' });
+            }
+            return null;
+          }
         }
         return this.props.children;
       }
@@ -53645,10 +53756,54 @@ function PartyDetailModal({
         : null;
     }
 
+    function DeveloperAccessModalHost() {
+      const [open, setOpen] = useState(false);
+      useEffect(() => {
+        const handler = () => setOpen(true);
+        window.addEventListener('rupeecrm:open-dev-access', handler);
+        if (!window.openDeveloperAccessModal) {
+          window.openDeveloperAccessModal = () => setOpen(true);
+        }
+        return () => window.removeEventListener('rupeecrm:open-dev-access', handler);
+      }, []);
+      return typeof window !== 'undefined' && window.DeveloperAccessUniversalModal
+        ? React.createElement(window.DeveloperAccessUniversalModal, {
+            isOpen: open,
+            onClose: () => setOpen(false)
+          })
+        : null;
+    }
+
+    function ForgotPasswordModalHost() {
+      const [open, setOpen] = useState(false);
+      useEffect(() => {
+        const handler = () => setOpen(true);
+        window.addEventListener('rupeecrm:open-forgot-password', handler);
+        window.openRupeeForgotPassword = () => setOpen(true);
+        return () => window.removeEventListener('rupeecrm:open-forgot-password', handler);
+      }, []);
+      if (!open) return null;
+      return React.createElement('div', {
+        className: 'modal-overlay',
+        style: { zIndex: 10060 },
+        onClick: () => setOpen(false)
+      },
+        React.createElement('div', {
+          className: 'modal modal-lg',
+          onClick: e => e.stopPropagation(),
+          style: { maxWidth: 640, padding: 0, overflow: 'hidden' }
+        },
+          React.createElement(ContactAdminRecovery, { onBackToLogin: () => setOpen(false) })
+        )
+      );
+    }
+
     ReactDOM.createRoot(document.getElementById('root')).render(
       React.createElement(React.Fragment, null,
         React.createElement(ErrorBoundary, null, React.createElement(App)),
         React.createElement(SupportModalHost),
+        React.createElement(DeveloperAccessModalHost),
+        React.createElement(ForgotPasswordModalHost),
         React.createElement(PersistentLiveConsole)
       )
     );

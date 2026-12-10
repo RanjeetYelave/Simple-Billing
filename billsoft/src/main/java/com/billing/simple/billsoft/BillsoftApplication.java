@@ -25,6 +25,38 @@ public class BillsoftApplication {
 	}
 
 	@Bean
+	public org.springframework.beans.factory.config.BeanPostProcessor earlyPlannerSchemaMigration() {
+		final java.util.concurrent.atomic.AtomicBoolean migrated = new java.util.concurrent.atomic.AtomicBoolean(false);
+		return new org.springframework.beans.factory.config.BeanPostProcessor() {
+			@Override
+			public Object postProcessAfterInitialization(Object bean, String beanName) {
+				if (bean instanceof javax.sql.DataSource ds && migrated.compareAndSet(false, true)) {
+					try {
+						com.billing.simple.billsoft.security.DatabaseSafetyGuard.assertSafeDataSource(ds);
+						try (java.sql.Connection conn = ds.getConnection();
+								java.sql.Statement stmt = conn.createStatement()) {
+							try {
+								stmt.execute("ALTER TABLE reminders ADD COLUMN IF NOT EXISTS archived BOOLEAN DEFAULT FALSE NOT NULL");
+								stmt.execute("UPDATE reminders SET archived = FALSE WHERE archived IS NULL");
+							} catch (Exception ignored) {}
+							try {
+								stmt.execute("ALTER TABLE goals ADD COLUMN IF NOT EXISTS archived BOOLEAN DEFAULT FALSE NOT NULL");
+								stmt.execute("UPDATE goals SET archived = FALSE WHERE archived IS NULL");
+								stmt.execute("UPDATE goals SET goal_type = 'GOAL' WHERE goal_type IS NOT NULL AND goal_type NOT IN ('GOAL', 'HABIT', 'QUIT_HABIT')");
+							} catch (Exception ignored) {}
+							try {
+								stmt.execute("ALTER TABLE telegram_authorized_users ADD COLUMN IF NOT EXISTS planner_notifications_enabled BOOLEAN DEFAULT FALSE NOT NULL");
+								stmt.execute("UPDATE telegram_authorized_users SET planner_notifications_enabled = FALSE WHERE planner_notifications_enabled IS NULL");
+							} catch (Exception ignored) {}
+						}
+					} catch (Exception ignored) {}
+				}
+				return bean;
+			}
+		};
+	}
+
+	@Bean
 	public org.springframework.boot.CommandLineRunner databaseSchemaMigration(javax.sql.DataSource dataSource) {
 		return args -> {
 			com.billing.simple.billsoft.security.DatabaseSafetyGuard.assertSafeDataSource(dataSource);

@@ -50,6 +50,7 @@ public class BillsoftApplication {
 				try {
 					stmt.execute("ALTER TABLE goals ADD COLUMN IF NOT EXISTS archived BOOLEAN DEFAULT FALSE NOT NULL");
 					stmt.execute("UPDATE goals SET archived = FALSE WHERE archived IS NULL");
+					stmt.execute("UPDATE goals SET goal_type = 'GOAL' WHERE goal_type IS NOT NULL AND goal_type NOT IN ('GOAL', 'HABIT', 'QUIT_HABIT')");
 				} catch (Exception ignored) {
 				}
 				try {

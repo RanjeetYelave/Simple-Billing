@@ -59,8 +59,9 @@ public class FeatureLockInterceptor implements HandlerInterceptor {
             return true;
         }
 
-        // Allow GET /api/firm (firm selector / initApp) without Feature Lock token
-        if ("firm".equals(feature) && "GET".equalsIgnoreCase(request.getMethod()) && "/api/firm".equals(uri)) {
+        // Allow GET /api/firm and GET /api/firm/{id} (firm selector / firm switch / initApp) without Feature Lock token
+        if ("firm".equals(feature) && "GET".equalsIgnoreCase(request.getMethod())
+                && ("/api/firm".equals(uri) || uri.matches("^/api/firm/\\d+$"))) {
             return true;
         }
 

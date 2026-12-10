@@ -5133,8 +5133,8 @@ const BillsoftSearchEngine = {
         subtitle: 'Production Build • Click to check for updates',
         icon: '📦',
         action: () => {
-          if (API.update && API.update.check) {
-            API.update.check().then(res => {
+          if (API.system && API.system.checkForUpdates) {
+            API.system.checkForUpdates().then(res => {
               if (window.showToast) window.showToast(res && res.hasUpdate ? `Update available: v${res.latestVersion}` : '✓ You are using the latest version!', 'info');
             }).catch(() => { });
           }

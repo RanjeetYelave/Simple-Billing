@@ -23,6 +23,10 @@ public class FeatureLockController {
     public static final String KEY_TIMEOUT = "feature_lock_timeout_minutes";
     public static final String KEY_MIGRATED = "feature_lock_migrated";
     public static final String SESSION_PREFIX = "feature_session_";
+    public static final String KEY_VERIFY_FAILS = "feature_lock_verify_fails";
+    public static final String KEY_VERIFY_LOCKOUT = "feature_lock_verify_lockout_until";
+    private static final int MAX_PIN_ATTEMPTS = 5;
+    private static final int PIN_LOCKOUT_MINUTES = 15;
 
     private final AppConfigRepository appConfigRepo;
     private final FirmDetailsRepository firmDetailsRepo;
@@ -109,8 +113,46 @@ public class FeatureLockController {
         return ResponseEntity.ok(res);
     }
 
+    private ResponseEntity<Map<String, Object>> checkPinLockout() {
+        String lockoutUntilStr = getConfig(KEY_VERIFY_LOCKOUT, null);
+        if (lockoutUntilStr != null && !lockoutUntilStr.isBlank()) {
+            try {
+                LocalDateTime until = LocalDateTime.parse(lockoutUntilStr);
+                if (LocalDateTime.now().isBefore(until)) {
+                    return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                            .body(Map.of("success", false, "lockedOut", true,
+                                    "error", "Too many failed attempts. Please try again later."));
+                }
+                setConfig(KEY_VERIFY_LOCKOUT, "");
+                setConfig(KEY_VERIFY_FAILS, "0");
+            } catch (Exception ignored) {}
+        }
+        return null;
+    }
+
+    private void recordFailedPinAttempt() {
+        int fails = 0;
+        try {
+            fails = Integer.parseInt(getConfig(KEY_VERIFY_FAILS, "0"));
+        } catch (NumberFormatException ignored) {}
+        fails++;
+        setConfig(KEY_VERIFY_FAILS, String.valueOf(fails));
+        if (fails >= MAX_PIN_ATTEMPTS) {
+            setConfig(KEY_VERIFY_LOCKOUT, LocalDateTime.now().plusMinutes(PIN_LOCKOUT_MINUTES).toString());
+        }
+    }
+
+    private void clearFailedPinAttempts() {
+        setConfig(KEY_VERIFY_FAILS, "0");
+        setConfig(KEY_VERIFY_LOCKOUT, "");
+    }
+
     @PostMapping("/verify")
     public ResponseEntity<Map<String, Object>> verifyPin(@RequestBody Map<String, String> payload) {
+        ResponseEntity<Map<String, Object>> lockout = checkPinLockout();
+        if (lockout != null) {
+            return lockout;
+        }
         String pin = payload != null ? payload.get("pin") : null;
         String storedHash = getConfig(KEY_PIN_HASH, "");
         if (storedHash == null || storedHash.isBlank()) {
@@ -118,9 +160,11 @@ public class FeatureLockController {
                     .body(Map.of("success", false, "error", "Feature Lock PIN is not configured."));
         }
         if (pin == null || !PasswordUtil.verifyPinPbkdf2(pin.trim(), storedHash)) {
+            recordFailedPinAttempt();
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of("success", false, "error", "Incorrect Feature Lock PIN."));
         }
+        clearFailedPinAttempts();
 
         pruneExpiredFeatureSessions();
         int timeoutMinutes = 5;
@@ -297,6 +341,10 @@ public class FeatureLockController {
 
     @PostMapping("/reset-with-app-password")
     public ResponseEntity<Map<String, Object>> resetWithAppPassword(@RequestBody Map<String, String> payload) {
+        ResponseEntity<Map<String, Object>> lockout = checkPinLockout();
+        if (lockout != null) {
+            return lockout;
+        }
         String appPassword = payload != null ? payload.get("appPassword") : null;
         String newPin = payload != null ? payload.get("newPin") : null;
 
@@ -306,6 +354,7 @@ public class FeatureLockController {
                     .body(Map.of("success", false, "error", "System App Password is not configured."));
         }
         if (appPassword == null || !PasswordUtil.checkPassword(appPassword, globalPassword)) {
+            recordFailedPinAttempt();
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .body(Map.of("success", false, "error", "Incorrect System App Password."));
         }
@@ -314,6 +363,7 @@ public class FeatureLockController {
                     .body(Map.of("success", false, "error", "New PIN must be 4-6 digits and not 0000."));
         }
 
+        clearFailedPinAttempts();
         setConfig(KEY_PIN_HASH, PasswordUtil.hashPinPbkdf2(newPin.trim()));
         setConfig(KEY_ENABLED, "true");
         setConfig(KEY_SETUP_STATE, "COMPLETE");

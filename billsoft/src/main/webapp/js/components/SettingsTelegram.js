@@ -19,11 +19,17 @@
         const opts = method === 'POST' ? { method: 'POST', body: body || {} } : undefined;
         return window.API._json('/api/internal/telegram' + path, opts);
       }
+      const headers = {};
+      if (method === 'POST') headers['Content-Type'] = 'application/json';
+      if (typeof window !== 'undefined' && window.API && window.API.token) {
+        headers['X-Auth-Token'] = window.API.token;
+      }
       const res = await fetch('/api/internal/telegram' + path, {
         method: method || 'GET',
-        headers: method === 'POST' ? { 'Content-Type': 'application/json' } : undefined,
+        headers,
         body: method === 'POST' ? JSON.stringify(body || {}) : undefined
       });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
       return res.json();
     };
     return {
@@ -96,8 +102,8 @@
     useEffect(() => {
       mountedRef.current = true;
       refreshData();
-      if (typeof window !== 'undefined' && window.API && window.API.firms && window.API.firms.list) {
-        window.API.firms.list().then(res => {
+      if (typeof window !== 'undefined' && window.API && window.API.firm && window.API.firm.list) {
+        window.API.firm.list().then(res => {
           if (mountedRef.current && Array.isArray(res)) setFirmsList(res);
         }).catch(() => {});
       }

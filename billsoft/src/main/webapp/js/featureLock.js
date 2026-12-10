@@ -144,11 +144,12 @@
 
   // Global user activity tracking & inactivity expiration check
   function checkInactivityExpiration(now = Date.now()) {
-    const cfg = getRawConfig();
+    const cfg = getEffectiveConfig();
     if (cfg.enabled && cfg.timeoutMinutes > 0 && Object.keys(inMemoryUnlocked).length > 0) {
       const timeoutMs = cfg.timeoutMinutes * 60 * 1000;
       if (now - lastActivityTime >= timeoutMs) {
         inMemoryUnlocked = {};
+        inMemoryFeatureToken = null;
         if (inactivityTimerId) {
           clearTimeout(inactivityTimerId);
           inactivityTimerId = null;
@@ -409,9 +410,12 @@
       const normId = normalizeFeatureId(featureId);
       delete inMemoryUnlocked[normId];
       if (normId === 'planner') delete inMemoryUnlocked['personal'];
-      if (Object.keys(inMemoryUnlocked).length === 0 && inactivityTimerId) {
-        clearTimeout(inactivityTimerId);
-        inactivityTimerId = null;
+      if (Object.keys(inMemoryUnlocked).length === 0) {
+        inMemoryFeatureToken = null;
+        if (inactivityTimerId) {
+          clearTimeout(inactivityTimerId);
+          inactivityTimerId = null;
+        }
       }
       if (typeof window !== 'undefined') {
         window.dispatchEvent(new CustomEvent('billsoft:feature-lock-changed', { detail: { locked: normId } }));
@@ -718,12 +722,13 @@
 
   // REUSABLE CUSTOMER-FACING RECOVERY DIALOG
   function FeatureLockRecoveryModal({ isOpen, onClose }) {
+    const useState = React ? React.useState : (() => ['', () => {}]);
+    const [appPassword, setAppPassword] = useState('');
+    const [newPin, setNewPin] = useState('');
+    const [confirmPin, setConfirmPin] = useState('');
+    const [err, setErr] = useState('');
+    const [busy, setBusy] = useState(false);
     if (!isOpen || !React) return null;
-    const [appPassword, setAppPassword] = React.useState('');
-    const [newPin, setNewPin] = React.useState('');
-    const [confirmPin, setConfirmPin] = React.useState('');
-    const [err, setErr] = React.useState('');
-    const [busy, setBusy] = React.useState(false);
 
     const handleGoToSupport = () => {
       onClose();

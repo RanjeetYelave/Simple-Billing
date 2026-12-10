@@ -92,11 +92,20 @@ const API = {
     }
     const reqMethod = (config.method || 'GET').toUpperCase();
     const startMs = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
+    const timeoutController = (!config.signal && typeof AbortController !== 'undefined') ? new AbortController() : null;
+    const timeoutId = timeoutController ? setTimeout(() => timeoutController.abort(), 30000) : null;
+    if (timeoutController) {
+      config.signal = timeoutController.signal;
+    }
     let response;
     try {
       response = await fetch(`${this.BASE_URL}${url}`, config);
     } catch (netErr) {
+      if (timeoutId) clearTimeout(timeoutId);
       const dur = ((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()) - startMs;
+      const errMsg = (netErr && netErr.name === 'AbortError')
+        ? 'Request timed out. Please check your connection and retry.'
+        : ((netErr && netErr.message) || 'Network / Backend connection failed');
       if (typeof window !== 'undefined' && window.__rupeeActivityRecorder) {
         window.__rupeeActivityRecorder.record({
           traceId,
@@ -107,10 +116,17 @@ const API = {
           endpoint: url,
           status: 'FAILURE',
           durationMs: dur,
-          errorMessage: (netErr && netErr.message) || 'Network / Backend connection failed'
+          errorMessage: errMsg
         });
       }
+      if (netErr && netErr.name === 'AbortError') {
+        const tErr = new Error(errMsg);
+        tErr.isTimeout = true;
+        throw tErr;
+      }
       throw netErr;
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
     }
     const dur = ((typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now()) - startMs;
     if (!response.ok) {
@@ -146,16 +162,23 @@ const API = {
       if (response.status === 401
           && !url.includes('/api/system/developer-access')
           && !url.includes('/api/auth/login')
+          && !url.includes('/api/security/feature-lock/')
+          && !url.includes('/api/demo/enter')
+          && !url.includes('/api/auth/remote-recovery/')
           && typeof window !== 'undefined'
           && typeof window.dispatchEvent === 'function') {
         window.dispatchEvent(new CustomEvent('billsoft:unauthorized'));
       }
       if (response.status === 403
-          && (errorMsg === 'FEATURE_LOCK_EXPIRED' || errorMsg === 'FEATURE_LOCK_REQUIRED')
+          && (errorMsg === 'FEATURE_LOCK_EXPIRED' || errorMsg === 'FEATURE_LOCK_REQUIRED' || errorMsg === 'FEATURE_LOCK_SETUP_REQUIRED')
           && typeof window !== 'undefined'
-          && window.FeatureLock
-          && typeof window.FeatureLock.lockAll === 'function') {
-        window.FeatureLock.lockAll();
+          && window.FeatureLock) {
+        if (typeof window.FeatureLock.lockAll === 'function') {
+          window.FeatureLock.lockAll();
+        }
+        if (errorMsg === 'FEATURE_LOCK_SETUP_REQUIRED' && typeof window.FeatureLock.syncFromBackend === 'function') {
+          window.FeatureLock.syncFromBackend().catch(() => {});
+        }
       }
       throw err;
     }

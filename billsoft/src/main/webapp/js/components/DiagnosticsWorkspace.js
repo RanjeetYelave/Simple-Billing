@@ -211,7 +211,7 @@
       try {
         const [st, bk] = await Promise.all([
           window.API.statistics.storage(),
-          window.API._json('/api/backup/status').catch(() => null)
+          window.API._json('/api/backup/auto/status').catch(() => null)
         ]);
         if (st) setStorageData(st);
         if (bk) setBackupInfo(bk);

@@ -5347,6 +5347,167 @@ const BillsoftSearchEngine = {
         }
       }
 
+      // 2b. PLANNER NLP ACTIONS (status === 'ACTION')
+      if (semanticRes.status === 'ACTION') {
+        const act = semanticRes.action || {};
+        if (act.type === 'navigate') {
+          results.actions.push({
+            id: (semanticRes.capabilityId || 'planner_navigate').toLowerCase(),
+            title: semanticRes.title || 'Open Planner',
+            subtitle: semanticRes.subtitle || 'Navigate to Planner',
+            icon: '🧭',
+            badge: '⚡ Action',
+            target: act,
+            action: () => BillsoftSearchEngine.dispatchNavigate(act)
+          });
+          return results;
+        }
+        const kindMap = {
+          planner_expense: 'expense',
+          planner_income: 'planner_income',
+          planner_transfer: 'planner_transfer',
+          planner_recurring: 'planner_recurring',
+          planner_task: 'task',
+          planner_reminder: 'reminder',
+          planner_note: 'note',
+          planner_goal: 'planner_goal',
+          planner_habit_checkin: 'planner_habit_checkin',
+          planner_quit_habit: 'planner_quit_habit',
+          planner_quit_relapse: 'planner_quit_relapse'
+        };
+        const mappedKind = kindMap[act.type] || act.type || 'task';
+        const previewItem = {
+          type: 'assistant_action_preview',
+          itemType: 'assistant_action_preview',
+          isAuthoritativeAnswer: true,
+          priority: 1000,
+          semanticResult: semanticRes,
+          title: semanticRes.title || '⚡ Planner Action',
+          subtitle: semanticRes.subtitle || 'Review parameters before executing',
+          riskLevel: 'LOW',
+          entities: semanticRes.data || {},
+          icon: '⚡',
+          badge: '⚡ Action',
+          editableConfig: {
+            kind: mappedKind,
+            initialValues: {
+              title: act.title || act.description || '',
+              description: act.description || '',
+              amount: act.amount,
+              frequency: act.frequency || 'MONTHLY',
+              accountId: act.accountId || null,
+              fromAccountId: act.fromAccountId || null,
+              toAccountId: act.toAccountId || null,
+              fromName: act.fromName || '',
+              toName: act.toName || '',
+              query: act.query || '',
+              dueDate: act.dueDate || '',
+              content: act.content || act.title || '',
+              customerId: act.customerId || null,
+              availableAccounts: act.availableAccounts || []
+            }
+          },
+          action: async () => {
+            try {
+              if (mappedKind === 'task' || mappedKind === 'reminder') {
+                if (API.reminders && API.reminders.create) {
+                  let dVal = act.dueDate ? String(act.dueDate).trim() : '';
+                  if (dVal.length === 10) dVal = dVal + 'T09:00:00';
+                  await API.reminders.create({
+                    title: act.title || 'Task',
+                    type: mappedKind === 'reminder' ? 'reminder' : 'task',
+                    status: 'TO_DO',
+                    priority: 'MEDIUM',
+                    dueDate: dVal || undefined
+                  });
+                }
+              } else if (mappedKind === 'expense' || mappedKind === 'planner_income' || mappedKind === 'planner_transfer') {
+                if (API.plannerMoney && API.plannerMoney.createTransaction) {
+                  const accts = await API.plannerMoney.accounts(false).catch(() => []);
+                  const active = Array.isArray(accts) ? accts.filter(a => !a.archived) : [];
+                  if (mappedKind === 'planner_transfer') {
+                    const from = active.find(a => a.id === act.fromAccountId) || active.find(a => act.fromName && (a.name || '').toLowerCase().includes(act.fromName.toLowerCase()));
+                    const to = active.find(a => a.id === act.toAccountId) || active.find(a => act.toName && (a.name || '').toLowerCase().includes(act.toName.toLowerCase()));
+                    if (!from || !to) throw new Error('Could not resolve source/destination accounts');
+                    await API.plannerMoney.createTransaction({
+                      type: 'TRANSFER',
+                      title: `Transfer: ${from.name} → ${to.name}`,
+                      amount: parseFloat(act.amount) || 0,
+                      transactionDate: BillsoftUtils.getBusinessDateString(),
+                      accountId: from.id,
+                      transferAccountId: to.id
+                    });
+                  } else {
+                    const target = active.find(a => a.id === act.accountId) || active[0];
+                    if (!target) throw new Error('Create a Money Account in Planner first.');
+                    const txnType = mappedKind === 'planner_income' ? 'INCOME' : 'EXPENSE';
+                    await API.plannerMoney.createTransaction({
+                      type: txnType,
+                      title: act.description || act.title || txnType,
+                      amount: parseFloat(act.amount) || 0,
+                      transactionDate: BillsoftUtils.getBusinessDateString(),
+                      category: txnType === 'INCOME' ? 'Income' : 'General',
+                      accountId: target.id
+                    });
+                  }
+                }
+              } else if (mappedKind === 'planner_recurring') {
+                if (API.plannerMoney && API.plannerMoney.createRecurring) {
+                  const accts = await API.plannerMoney.accounts(false).catch(() => []);
+                  const target = (Array.isArray(accts) ? accts.filter(a => !a.archived) : []).find(a => a.id === act.accountId) || (Array.isArray(accts) ? accts[0] : null);
+                  if (!target) throw new Error('Create a Money Account in Planner first.');
+                  const today = BillsoftUtils.getBusinessDateString();
+                  await API.plannerMoney.createRecurring({
+                    type: 'EXPENSE',
+                    title: act.title || 'Recurring Expense',
+                    amount: parseFloat(act.amount) || 0,
+                    frequency: act.frequency || 'MONTHLY',
+                    startDate: today,
+                    nextRunDate: today,
+                    category: act.title || 'General',
+                    accountId: target.id
+                  });
+                }
+              } else if (mappedKind === 'note') {
+                if (API.notes && API.notes.create) {
+                  await API.notes.create({ title: act.title || 'Note', content: act.content || act.title || '', color: 'yellow' });
+                }
+              } else if (mappedKind === 'planner_goal' || mappedKind === 'planner_quit_habit') {
+                if (API.goals && API.goals.create) {
+                  await API.goals.create({
+                    title: act.title || 'Goal',
+                    goalType: mappedKind === 'planner_quit_habit' ? 'QUIT_HABIT' : 'GOAL',
+                    targetValue: 1,
+                    currentValue: 0,
+                    startDate: BillsoftUtils.getBusinessDateString(),
+                    status: 'ACTIVE'
+                  });
+                }
+              } else if (mappedKind === 'planner_habit_checkin' || mappedKind === 'planner_quit_relapse') {
+                if (API.goals && API.goals.list) {
+                  const list = await API.goals.list();
+                  const qLower = String(act.query || act.title || '').toLowerCase();
+                  const match = (Array.isArray(list) ? list : []).find(g => !g.archived && (g.title || '').toLowerCase().includes(qLower));
+                  if (!match) throw new Error(`No matching goal/habit found for "${act.query || act.title}"`);
+                  if (mappedKind === 'planner_habit_checkin') {
+                    await API.goals.checkIn(match.id, {});
+                  } else {
+                    await API.goals.reset(match.id, { date: BillsoftUtils.getBusinessDateString() });
+                  }
+                }
+              }
+              if (window.showToast) window.showToast(`✓ ${semanticRes.title || 'Completed!'}`, 'success');
+              window.dispatchEvent(new CustomEvent('billsoft:app-refresh'));
+            } catch (e) {
+              if (window.showToast) window.showToast('Action failed: ' + (e.message || 'Error'), 'error');
+            }
+          }
+        };
+        results.utilities.push(previewItem);
+        results.smartTasks.push(previewItem);
+        return results;
+      }
+
       // 3. ACTION PREVIEW (Mutations requiring confirmation card)
       if (semanticRes.status === 'ACTION_PREVIEW') {
         const cap = semanticRes.capabilityId || '';
@@ -6522,7 +6683,7 @@ const BillsoftSearchEngine = {
     }
 
     results.notes = [];
-    for (const n of (data.notes || [])) {
+    for (const n of ((ctx && ctx.notes) || [])) {
       if (!n) continue;
       if (matchText(n.title) || matchSub(n.title) || matchSub(n.content) || matchSub(n.tags)) {
         results.notes.push(n);
@@ -6530,7 +6691,7 @@ const BillsoftSearchEngine = {
     }
 
     results.goals = [];
-    for (const g of (data.goals || [])) {
+    for (const g of ((ctx && ctx.goals) || [])) {
       if (!g) continue;
       if (matchText(g.title) || matchSub(g.title) || matchSub(g.goalType) || matchSub(g.notes)) {
         results.goals.push(g);
@@ -6538,7 +6699,7 @@ const BillsoftSearchEngine = {
     }
 
     results.plannerAccounts = [];
-    for (const a of (data.plannerAccounts || [])) {
+    for (const a of ((ctx && ctx.plannerAccounts) || [])) {
       if (!a) continue;
       if (matchText(a.name) || matchSub(a.name) || matchSub(a.accountType) || matchSub(a.description)) {
         results.plannerAccounts.push(a);
@@ -6546,7 +6707,7 @@ const BillsoftSearchEngine = {
     }
 
     results.plannerRecurring = [];
-    for (const r of (data.plannerRecurring || [])) {
+    for (const r of ((ctx && ctx.plannerRecurring) || [])) {
       if (!r) continue;
       if (matchText(r.title) || matchSub(r.title) || matchSub(r.category) || matchSub(r.frequency)) {
         results.plannerRecurring.push(r);

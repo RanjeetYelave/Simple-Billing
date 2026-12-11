@@ -270,6 +270,12 @@ public class TelegramUpdateDispatcher {
         String state = session.getConversationState();
         ConversationContext ctx = contexts.get(chatId);
 
+        if (!text.startsWith("/") && (state == null || state.isBlank())) {
+            if (plannerHandler.tryHandleNaturalLanguage(chatId, userId, firmId, text, botToken)) {
+                return;
+            }
+        }
+
         if (!text.startsWith("/")) {
             // WhatsApp alternate / manual number entry
             if (state != null && state.startsWith("WA_INPUT|")) {

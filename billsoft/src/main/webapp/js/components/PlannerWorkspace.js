@@ -28,6 +28,222 @@
   const INVESTMENT_TYPES = new Set(['INVESTMENT', 'SIP_MF', 'FD_RD', 'CRYPTO']);
 
   const WEEKDAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'];
+  const CHART_PALETTE = ['#286344', '#D4AF37', '#A87916', '#557C83', '#899C87', '#A64B43', '#7C8780'];
+
+  function PlannerCategoryPieChart({ title, transactions = [], txnType = 'EXPENSE', selectedCategory, onSelectCategory }) {
+    const [hoveredCat, setHoveredCat] = useState(null);
+    const { items, total } = useMemo(() => {
+      const map = {};
+      let sum = 0;
+      (transactions || []).forEach(t => {
+        if (!t || t.type !== txnType) return;
+        const amt = Number(t.amount || 0);
+        if (!(amt > 0)) return;
+        const cat = (t.category || 'General').trim() || 'General';
+        map[cat] = (map[cat] || 0) + amt;
+        sum += amt;
+      });
+      const sorted = Object.entries(map)
+        .map(([category, amount]) => ({ category, amount }))
+        .sort((a, b) => b.amount - a.amount);
+      return { items: sorted, total: sum };
+    }, [transactions, txnType]);
+
+    const size = 168;
+    const cx = size / 2;
+    const cy = size / 2;
+    const outerR = 72;
+    const innerR = 44;
+
+    const slices = useMemo(() => {
+      if (!(total > 0)) return [];
+      let angle = -Math.PI / 2;
+      return items.map((item, idx) => {
+        const frac = item.amount / total;
+        const sweep = frac >= 0.9999 ? (Math.PI * 1.9999) : (frac * Math.PI * 2);
+        const start = angle;
+        const end = angle + sweep;
+        angle = end;
+        const largeArc = sweep > Math.PI ? 1 : 0;
+        const rOut = (hoveredCat === item.category || selectedCategory === item.category) ? outerR + 4 : outerR;
+        const x1 = cx + rOut * Math.cos(start);
+        const y1 = cy + rOut * Math.sin(start);
+        const x2 = cx + rOut * Math.cos(end);
+        const y2 = cy + rOut * Math.sin(end);
+        const x3 = cx + innerR * Math.cos(end);
+        const y3 = cy + innerR * Math.sin(end);
+        const x4 = cx + innerR * Math.cos(start);
+        const y4 = cy + innerR * Math.sin(start);
+        const d = `M ${x1} ${y1} A ${rOut} ${rOut} 0 ${largeArc} 1 ${x2} ${y2} L ${x3} ${y3} A ${innerR} ${innerR} 0 ${largeArc} 0 ${x4} ${y4} Z`;
+        return {
+          ...item,
+          pct: Math.round(frac * 1000) / 10,
+          color: CHART_PALETTE[idx % CHART_PALETTE.length],
+          d
+        };
+      });
+    }, [items, total, hoveredCat, selectedCategory]);
+
+    return React.createElement('div', { className: 'card rcrm-dash-card', style: { padding: 16 } },
+      React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 8 } },
+        React.createElement('strong', { style: { fontSize: '0.94rem' } }, title),
+        React.createElement('span', { style: { fontSize: '0.82rem', fontWeight: 700, color: txnType === 'INCOME' ? 'var(--status-success, #059669)' : 'var(--status-error, #dc2626)' } },
+          `Total: ${BillsoftUtils.formatCurrency(total)}`
+        )
+      ),
+      !(total > 0)
+        ? React.createElement('div', { style: { padding: '28px 12px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '0.84rem' } },
+            `No ${txnType.toLowerCase()} transactions in this period.`
+          )
+        : React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap' } },
+            React.createElement('svg', { width: size, height: size, viewBox: `0 0 ${size} ${size}`, style: { flexShrink: 0 } },
+              slices.map(s => React.createElement('path', {
+                key: s.category,
+                d: s.d,
+                fill: s.color,
+                stroke: 'var(--bg-card, #fff)',
+                strokeWidth: 1.5,
+                style: { cursor: 'pointer', transition: 'all 140ms ease' },
+                onMouseEnter: () => setHoveredCat(s.category),
+                onMouseLeave: () => setHoveredCat(null),
+                onClick: () => onSelectCategory && onSelectCategory(selectedCategory === s.category ? null : s.category)
+              }, React.createElement('title', null, `${s.category}: ${BillsoftUtils.formatCurrency(s.amount)} (${s.pct}%)`))),
+              React.createElement('text', { x: cx, y: cy - 4, textAnchor: 'middle', fontSize: 10, fill: 'var(--text-muted, #64748b)' }, txnType === 'INCOME' ? 'Income' : 'Expenses'),
+              React.createElement('text', { x: cx, y: cy + 12, textAnchor: 'middle', fontSize: 12, fontWeight: 700, fill: 'var(--text, #0f172a)' }, BillsoftUtils.formatCurrency(total))
+            ),
+            React.createElement('div', { style: { flex: 1, minWidth: 160, display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 175, overflowY: 'auto' } },
+              slices.map(s => {
+                const isSel = selectedCategory === s.category;
+                return React.createElement('button', {
+                  key: s.category,
+                  type: 'button',
+                  onClick: () => onSelectCategory && onSelectCategory(isSel ? null : s.category),
+                  style: {
+                    display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+                    padding: '5px 8px', borderRadius: 7, textAlign: 'left', cursor: 'pointer',
+                    background: isSel ? 'var(--bg-hover, #f1f5f9)' : 'transparent',
+                    border: isSel ? '1px solid var(--primary)' : '1px solid transparent',
+                    color: 'var(--text, #0f172a)', fontSize: '0.8rem'
+                  }
+                },
+                  React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 } },
+                    React.createElement('span', { style: { width: 10, height: 10, borderRadius: 3, background: s.color, flexShrink: 0 } }),
+                    React.createElement('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, s.category)
+                  ),
+                  React.createElement('span', { style: { fontWeight: 600, whiteSpace: 'nowrap' } }, `${BillsoftUtils.formatCurrency(s.amount)} (${s.pct}%)`)
+                );
+              })
+            )
+          )
+    );
+  }
+
+  function PlannerMonthlyTrendChart({ transactions = [], monthsCount = 6, onChangeMonths }) {
+    const [hoveredIdx, setHoveredIdx] = useState(null);
+    const series = useMemo(() => {
+      const n = Math.max(2, Math.min(12, Number(monthsCount || 6)));
+      const now = new Date();
+      const buckets = [];
+      const bucketByKey = {};
+      for (let i = n - 1; i >= 0; i--) {
+        const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+        const label = d.toLocaleDateString('en-US', { month: 'short', year: '2-digit' });
+        const item = { key, label, income: 0, expense: 0 };
+        buckets.push(item);
+        bucketByKey[key] = item;
+      }
+      (transactions || []).forEach(t => {
+        if (!t || !t.transactionDate || t.type === 'TRANSFER') return;
+        const ym = String(t.transactionDate).slice(0, 7);
+        const b = bucketByKey[ym];
+        if (!b) return;
+        const amt = Number(t.amount || 0);
+        if (!(amt > 0)) return;
+        if (t.type === 'INCOME') b.income += amt;
+        else if (t.type === 'EXPENSE') b.expense += amt;
+      });
+      return buckets;
+    }, [transactions, monthsCount]);
+
+    const w = 640;
+    const h = 210;
+    const padL = 56;
+    const padR = 20;
+    const padT = 18;
+    const padB = 30;
+    const plotW = w - padL - padR;
+    const plotH = h - padT - padB;
+    const maxVal = Math.max(100, ...series.map(s => Math.max(s.income, s.expense)));
+    const xAt = (idx) => series.length <= 1 ? padL + plotW / 2 : padL + (idx / (series.length - 1)) * plotW;
+    const yAt = (val) => padT + plotH - (val / maxVal) * plotH;
+
+    const incomePath = series.map((s, i) => `${i === 0 ? 'M' : 'L'} ${xAt(i)} ${yAt(s.income)}`).join(' ');
+    const expensePath = series.map((s, i) => `${i === 0 ? 'M' : 'L'} ${xAt(i)} ${yAt(s.expense)}`).join(' ');
+    const hovered = hoveredIdx != null ? series[hoveredIdx] : null;
+
+    return React.createElement('div', { className: 'card rcrm-dash-card', style: { padding: 16, marginBottom: 14 } },
+      React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 10 } },
+        React.createElement('div', null,
+          React.createElement('strong', { style: { fontSize: '0.95rem' } }, 'Monthly Income vs Expenses'),
+          React.createElement('div', { style: { display: 'flex', gap: 14, marginTop: 4, fontSize: '0.78rem' } },
+            React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 5 } },
+              React.createElement('span', { style: { width: 12, height: 3, background: '#059669', borderRadius: 2 } }), 'Income'
+            ),
+            React.createElement('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 5 } },
+              React.createElement('span', { style: { width: 12, height: 3, background: '#dc2626', borderRadius: 2 } }), 'Expenses'
+            )
+          )
+        ),
+        React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+          hovered && React.createElement('span', { style: { fontSize: '0.78rem', padding: '4px 10px', borderRadius: 8, background: 'var(--bg-hover, #f1f5f9)' } },
+            `${hovered.label}: In ${BillsoftUtils.formatCurrency(hovered.income)} • Out ${BillsoftUtils.formatCurrency(hovered.expense)}`
+          ),
+          React.createElement('select', {
+            className: 'select select-sm',
+            value: String(monthsCount),
+            onChange: e => onChangeMonths && onChangeMonths(Number(e.target.value))
+          },
+            React.createElement('option', { value: '3' }, 'Last 3 Months'),
+            React.createElement('option', { value: '6' }, 'Last 6 Months'),
+            React.createElement('option', { value: '12' }, 'Last 12 Months')
+          )
+        )
+      ),
+      React.createElement('div', { style: { width: '100%', overflowX: 'auto' } },
+        React.createElement('svg', { viewBox: `0 0 ${w} ${h}`, style: { width: '100%', height: 'auto', minWidth: 360, display: 'block' } },
+          [0, 0.25, 0.5, 0.75, 1].map(frac => {
+            const y = padT + plotH * (1 - frac);
+            const val = Math.round(maxVal * frac);
+            return React.createElement(Fragment, { key: frac },
+              React.createElement('line', { x1: padL, y1: y, x2: w - padR, y2: y, stroke: 'var(--border-light, #e2e8f0)', strokeDasharray: '3 3' }),
+              React.createElement('text', { x: padL - 6, y: y + 4, textAnchor: 'end', fontSize: 10, fill: 'var(--text-muted, #64748b)' }, val >= 1000 ? `${Math.round(val / 100) / 10}k` : val)
+            );
+          }),
+          React.createElement('path', { d: incomePath, fill: 'none', stroke: '#059669', strokeWidth: 2.5, strokeLinecap: 'round', strokeLinejoin: 'round' }),
+          React.createElement('path', { d: expensePath, fill: 'none', stroke: '#dc2626', strokeWidth: 2.5, strokeLinecap: 'round', strokeLinejoin: 'round' }),
+          series.map((s, idx) => {
+            const cx = xAt(idx);
+            return React.createElement(Fragment, { key: s.key },
+              React.createElement('circle', {
+                cx, cy: yAt(s.income), r: hoveredIdx === idx ? 5 : 3.5, fill: '#059669', stroke: '#fff', strokeWidth: 1.5,
+                style: { cursor: 'pointer' },
+                onMouseEnter: () => setHoveredIdx(idx),
+                onMouseLeave: () => setHoveredIdx(null)
+              }, React.createElement('title', null, `${s.label} Income: ${BillsoftUtils.formatCurrency(s.income)}`)),
+              React.createElement('circle', {
+                cx, cy: yAt(s.expense), r: hoveredIdx === idx ? 5 : 3.5, fill: '#dc2626', stroke: '#fff', strokeWidth: 1.5,
+                style: { cursor: 'pointer' },
+                onMouseEnter: () => setHoveredIdx(idx),
+                onMouseLeave: () => setHoveredIdx(null)
+              }, React.createElement('title', null, `${s.label} Expenses: ${BillsoftUtils.formatCurrency(s.expense)}`)),
+              React.createElement('text', { x: cx, y: h - 8, textAnchor: 'middle', fontSize: 10.5, fill: 'var(--text-secondary, #475569)' }, s.label)
+            );
+          })
+        )
+      )
+    );
+  }
 
   function normalizeTaskStatus(s, completed) {
     if (completed) return 'DONE';
@@ -203,6 +419,13 @@
     const [valuationModal, setValuationModal] = useState(null);
     const [valuationHistory, setValuationHistory] = useState([]);
     const [txnModal, setTxnModal] = useState(null);
+    const [txnShowNotes, setTxnShowNotes] = useState(false);
+    const [txnFormError, setTxnFormError] = useState('');
+    const [accountFormError, setAccountFormError] = useState('');
+    const [selectedTaskDetail, setSelectedTaskDetail] = useState(null);
+    const [overviewAccountId, setOverviewAccountId] = useState('');
+    const [chartMonths, setChartMonths] = useState(6);
+    const [selectedChartCategory, setSelectedChartCategory] = useState(null); // { type: 'INCOME'|'EXPENSE', category: string }
     const [recurringModal, setRecurringModal] = useState(null);
 
     // ── Goals state ──
@@ -281,7 +504,9 @@
           setActiveSection('money');
           setMoneySubTab('transactions');
           const tType = act.includes('income') ? 'INCOME' : (act.includes('transfer') ? 'TRANSFER' : 'EXPENSE');
-          setTxnModal({ type: tType, title: '', amount: '', category: tType === 'INCOME' ? 'Salary' : 'General', transactionDate: BillsoftUtils.todayStr(), accountId: '', transferAccountId: '', notes: '' });
+          setTxnFormError('');
+          setTxnShowNotes(false);
+          setTxnModal({ type: tType, title: d.title || '', amount: d.amount || '', category: d.category || (tType === 'INCOME' ? 'Salary' : 'General'), transactionDate: BillsoftUtils.todayStr(), accountId: d.accountId || '', transferAccountId: d.transferAccountId || '', notes: d.notes || '' });
         } else if (act === 'create-goal' || act === 'new-goal') {
           setActiveSection('goals');
           setGoalModal({ goalType: 'GOAL', title: '', targetValue: '10', currentValue: '0', unit: 'units', frequency: 'DAILY', daysOfWeek: '' });
@@ -427,14 +652,22 @@
     }, [transactions, txnFilterType, txnFilterAccount, txnSearch]);
 
     const handleSaveAccount = async () => {
-      if (!accountModal || !accountModal.name.trim()) {
+      setAccountFormError('');
+      if (!accountModal || !(accountModal.name || '').trim()) {
+        setAccountFormError('Account name is required.');
         window.showToast && window.showToast('Account name is required', 'error');
+        return;
+      }
+      const openBal = accountModal.openingBalance === '' || accountModal.openingBalance == null ? 0 : Number(accountModal.openingBalance);
+      if (!Number.isFinite(openBal)) {
+        setAccountFormError('Opening balance must be a valid number.');
+        window.showToast && window.showToast('Opening balance must be a valid number', 'error');
         return;
       }
       const payload = {
         name: accountModal.name.trim(),
         accountType: accountModal.accountType || 'BANK',
-        openingBalance: Number(accountModal.openingBalance || 0),
+        openingBalance: openBal,
         description: (accountModal.description || '').trim(),
         archived: Boolean(accountModal.archived),
       };
@@ -442,29 +675,48 @@
         if (accountModal.id) await API.plannerMoney.updateAccount(accountModal.id, payload);
         else await API.plannerMoney.createAccount(payload);
         setAccountModal(null);
+        setAccountFormError('');
         await loadMoneyData();
         window.showToast && window.showToast('Account saved', 'success');
       } catch (err) {
-        window.showToast && window.showToast(err.message || 'Failed to save account', 'error');
+        const msg = (err && err.message) || 'Failed to save account';
+        setAccountFormError(msg);
+        window.showToast && window.showToast(msg, 'error');
       }
     };
 
     const handleSaveTransaction = async () => {
-      if (!txnModal || !txnModal.title.trim() || !txnModal.amount || Number(txnModal.amount) <= 0 || !txnModal.accountId) {
-        window.showToast && window.showToast('Title, positive amount, and account are required', 'error');
+      setTxnFormError('');
+      const cleanTitle = (txnModal && txnModal.title ? String(txnModal.title) : '').trim();
+      const parsedAmount = txnModal ? Number(txnModal.amount) : NaN;
+      const acctId = txnModal && (txnModal.accountId || activeAccounts[0]?.id || '');
+      if (!cleanTitle) {
+        setTxnFormError('Title is required.');
+        window.showToast && window.showToast('Title is required', 'error');
         return;
       }
-      if (txnModal.type === 'TRANSFER' && (!txnModal.transferAccountId || String(txnModal.transferAccountId) === String(txnModal.accountId))) {
+      if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+        setTxnFormError('Enter a positive amount greater than 0.');
+        window.showToast && window.showToast('Enter a positive amount', 'error');
+        return;
+      }
+      if (!acctId) {
+        setTxnFormError('Please select or create an account first.');
+        window.showToast && window.showToast('Please select or create an account first', 'error');
+        return;
+      }
+      if (txnModal.type === 'TRANSFER' && (!txnModal.transferAccountId || String(txnModal.transferAccountId) === String(acctId))) {
+        setTxnFormError('Select a different destination account for transfer.');
         window.showToast && window.showToast('Select a different destination account for transfer', 'error');
         return;
       }
       const payload = {
         type: txnModal.type,
-        title: txnModal.title.trim(),
-        amount: Number(txnModal.amount),
-        category: txnModal.type === 'TRANSFER' ? 'Transfer' : (txnModal.category || 'General'),
+        title: cleanTitle,
+        amount: parsedAmount,
+        category: txnModal.type === 'TRANSFER' ? 'Transfer' : ((txnModal.category || '').trim() || 'General'),
         transactionDate: txnModal.transactionDate || BillsoftUtils.todayStr(),
-        accountId: Number(txnModal.accountId),
+        accountId: Number(acctId),
         transferAccountId: txnModal.type === 'TRANSFER' ? Number(txnModal.transferAccountId) : null,
         notes: (txnModal.notes || '').trim(),
       };
@@ -472,10 +724,13 @@
         if (txnModal.id) await API.plannerMoney.updateTransaction(txnModal.id, payload);
         else await API.plannerMoney.createTransaction(payload);
         setTxnModal(null);
+        setTxnFormError('');
         await loadMoneyData();
         window.showToast && window.showToast('Transaction saved', 'success');
       } catch (err) {
-        window.showToast && window.showToast(err.message || 'Transaction failed', 'error');
+        const msg = (err && err.message) || 'Transaction failed';
+        setTxnFormError(msg);
+        window.showToast && window.showToast(msg, 'error');
       }
     };
 
@@ -676,16 +931,16 @@
             activeSection === 'money' && React.createElement(Fragment, null,
               React.createElement('button', {
                 className: 'btn btn-primary btn-sm',
-                onClick: () => setTxnModal({ type: 'INCOME', title: '', amount: '', category: 'Salary', transactionDate: BillsoftUtils.todayStr(), accountId: activeAccounts[0]?.id || '', notes: '' })
+                onClick: () => { setTxnFormError(''); setTxnShowNotes(false); setTxnModal({ type: 'INCOME', title: '', amount: '', category: 'Salary', transactionDate: BillsoftUtils.todayStr(), accountId: activeAccounts[0]?.id || '', notes: '' }); }
               }, '+ Income'),
               React.createElement('button', {
                 className: 'btn btn-outline btn-sm',
                 style: { color: 'var(--status-error, #dc2626)', borderColor: 'var(--status-error-border, #fecaca)' },
-                onClick: () => setTxnModal({ type: 'EXPENSE', title: '', amount: '', category: 'General', transactionDate: BillsoftUtils.todayStr(), accountId: activeAccounts[0]?.id || '', notes: '' })
+                onClick: () => { setTxnFormError(''); setTxnShowNotes(false); setTxnModal({ type: 'EXPENSE', title: '', amount: '', category: 'General', transactionDate: BillsoftUtils.todayStr(), accountId: activeAccounts[0]?.id || '', notes: '' }); }
               }, '- Expense'),
               React.createElement('button', {
                 className: 'btn btn-outline btn-sm',
-                onClick: () => setTxnModal({ type: 'TRANSFER', title: 'Transfer', amount: '', category: 'Transfer', transactionDate: BillsoftUtils.todayStr(), accountId: activeAccounts[0]?.id || '', transferAccountId: activeAccounts[1]?.id || '', notes: '' })
+                onClick: () => { setTxnFormError(''); setTxnShowNotes(false); setTxnModal({ type: 'TRANSFER', title: 'Transfer', amount: '', category: 'Transfer', transactionDate: BillsoftUtils.todayStr(), accountId: activeAccounts[0]?.id || '', transferAccountId: activeAccounts[1]?.id || '', notes: '' }); }
               }, '⇄ Transfer')
             ),
             activeSection === 'goals' && React.createElement(Fragment, null,
@@ -711,55 +966,67 @@
 
       // ── 1. TASKS SECTION ──
       activeSection === 'tasks' && React.createElement(Fragment, null,
-        React.createElement('div', { className: 'card rcrm-pi-filter-card', style: { marginBottom: 14, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
-          React.createElement('div', { style: { position: 'relative', flex: '1 1 200px', maxWidth: 280 } },
-            React.createElement('input', {
-              className: 'input input-sm w-full',
-              style: { paddingRight: taskSearch ? 28 : 10 },
-              placeholder: 'Search tasks & reminders...',
-              value: taskSearch,
-              onChange: e => setTaskSearch(e.target.value)
-            }),
-            taskSearch && React.createElement('button', {
-              type: 'button',
-              className: 'btn btn-ghost btn-xs',
-              title: 'Clear search',
-              onClick: () => setTaskSearch(''),
-              style: { position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%)', padding: '2px 6px' }
-            }, '✕')
+        React.createElement('div', { className: 'card rcrm-pi-filter-card', style: { padding: '10px 12px', marginBottom: 10, display: 'flex', flexDirection: 'column', gap: 8 } },
+          React.createElement('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
+            React.createElement('div', { style: { position: 'relative', flex: '2 1 260px', minWidth: 180 } },
+              React.createElement('input', {
+                className: 'input input-sm w-full',
+                style: { paddingRight: taskSearch ? 28 : 10 },
+                placeholder: 'Search tasks & reminders...',
+                value: taskSearch,
+                onChange: e => setTaskSearch(e.target.value)
+              }),
+              taskSearch && React.createElement('button', {
+                type: 'button',
+                className: 'btn btn-ghost btn-xs',
+                title: 'Clear search',
+                onClick: () => setTaskSearch(''),
+                style: { position: 'absolute', right: 4, top: '50%', transform: 'translateY(-50%)', padding: '2px 6px' }
+              }, '✕')
+            ),
+            React.createElement('select', { className: 'select select-sm', style: { flex: '0 1 130px' }, value: taskTypeFilter, onChange: e => setTaskTypeFilter(e.target.value) },
+              React.createElement('option', { value: 'all' }, 'All Types'),
+              React.createElement('option', { value: 'task' }, 'Tasks Only'),
+              React.createElement('option', { value: 'reminder' }, 'Reminders Only')
+            ),
+            React.createElement('select', { className: 'select select-sm', style: { flex: '0 1 135px' }, value: taskPriorityFilter, onChange: e => setTaskPriorityFilter(e.target.value) },
+              React.createElement('option', { value: 'ALL' }, 'All Priorities'),
+              PRIORITIES.map(p => React.createElement('option', { key: p, value: p }, p))
+            ),
+            React.createElement('select', { className: 'select select-sm', style: { flex: '0 1 150px' }, value: taskSort, onChange: e => setTaskSort(e.target.value) },
+              React.createElement('option', { value: 'order' }, 'Sort: Board Order'),
+              React.createElement('option', { value: 'priority' }, 'Sort: Priority'),
+              React.createElement('option', { value: 'dueDate' }, 'Sort: Due Date')
+            )
           ),
-          React.createElement('select', { className: 'select select-sm', value: taskTypeFilter, onChange: e => setTaskTypeFilter(e.target.value) },
-            React.createElement('option', { value: 'all' }, 'All Types'),
-            React.createElement('option', { value: 'task' }, 'Tasks Only'),
-            React.createElement('option', { value: 'reminder' }, 'Reminders Only')
-          ),
-          React.createElement('select', { className: 'select select-sm', value: taskPriorityFilter, onChange: e => setTaskPriorityFilter(e.target.value) },
-            React.createElement('option', { value: 'ALL' }, 'All Priorities'),
-            PRIORITIES.map(p => React.createElement('option', { key: p, value: p }, p))
-          ),
-          React.createElement('select', { className: 'select select-sm', value: taskSort, onChange: e => setTaskSort(e.target.value) },
-            React.createElement('option', { value: 'order' }, 'Sort: Board Order'),
-            React.createElement('option', { value: 'priority' }, 'Sort: Priority'),
-            React.createElement('option', { value: 'dueDate' }, 'Sort: Due Date')
-          ),
-          React.createElement('div', { style: { marginLeft: 'auto', display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' } },
-            React.createElement('button', {
-              className: `btn btn-sm ${showArchivedTasks ? 'btn-primary' : 'btn-outline'}`,
-              onClick: () => setShowArchivedTasks(v => !v)
-            }, showArchivedTasks ? 'Viewing Archived' : 'Show Archived'),
-            React.createElement('div', { className: 'rcrm-subtabs-track sub-tabs-bar', role: 'tablist', 'aria-label': 'Task view mode' },
+          React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 } },
+            React.createElement('div', { style: { display: 'flex', gap: 10, flexWrap: 'wrap', fontSize: '0.76rem', color: 'var(--text-secondary)' } },
+              KANBAN_COLS.map(c => React.createElement('span', { key: c.id },
+                React.createElement('strong', { style: { color: c.color } }, filteredTasks.filter(t => t._status === c.id).length), ` ${c.label}`
+              )),
+              React.createElement('span', null,
+                React.createElement('strong', { style: { color: 'var(--status-error, #dc2626)' } }, filteredTasks.filter(t => t.dueDate && t._status !== 'DONE' && t.dueDate.split('T')[0] < BillsoftUtils.todayStr()).length), ' Overdue'
+              )
+            ),
+            React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
               React.createElement('button', {
-                role: 'tab',
-                'aria-selected': taskViewMode === 'board',
-                className: `rcrm-subtab-item btn ${taskViewMode === 'board' ? 'active btn-primary' : 'btn-ghost'}`,
-                onClick: () => setTaskViewMode('board')
-              }, 'Board'),
-              React.createElement('button', {
-                role: 'tab',
-                'aria-selected': taskViewMode === 'list',
-                className: `rcrm-subtab-item btn ${taskViewMode === 'list' ? 'active btn-primary' : 'btn-ghost'}`,
-                onClick: () => setTaskViewMode('list')
-              }, 'List')
+                className: `btn btn-xs ${showArchivedTasks ? 'btn-primary' : 'btn-outline'}`,
+                onClick: () => setShowArchivedTasks(v => !v)
+              }, showArchivedTasks ? 'Viewing Archived' : 'Show Archived'),
+              React.createElement('div', { className: 'rcrm-subtabs-track sub-tabs-bar', role: 'tablist', 'aria-label': 'Task view mode' },
+                React.createElement('button', {
+                  role: 'tab',
+                  'aria-selected': taskViewMode === 'board',
+                  className: `rcrm-subtab-item btn ${taskViewMode === 'board' ? 'active btn-primary' : 'btn-ghost'}`,
+                  onClick: () => setTaskViewMode('board')
+                }, 'Board'),
+                React.createElement('button', {
+                  role: 'tab',
+                  'aria-selected': taskViewMode === 'list',
+                  className: `rcrm-subtab-item btn ${taskViewMode === 'list' ? 'active btn-primary' : 'btn-ghost'}`,
+                  onClick: () => setTaskViewMode('list')
+                }, 'List')
+              )
             )
           )
         ),
@@ -815,9 +1082,10 @@
                         setDraggedTaskId(null);
                         if (task && task.id !== t.id) handleMoveTask(task, col.id, cardIdx);
                       },
+                      onClick: () => setSelectedTaskDetail(t),
                       style: {
                         background: 'var(--bg-card)',
-                        border: isHl ? '2px solid var(--primary)' : '1px solid var(--border)',
+                        border: (isHl || (selectedTaskDetail && selectedTaskDetail.id === t.id)) ? '2px solid var(--primary)' : '1px solid var(--border)',
                         borderRadius: 8,
                         padding: 10,
                         marginBottom: 8,
@@ -831,7 +1099,7 @@
                       t.note && React.createElement('div', { style: { fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 4 } }, t.note.slice(0, 90)),
                       React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8, fontSize: '0.74rem', color: 'var(--text-muted)' } },
                         React.createElement('span', null, `${t._type === 'reminder' ? '🔔' : '📋'} ${t.dueDate ? t.dueDate.split('T')[0] : 'No due date'}`),
-                        React.createElement('div', { style: { display: 'flex', gap: 3 } },
+                        React.createElement('div', { style: { display: 'flex', gap: 3 }, onClick: e => e.stopPropagation(), onMouseDown: e => e.stopPropagation() },
                           colIdx > 0 && React.createElement('button', {
                             className: 'btn btn-ghost btn-xs',
                             title: `Move to ${KANBAN_COLS[colIdx - 1].label}`,
@@ -897,7 +1165,35 @@
                 )
               )
               )
-            )
+            ),
+        selectedTaskDetail && React.createElement('div', {
+          className: 'card',
+          style: {
+            position: 'fixed', top: 72, right: 16, bottom: 16, width: isNarrow ? 'calc(100vw - 32px)' : 360,
+            zIndex: 9900, padding: 18, overflowY: 'auto', boxShadow: '0 20px 50px rgba(0,0,0,0.22)',
+            border: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 12
+          }
+        },
+          React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid var(--border)', paddingBottom: 10 } },
+            React.createElement('strong', null, selectedTaskDetail._type === 'reminder' ? 'Reminder Details' : 'Task Details'),
+            React.createElement('button', { type: 'button', className: 'btn btn-ghost btn-xs', onClick: () => setSelectedTaskDetail(null) }, '✕')
+          ),
+          React.createElement('h3', { style: { margin: 0, fontSize: '1.05rem' } }, selectedTaskDetail.title),
+          React.createElement('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', fontSize: '0.78rem' } },
+            React.createElement('span', { className: 'badge' }, selectedTaskDetail._status),
+            React.createElement('span', { className: 'badge' }, selectedTaskDetail._priority),
+            selectedTaskDetail.dueDate && React.createElement('span', { className: 'badge' }, `Due: ${selectedTaskDetail.dueDate.split('T')[0]}`)
+          ),
+          selectedTaskDetail.note && React.createElement('div', { style: { fontSize: '0.86rem', color: 'var(--text-secondary)', whiteSpace: 'pre-wrap', lineHeight: 1.5 } }, selectedTaskDetail.note),
+          React.createElement('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 'auto', paddingTop: 12, borderTop: '1px solid var(--border)' } },
+            React.createElement('button', {
+              className: 'btn btn-primary btn-sm',
+              onClick: () => { setTaskModal({ ...selectedTaskDetail, type: selectedTaskDetail._type, status: selectedTaskDetail._status, priority: selectedTaskDetail._priority, dueDate: selectedTaskDetail.dueDate ? selectedTaskDetail.dueDate.split('T')[0] : '' }); setSelectedTaskDetail(null); }
+            }, 'Edit'),
+            React.createElement('button', { className: 'btn btn-outline btn-sm', onClick: () => { handleArchiveTask(selectedTaskDetail); setSelectedTaskDetail(null); } }, selectedTaskDetail.archived ? 'Restore' : 'Archive'),
+            React.createElement('button', { className: 'btn btn-outline btn-sm', style: { color: 'var(--status-error, #dc2626)' }, onClick: () => { if (window.confirm('Delete this task?')) { onDeleteReminder(selectedTaskDetail.id); setSelectedTaskDetail(null); } } }, 'Delete')
+          )
+        )
       ),
 
       // ── 2. MONEY SECTION ──
@@ -930,61 +1226,131 @@
           moneyLoading && React.createElement('span', { style: { fontSize: '0.8rem', color: 'var(--text-muted)' } }, 'Refreshing...')
         ),
 
-        moneySubTab === 'overview' && React.createElement(Fragment, null,
-          React.createElement('div', { className: 'rcrm-kpi-bar', style: { marginBottom: 16 } },
-            React.createElement('div', { className: 'rcrm-kpi-card' },
-              React.createElement('div', { className: 'rcrm-kpi-card-label' }, 'Total Account Balance'),
-              React.createElement('div', { className: 'rcrm-kpi-card-value', style: { color: 'var(--primary)' } }, BillsoftUtils.formatCurrency(moneySummary?.totalBalance || 0)),
-              React.createElement('div', { className: 'rcrm-kpi-card-sub' }, `${activeAccounts.length} active accounts`)
-            ),
-            React.createElement('div', { className: 'rcrm-kpi-card' },
-              React.createElement('div', { className: 'rcrm-kpi-card-label' }, 'Money In'),
-              React.createElement('div', { className: 'rcrm-kpi-card-value', style: { color: '#059669' } }, BillsoftUtils.formatCurrency(moneySummary?.moneyIn || 0)),
-              React.createElement('div', { className: 'rcrm-kpi-card-sub' }, 'Income (transfers excluded)')
-            ),
-            React.createElement('div', { className: 'rcrm-kpi-card' },
-              React.createElement('div', { className: 'rcrm-kpi-card-label' }, 'Money Out'),
-              React.createElement('div', { className: 'rcrm-kpi-card-value', style: { color: '#dc2626' } }, BillsoftUtils.formatCurrency(moneySummary?.moneyOut || 0)),
-              React.createElement('div', { className: 'rcrm-kpi-card-sub' }, 'Expenses (transfers excluded)')
-            ),
-            React.createElement('div', { className: 'rcrm-kpi-card' },
-              React.createElement('div', { className: 'rcrm-kpi-card-label' }, 'Net Cashflow'),
-              React.createElement('div', { className: 'rcrm-kpi-card-value', style: { color: (moneySummary?.netCashflow || 0) >= 0 ? '#059669' : '#dc2626' } }, BillsoftUtils.formatCurrency(moneySummary?.netCashflow || 0)),
-              React.createElement('div', { className: 'rcrm-kpi-card-sub' }, `Inv In: ${BillsoftUtils.formatCurrency(moneySummary?.investmentContributions || 0)} • Out: ${BillsoftUtils.formatCurrency(moneySummary?.investmentWithdrawals || 0)}`)
-            )
-          ),
-          React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 14 } },
-            React.createElement('div', { className: 'card', style: { padding: 16 } },
-              React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', marginBottom: 10 } },
-                React.createElement('strong', null, 'Account Balances'),
-                React.createElement('button', { className: 'btn btn-xs btn-outline', onClick: () => setMoneySubTab('accounts') }, 'Manage →')
+        moneySubTab === 'overview' && (() => {
+          const overviewTxns = (transactions || []).filter(t => {
+            if (overviewAccountId && String(t.accountId) !== String(overviewAccountId) && String(t.transferAccountId) !== String(overviewAccountId)) return false;
+            if (txnFrom && t.transactionDate && t.transactionDate < txnFrom) return false;
+            if (txnTo && t.transactionDate && t.transactionDate > txnTo) return false;
+            return true;
+          });
+          const ovIncome = overviewTxns.filter(t => t.type === 'INCOME').reduce((s, t) => s + Number(t.amount || 0), 0);
+          const ovExpense = overviewTxns.filter(t => t.type === 'EXPENSE').reduce((s, t) => s + Number(t.amount || 0), 0);
+          const ovNet = ovIncome - ovExpense;
+          const drillTxns = selectedChartCategory
+            ? overviewTxns.filter(t => t.type === selectedChartCategory.type && ((t.category || 'General').trim() || 'General') === selectedChartCategory.category)
+            : [];
+          return React.createElement(Fragment, null,
+            React.createElement('div', { className: 'card rcrm-pi-filter-card', style: { padding: '10px 12px', marginBottom: 14, display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
+              React.createElement('select', { className: 'select select-sm', value: overviewAccountId, onChange: e => { setOverviewAccountId(e.target.value); setSelectedChartCategory(null); } },
+                React.createElement('option', { value: '' }, 'All Accounts'),
+                activeAccounts.map(a => React.createElement('option', { key: a.id, value: a.id }, a.name))
               ),
-              (moneySummary?.accounts || activeAccounts).filter(a => !a.archived).map(a =>
-                React.createElement('div', { key: a.id, style: { display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid var(--border-light)' } },
-                  React.createElement('div', null,
-                    React.createElement('div', { style: { fontWeight: 600 } }, a.name),
-                    React.createElement('div', { style: { fontSize: '0.74rem', color: 'var(--text-muted)' } },
-                      a.latestMarketValue != null ? `${a.accountType} • Market: ${BillsoftUtils.formatCurrency(a.latestMarketValue)}` : a.accountType
-                    )
-                  ),
-                  React.createElement('div', { style: { fontWeight: 700 } }, BillsoftUtils.formatCurrency(a.calculatedBalance || 0))
-                )
+              React.createElement('input', { className: 'input input-sm', type: 'date', value: txnFrom, onChange: e => setTxnFrom(e.target.value) }),
+              React.createElement('input', { className: 'input input-sm', type: 'date', value: txnTo, onChange: e => setTxnTo(e.target.value) }),
+              (overviewAccountId || txnFrom || txnTo || selectedChartCategory) && React.createElement('button', {
+                className: 'btn btn-outline btn-xs',
+                onClick: () => { setOverviewAccountId(''); setTxnFrom(''); setTxnTo(''); setSelectedChartCategory(null); }
+              }, 'Reset Filters')
+            ),
+            React.createElement('div', { className: 'rcrm-kpi-bar', style: { marginBottom: 14 } },
+              React.createElement('div', { className: 'rcrm-kpi-card' },
+                React.createElement('div', { className: 'rcrm-kpi-card-label' }, 'Total Account Balance'),
+                React.createElement('div', { className: 'rcrm-kpi-card-value', style: { color: 'var(--primary)' } }, BillsoftUtils.formatCurrency(moneySummary?.totalBalance || 0)),
+                React.createElement('div', { className: 'rcrm-kpi-card-sub' }, `${activeAccounts.length} active accounts`)
+              ),
+              React.createElement('div', { className: 'rcrm-kpi-card' },
+                React.createElement('div', { className: 'rcrm-kpi-card-label' }, 'Money In'),
+                React.createElement('div', { className: 'rcrm-kpi-card-value', style: { color: 'var(--status-success, #059669)' } }, BillsoftUtils.formatCurrency(overviewAccountId ? ovIncome : (moneySummary?.moneyIn ?? ovIncome))),
+                React.createElement('div', { className: 'rcrm-kpi-card-sub' }, 'Income (transfers excluded)')
+              ),
+              React.createElement('div', { className: 'rcrm-kpi-card' },
+                React.createElement('div', { className: 'rcrm-kpi-card-label' }, 'Money Out'),
+                React.createElement('div', { className: 'rcrm-kpi-card-value', style: { color: 'var(--status-error, #dc2626)' } }, BillsoftUtils.formatCurrency(overviewAccountId ? ovExpense : (moneySummary?.moneyOut ?? ovExpense))),
+                React.createElement('div', { className: 'rcrm-kpi-card-sub' }, 'Expenses (transfers excluded)')
+              ),
+              React.createElement('div', { className: 'rcrm-kpi-card' },
+                React.createElement('div', { className: 'rcrm-kpi-card-label' }, 'Net Cashflow'),
+                React.createElement('div', { className: 'rcrm-kpi-card-value', style: { color: (overviewAccountId ? ovNet : (moneySummary?.netCashflow ?? ovNet)) >= 0 ? 'var(--status-success, #059669)' : 'var(--status-error, #dc2626)' } }, BillsoftUtils.formatCurrency(overviewAccountId ? ovNet : (moneySummary?.netCashflow ?? ovNet))),
+                React.createElement('div', { className: 'rcrm-kpi-card-sub' }, `Inv In: ${BillsoftUtils.formatCurrency(moneySummary?.investmentContributions || 0)} • Out: ${BillsoftUtils.formatCurrency(moneySummary?.investmentWithdrawals || 0)}`)
               )
             ),
-            React.createElement('div', { className: 'card', style: { padding: 16 } },
-              React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', marginBottom: 10 } },
-                React.createElement('strong', null, 'Upcoming Recurring (Next 30d)'),
-                React.createElement('button', { className: 'btn btn-xs btn-outline', onClick: () => setMoneySubTab('recurring') }, 'Rules →')
+
+            // Category-wise Pie Charts (Income & Expenses)
+            React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 14, marginBottom: 14 } },
+              React.createElement(PlannerCategoryPieChart, {
+                title: 'Income by Category',
+                transactions: overviewTxns,
+                txnType: 'INCOME',
+                selectedCategory: selectedChartCategory && selectedChartCategory.type === 'INCOME' ? selectedChartCategory.category : null,
+                onSelectCategory: cat => setSelectedChartCategory(cat ? { type: 'INCOME', category: cat } : null)
+              }),
+              React.createElement(PlannerCategoryPieChart, {
+                title: 'Expenses by Category',
+                transactions: overviewTxns,
+                txnType: 'EXPENSE',
+                selectedCategory: selectedChartCategory && selectedChartCategory.type === 'EXPENSE' ? selectedChartCategory.category : null,
+                onSelectCategory: cat => setSelectedChartCategory(cat ? { type: 'EXPENSE', category: cat } : null)
+              })
+            ),
+
+            selectedChartCategory && React.createElement('div', { className: 'card', style: { padding: 14, marginBottom: 14 } },
+              React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 } },
+                React.createElement('strong', null, `${selectedChartCategory.type}: ${selectedChartCategory.category} (${drillTxns.length})`),
+                React.createElement('button', { className: 'btn btn-ghost btn-xs', onClick: () => setSelectedChartCategory(null) }, '✕ Clear')
               ),
-              (moneySummary?.upcomingRecurring || []).length > 0
-                ? moneySummary.upcomingRecurring.map(r => React.createElement('div', { key: r.id, style: { display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid var(--border-light)' } },
-                    React.createElement('div', null, React.createElement('div', { style: { fontWeight: 600 } }, r.title), React.createElement('div', { style: { fontSize: '0.74rem', color: 'var(--text-muted)' } }, `${r.frequency} • Next: ${r.nextRunDate}`)),
-                    React.createElement('div', { style: { fontWeight: 700, color: r.type === 'INCOME' ? '#059669' : '#dc2626' } }, `${r.type === 'INCOME' ? '+' : '-'}${BillsoftUtils.formatCurrency(r.amount)}`)
-                  ))
-                : React.createElement('div', { style: { color: 'var(--text-muted)', fontSize: '0.84rem' } }, 'No upcoming recurring entries.')
+              drillTxns.map(t => React.createElement('div', { key: t.id, style: { display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid var(--border-light)', fontSize: '0.84rem' } },
+                React.createElement('span', null, `${t.transactionDate} • ${t.title} (${accountNameById[t.accountId] || t.accountId})`),
+                React.createElement('strong', null, BillsoftUtils.formatCurrency(t.amount))
+              ))
+            ),
+
+            // Combined Two-Line Monthly Income vs Expenses Chart
+            React.createElement(PlannerMonthlyTrendChart, {
+              transactions: overviewAccountId
+                ? (transactions || []).filter(t => String(t.accountId) === String(overviewAccountId) || String(t.transferAccountId) === String(overviewAccountId))
+                : (transactions || []),
+              monthsCount: chartMonths,
+              onChangeMonths: setChartMonths
+            }),
+
+            React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 14 } },
+              React.createElement('div', { className: 'card', style: { padding: 16 } },
+                React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', marginBottom: 10 } },
+                  React.createElement('strong', null, 'Account Balances'),
+                  React.createElement('button', { className: 'btn btn-xs btn-outline', onClick: () => setMoneySubTab('accounts') }, 'Manage →')
+                ),
+                (moneySummary?.accounts || activeAccounts).filter(a => !a.archived).map(a =>
+                  React.createElement('div', { key: a.id, style: { display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid var(--border-light)' } },
+                    React.createElement('div', null,
+                      React.createElement('div', { style: { fontWeight: 600 } }, a.name),
+                      React.createElement('div', { style: { fontSize: '0.74rem', color: 'var(--text-muted)' } },
+                        a.latestMarketValue != null ? `${a.accountType} • Market: ${BillsoftUtils.formatCurrency(a.latestMarketValue)}` : a.accountType
+                      )
+                    ),
+                    React.createElement('div', { style: { fontWeight: 700 } }, BillsoftUtils.formatCurrency(a.calculatedBalance || 0))
+                  )
+                )
+              ),
+              React.createElement('div', { className: 'card', style: { padding: 16 } },
+                React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', marginBottom: 10 } },
+                  React.createElement('strong', null, 'Recent Transactions'),
+                  React.createElement('button', { className: 'btn btn-xs btn-outline', onClick: () => setMoneySubTab('transactions') }, 'All →')
+                ),
+                overviewTxns.slice(0, 6).length > 0
+                  ? overviewTxns.slice(0, 6).map(t => React.createElement('div', { key: t.id, style: { display: 'flex', justifyContent: 'space-between', padding: '7px 0', borderBottom: '1px solid var(--border-light)', fontSize: '0.84rem' } },
+                      React.createElement('div', null,
+                        React.createElement('div', { style: { fontWeight: 600 } }, t.title),
+                        React.createElement('div', { style: { fontSize: '0.72rem', color: 'var(--text-muted)' } }, `${t.transactionDate} • ${t.type}`)
+                      ),
+                      React.createElement('div', { style: { fontWeight: 700, color: t.type === 'INCOME' ? 'var(--status-success, #059669)' : (t.type === 'EXPENSE' ? 'var(--status-error, #dc2626)' : 'var(--text)') } },
+                        `${t.type === 'INCOME' ? '+' : (t.type === 'EXPENSE' ? '-' : '')}${BillsoftUtils.formatCurrency(t.amount)}`
+                      )
+                    ))
+                  : React.createElement('div', { style: { color: 'var(--text-muted)', fontSize: '0.84rem' } }, 'No transactions yet.')
+              )
             )
-          )
-        ),
+          );
+        })(),
 
         moneySubTab === 'transactions' && React.createElement('div', { className: 'card', style: { padding: 16 } },
           React.createElement('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12, alignItems: 'center' } },
@@ -1027,8 +1393,8 @@
                       `${t.type === 'INCOME' ? '+' : (t.type === 'EXPENSE' ? '-' : '')}${BillsoftUtils.formatCurrency(t.amount)}`
                     ),
                     React.createElement('td', { style: { textAlign: 'right' } },
-                      React.createElement('button', { className: 'btn btn-ghost btn-xs', onClick: () => setTxnModal({ ...t }) }, 'Edit'),
-                      React.createElement('button', { className: 'btn btn-ghost btn-xs', style: { color: '#dc2626' }, onClick: async () => { await API.plannerMoney.deleteTransaction(t.id); loadMoneyData(); } }, 'Delete')
+                      React.createElement('button', { className: 'btn btn-ghost btn-xs', onClick: () => { setTxnFormError(''); setTxnShowNotes(Boolean(t.notes)); setTxnModal({ ...t }); } }, 'Edit'),
+                      React.createElement('button', { className: 'btn btn-ghost btn-xs', style: { color: 'var(--status-error, #dc2626)' }, onClick: async () => { if (window.confirm(`Delete "${t.title}"?`)) { await API.plannerMoney.deleteTransaction(t.id); loadMoneyData(); } } }, 'Delete')
                     )
                   );
                 })
@@ -1038,44 +1404,56 @@
         ),
 
         moneySubTab === 'accounts' && React.createElement('div', null,
-          React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', marginBottom: 12 } },
-            React.createElement('button', { className: 'btn btn-primary btn-sm', onClick: () => setAccountModal({ name: '', accountType: 'BANK', openingBalance: '0', description: '' }) }, '+ New Account'),
+          React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', marginBottom: 12, gap: 8, flexWrap: 'wrap' } },
+            React.createElement('button', { className: 'btn btn-primary btn-sm', onClick: () => { setAccountFormError(''); setAccountModal({ name: '', accountType: 'BANK', openingBalance: '0', description: '' }); } }, '+ New Account'),
             React.createElement('button', { className: 'btn btn-outline btn-xs', onClick: () => setShowArchivedAccounts(v => !v) }, showArchivedAccounts ? 'Hide Archived' : 'Show Archived')
           ),
-          React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 } },
-            accounts.filter(a => showArchivedAccounts || !a.archived).map(a => {
-              const summaryAcct = (moneySummary?.accounts || []).find(x => x.id === a.id);
-              const isInv = INVESTMENT_TYPES.has(a.accountType);
-              return React.createElement('div', { key: a.id, className: 'card', style: { padding: 14 } },
-                React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
-                  React.createElement('strong', null, a.name),
-                  React.createElement('span', { className: 'badge' }, a.accountType)
-                ),
-                React.createElement('div', { style: { fontSize: '1.25rem', fontWeight: 700, margin: '8px 0', color: 'var(--primary)' } }, BillsoftUtils.formatCurrency(a.calculatedBalance || 0)),
-                React.createElement('div', { style: { fontSize: '0.76rem', color: 'var(--text-muted)' } }, `Opening: ${BillsoftUtils.formatCurrency(a.openingBalance || 0)}`),
-                isInv && React.createElement('div', { style: { fontSize: '0.78rem', marginTop: 4 } },
-                  summaryAcct && summaryAcct.latestMarketValue != null
-                    ? `Market Valuation: ${BillsoftUtils.formatCurrency(summaryAcct.latestMarketValue)} (${summaryAcct.latestValuationDate})`
-                    : 'Market Valuation: Not set'
-                ),
-                React.createElement('div', { style: { display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap' } },
-                  React.createElement('button', { className: 'btn btn-outline btn-xs', onClick: () => setAccountModal({ ...a }) }, 'Edit'),
-                  isInv && React.createElement('button', {
-                    className: 'btn btn-outline btn-xs',
-                    onClick: async () => {
-                      const vals = await API.plannerMoney.valuations(a.id).catch(() => []);
-                      setValuationHistory(vals || []);
-                      setValuationModal({ account: a, marketValue: summaryAcct?.latestMarketValue || '', valuationDate: BillsoftUtils.todayStr(), notes: '' });
-                    }
-                  }, 'Update Valuation'),
-                  React.createElement('button', {
-                    className: 'btn btn-ghost btn-xs',
-                    onClick: async () => { await API.plannerMoney.archiveAccount(a.id, !a.archived); loadMoneyData(); }
-                  }, a.archived ? 'Unarchive' : 'Archive')
-                )
-              );
-            })
-          )
+          accounts.filter(a => showArchivedAccounts || !a.archived).length === 0
+            ? React.createElement('div', { className: 'card', style: { padding: 28, textAlign: 'center', color: 'var(--text-muted)' } },
+                React.createElement('div', { style: { marginBottom: 10 } }, 'No accounts found. Create a Bank, Cash, or Investment account to start tracking.'),
+                React.createElement('button', { className: 'btn btn-primary btn-sm', onClick: () => { setAccountFormError(''); setAccountModal({ name: '', accountType: 'BANK', openingBalance: '0', description: '' }); } }, '+ Create First Account')
+              )
+            : React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 12 } },
+                accounts.filter(a => showArchivedAccounts || !a.archived).map(a => {
+                  const summaryAcct = (moneySummary?.accounts || []).find(x => x.id === a.id);
+                  const isInv = INVESTMENT_TYPES.has(a.accountType);
+                  return React.createElement('div', { key: a.id, className: 'card', style: { padding: 14, opacity: a.archived ? 0.68 : 1 } },
+                    React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 } },
+                      React.createElement('strong', null, a.name),
+                      React.createElement('div', { style: { display: 'flex', gap: 4 } },
+                        a.archived && React.createElement('span', { className: 'badge' }, 'ARCHIVED'),
+                        React.createElement('span', { className: 'badge' }, a.accountType)
+                      )
+                    ),
+                    React.createElement('div', { style: { fontSize: '1.25rem', fontWeight: 700, margin: '8px 0', color: 'var(--primary)' } }, BillsoftUtils.formatCurrency(a.calculatedBalance || 0)),
+                    React.createElement('div', { style: { fontSize: '0.76rem', color: 'var(--text-muted)' } }, `Opening: ${BillsoftUtils.formatCurrency(a.openingBalance || 0)}`),
+                    a.description && React.createElement('div', { style: { fontSize: '0.78rem', color: 'var(--text-secondary)', marginTop: 4 } }, a.description),
+                    isInv && React.createElement('div', { style: { fontSize: '0.78rem', marginTop: 4 } },
+                      summaryAcct && summaryAcct.latestMarketValue != null
+                        ? `Market Valuation: ${BillsoftUtils.formatCurrency(summaryAcct.latestMarketValue)} (${summaryAcct.latestValuationDate})`
+                        : 'Market Valuation: Not set'
+                    ),
+                    React.createElement('div', { style: { display: 'flex', gap: 6, marginTop: 10, flexWrap: 'wrap' } },
+                      React.createElement('button', { className: 'btn btn-outline btn-xs', onClick: () => { setTxnFilterAccount(String(a.id)); setMoneySubTab('transactions'); } }, 'History'),
+                      !a.archived && React.createElement('button', { className: 'btn btn-outline btn-xs', onClick: () => { setTxnFormError(''); setTxnShowNotes(false); setTxnModal({ type: 'INCOME', title: '', amount: '', category: 'Salary', transactionDate: BillsoftUtils.todayStr(), accountId: a.id, notes: '' }); } }, '+ In'),
+                      !a.archived && React.createElement('button', { className: 'btn btn-outline btn-xs', onClick: () => { setTxnFormError(''); setTxnShowNotes(false); setTxnModal({ type: 'EXPENSE', title: '', amount: '', category: 'General', transactionDate: BillsoftUtils.todayStr(), accountId: a.id, notes: '' }); } }, '- Out'),
+                      React.createElement('button', { className: 'btn btn-outline btn-xs', onClick: () => { setAccountFormError(''); setAccountModal({ ...a }); } }, 'Edit'),
+                      isInv && React.createElement('button', {
+                        className: 'btn btn-outline btn-xs',
+                        onClick: async () => {
+                          const vals = await API.plannerMoney.valuations(a.id).catch(() => []);
+                          setValuationHistory(vals || []);
+                          setValuationModal({ account: a, marketValue: summaryAcct?.latestMarketValue || '', valuationDate: BillsoftUtils.todayStr(), notes: '' });
+                        }
+                      }, 'Valuation'),
+                      React.createElement('button', {
+                        className: 'btn btn-ghost btn-xs',
+                        onClick: async () => { await API.plannerMoney.archiveAccount(a.id, !a.archived); loadMoneyData(); }
+                      }, a.archived ? 'Restore' : 'Archive')
+                    )
+                  );
+                })
+              )
         ),
 
         moneySubTab === 'recurring' && React.createElement('div', { className: 'card', style: { padding: 16 } },
@@ -1358,17 +1736,20 @@
       ),
 
       accountModal && React.createElement('div', { className: 'modal-overlay', onClick: () => setAccountModal(null) },
-        React.createElement('div', { className: 'modal', onClick: e => e.stopPropagation(), style: { maxWidth: 440 } },
+        React.createElement('div', { className: 'modal', onClick: e => e.stopPropagation(), style: { maxWidth: 460 } },
           React.createElement('div', { className: 'modal-header' },
             React.createElement('h3', { className: 'modal-title' }, accountModal.id ? 'Edit Account' : 'New Account'),
             React.createElement('button', { type: 'button', className: 'modal-close', onClick: () => setAccountModal(null) }, '✕')
           ),
           React.createElement('div', { className: 'modal-body' },
-            React.createElement('input', { className: 'input w-full', placeholder: 'Account Name *', value: accountModal.name, onChange: e => setAccountModal({ ...accountModal, name: e.target.value }), style: { marginBottom: 10 } }),
-            React.createElement('select', { className: 'select w-full', value: accountModal.accountType, onChange: e => setAccountModal({ ...accountModal, accountType: e.target.value }), style: { marginBottom: 10 } },
-              ACCOUNT_TYPES.map(t => React.createElement('option', { key: t.id, value: t.id }, t.label))
+            accountFormError && React.createElement('div', { style: { marginBottom: 10, padding: '8px 10px', borderRadius: 8, background: '#fef2f2', color: '#b91c1c', fontSize: '0.82rem', fontWeight: 600 } }, accountFormError),
+            React.createElement('input', { className: 'input w-full', placeholder: 'Account Name *', value: accountModal.name, onChange: e => { setAccountFormError(''); setAccountModal({ ...accountModal, name: e.target.value }); }, style: { marginBottom: 10 } }),
+            React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 10 } },
+              React.createElement('select', { className: 'select w-full', value: accountModal.accountType, onChange: e => setAccountModal({ ...accountModal, accountType: e.target.value }) },
+                ACCOUNT_TYPES.map(t => React.createElement('option', { key: t.id, value: t.id }, t.label))
+              ),
+              React.createElement('input', { className: 'input w-full', type: 'number', step: '0.01', placeholder: 'Opening Balance', value: accountModal.openingBalance, onChange: e => { setAccountFormError(''); setAccountModal({ ...accountModal, openingBalance: e.target.value }); } })
             ),
-            React.createElement('input', { className: 'input w-full', type: 'number', step: '0.01', placeholder: 'Opening Balance', value: accountModal.openingBalance, onChange: e => setAccountModal({ ...accountModal, openingBalance: e.target.value }), style: { marginBottom: 10 } }),
             React.createElement('input', { className: 'input w-full', placeholder: 'Description (optional)', value: accountModal.description || '', onChange: e => setAccountModal({ ...accountModal, description: e.target.value }) })
           ),
           React.createElement('div', { className: 'modal-footer' },
@@ -1411,25 +1792,45 @@
       ),
 
       txnModal && React.createElement('div', { className: 'modal-overlay', onClick: () => setTxnModal(null) },
-        React.createElement('div', { className: 'modal', onClick: e => e.stopPropagation(), style: { maxWidth: 460 } },
+        React.createElement('div', { className: 'modal', onClick: e => e.stopPropagation(), style: { maxWidth: 500 } },
           React.createElement('div', { className: 'modal-header' },
-            React.createElement('h3', { className: 'modal-title' }, `${txnModal.id ? 'Edit' : 'New'} ${txnModal.type}`),
+            React.createElement('h3', { className: 'modal-title' }, `${txnModal.id ? 'Edit' : 'New'} Transaction`),
             React.createElement('button', { type: 'button', className: 'modal-close', onClick: () => setTxnModal(null) }, '✕')
           ),
           React.createElement('div', { className: 'modal-body' },
-            React.createElement('input', { className: 'input w-full', type: 'number', step: '0.01', placeholder: 'Amount (₹) *', value: txnModal.amount, onChange: e => setTxnModal({ ...txnModal, amount: e.target.value }), style: { marginBottom: 10 } }),
-            React.createElement('input', { className: 'input w-full', placeholder: 'Description *', value: txnModal.title, onChange: e => setTxnModal({ ...txnModal, title: e.target.value }), style: { marginBottom: 10 } }),
-            txnModal.type !== 'TRANSFER' && React.createElement('input', { className: 'input w-full', placeholder: 'Category', value: txnModal.category || '', onChange: e => setTxnModal({ ...txnModal, category: e.target.value }), style: { marginBottom: 10 } }),
-            React.createElement('select', { className: 'select w-full', value: txnModal.accountId, onChange: e => setTxnModal({ ...txnModal, accountId: e.target.value }), style: { marginBottom: 10 } },
-              React.createElement('option', { value: '' }, txnModal.type === 'INCOME' ? 'Receiving Account *' : (txnModal.type === 'TRANSFER' ? 'From Account *' : 'Spending Account *')),
-              activeAccounts.map(a => React.createElement('option', { key: a.id, value: a.id }, `${a.name} (${BillsoftUtils.formatCurrency(a.calculatedBalance || 0)})`))
+            React.createElement('div', { className: 'rcrm-subtabs-track sub-tabs-bar', style: { marginBottom: 12, display: 'grid', gridTemplateColumns: '1fr 1fr 1fr' } },
+              ['INCOME', 'EXPENSE', 'TRANSFER'].map(tt => React.createElement('button', {
+                key: tt,
+                type: 'button',
+                className: `rcrm-subtab-item btn ${txnModal.type === tt ? 'active btn-primary' : 'btn-ghost'}`,
+                onClick: () => { setTxnFormError(''); setTxnModal({ ...txnModal, type: tt, category: tt === 'INCOME' ? (txnModal.category || 'Salary') : (tt === 'TRANSFER' ? 'Transfer' : (txnModal.category || 'General')) }); }
+              }, tt))
             ),
-            txnModal.type === 'TRANSFER' && React.createElement('select', { className: 'select w-full', value: txnModal.transferAccountId || '', onChange: e => setTxnModal({ ...txnModal, transferAccountId: e.target.value }), style: { marginBottom: 10 } },
-              React.createElement('option', { value: '' }, 'To Account *'),
-              activeAccounts.map(a => React.createElement('option', { key: a.id, value: a.id }, `${a.name} (${BillsoftUtils.formatCurrency(a.calculatedBalance || 0)})`))
+            txnFormError && React.createElement('div', { style: { marginBottom: 10, padding: '8px 10px', borderRadius: 8, background: '#fef2f2', color: '#b91c1c', fontSize: '0.82rem', fontWeight: 600 } }, txnFormError),
+            activeAccounts.length === 0 && React.createElement('div', { style: { marginBottom: 10, padding: '8px 10px', borderRadius: 8, background: '#fffbeb', color: '#92400e', fontSize: '0.82rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 } },
+              React.createElement('span', null, 'No active account found.'),
+              React.createElement('button', { type: 'button', className: 'btn btn-primary btn-xs', onClick: () => { setTxnModal(null); setAccountFormError(''); setAccountModal({ name: 'Cash', accountType: 'CASH', openingBalance: '0', description: '' }); } }, '+ Create Account')
             ),
-            React.createElement('input', { className: 'input w-full', type: 'date', value: txnModal.transactionDate || '', onChange: e => setTxnModal({ ...txnModal, transactionDate: e.target.value }), style: { marginBottom: 10 } }),
-            React.createElement('input', { className: 'input w-full', placeholder: 'Notes (optional)', value: txnModal.notes || '', onChange: e => setTxnModal({ ...txnModal, notes: e.target.value }) })
+            React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 10 } },
+              React.createElement('input', { className: 'input w-full', placeholder: 'Title *', value: txnModal.title || '', onChange: e => { setTxnFormError(''); setTxnModal({ ...txnModal, title: e.target.value }); } }),
+              React.createElement('input', { className: 'input w-full', type: 'number', step: '0.01', placeholder: 'Amount (₹) *', value: txnModal.amount, onChange: e => { setTxnFormError(''); setTxnModal({ ...txnModal, amount: e.target.value }); } })
+            ),
+            React.createElement('div', { style: { display: 'grid', gridTemplateColumns: txnModal.type === 'TRANSFER' ? '1fr 1fr' : '1fr 1fr', gap: 8, marginBottom: 10 } },
+              React.createElement('select', { className: 'select w-full', value: txnModal.accountId || activeAccounts[0]?.id || '', onChange: e => { setTxnFormError(''); setTxnModal({ ...txnModal, accountId: e.target.value }); } },
+                React.createElement('option', { value: '' }, txnModal.type === 'INCOME' ? 'Receiving Account *' : (txnModal.type === 'TRANSFER' ? 'From Account *' : 'Spending Account *')),
+                activeAccounts.map(a => React.createElement('option', { key: a.id, value: a.id }, `${a.name} (${BillsoftUtils.formatCurrency(a.calculatedBalance || 0)})`))
+              ),
+              txnModal.type === 'TRANSFER'
+                ? React.createElement('select', { className: 'select w-full', value: txnModal.transferAccountId || '', onChange: e => { setTxnFormError(''); setTxnModal({ ...txnModal, transferAccountId: e.target.value }); } },
+                    React.createElement('option', { value: '' }, 'To Account *'),
+                    activeAccounts.map(a => React.createElement('option', { key: a.id, value: a.id }, `${a.name} (${BillsoftUtils.formatCurrency(a.calculatedBalance || 0)})`))
+                  )
+                : React.createElement('input', { className: 'input w-full', placeholder: 'Category (e.g. General)', value: txnModal.category || '', onChange: e => setTxnModal({ ...txnModal, category: e.target.value }) })
+            ),
+            React.createElement('input', { className: 'input w-full', type: 'date', value: txnModal.transactionDate || '', onChange: e => setTxnModal({ ...txnModal, transactionDate: e.target.value }), style: { marginBottom: 8 } }),
+            !txnShowNotes && !txnModal.notes
+              ? React.createElement('button', { type: 'button', className: 'btn btn-ghost btn-xs', onClick: () => setTxnShowNotes(true) }, '+ Add Optional Notes')
+              : React.createElement('input', { className: 'input w-full', placeholder: 'Notes (optional)', value: txnModal.notes || '', onChange: e => setTxnModal({ ...txnModal, notes: e.target.value }) })
           ),
           React.createElement('div', { className: 'modal-footer' },
             React.createElement('button', { className: 'btn btn-outline btn-sm', onClick: () => setTxnModal(null) }, 'Cancel'),

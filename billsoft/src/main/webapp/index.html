@@ -3625,7 +3625,7 @@
           });
         }
         return list;
-      }, [searchResults, filter, query, customers, invoices, estimates, products, parties, staff, purchaseOrders, expenses, returns, letters, reminders, firmProfile, firm]);
+      }, [searchResults, filter, query, customers, invoices, estimates, products, parties, staff, purchaseOrders, expenses, returns, letters, reminders, notes, goals, plannerAccounts, plannerRecurring, firmProfile, firm]);
 
       // Reset highlight when list changes
       useEffect(() => {
@@ -3854,18 +3854,134 @@
           if (kind === 'expense' || inspectingItem.type === 'smart_expense') {
             if (API.plannerMoney && API.plannerMoney.accounts && API.plannerMoney.createTransaction) {
               const accts = await API.plannerMoney.accounts();
-              const targetAcct = Array.isArray(accts) && accts.find(a => !a.archived);
+              const activeAccts = Array.isArray(accts) ? accts.filter(a => !a.archived) : [];
+              const targetAcct = (data.accountId && activeAccts.find(a => String(a.id) === String(data.accountId))) || activeAccts[0];
               if (!targetAcct) throw new Error('Create a Money Account in Planner first.');
               await API.plannerMoney.createTransaction({
                 type: 'EXPENSE',
                 accountId: targetAcct.id,
-                title: data.title || 'General Expense',
+                title: data.title || data.description || 'General Expense',
                 amount: parseFloat(data.amount) || 0,
                 transactionDate: data.expenseDate || BillsoftUtils.todayStr(),
                 category: data.category || 'General',
                 notes: data.paymentMode ? `Mode: ${data.paymentMode}` : ''
               });
               if (window.showToast) window.showToast(`✓ Expense of ₹${data.amount || 0} recorded successfully!`, 'success');
+              window.dispatchEvent(new CustomEvent('billsoft:app-refresh'));
+            }
+            setInspectingItem(null);
+            setActionError(null);
+            onClose();
+            return;
+          }
+
+          if (kind === 'planner_income') {
+            if (API.plannerMoney && API.plannerMoney.accounts && API.plannerMoney.createTransaction) {
+              const accts = await API.plannerMoney.accounts();
+              const activeAccts = Array.isArray(accts) ? accts.filter(a => !a.archived) : [];
+              const targetAcct = (data.accountId && activeAccts.find(a => String(a.id) === String(data.accountId))) || activeAccts[0];
+              if (!targetAcct) throw new Error('Create a Money Account in Planner first.');
+              await API.plannerMoney.createTransaction({
+                type: 'INCOME',
+                accountId: targetAcct.id,
+                title: data.title || data.description || 'Income',
+                amount: parseFloat(data.amount) || 0,
+                transactionDate: BillsoftUtils.todayStr(),
+                category: data.category || 'Income'
+              });
+              if (window.showToast) window.showToast(`✓ Income of ₹${data.amount || 0} recorded!`, 'success');
+              window.dispatchEvent(new CustomEvent('billsoft:app-refresh'));
+            }
+            setInspectingItem(null);
+            setActionError(null);
+            onClose();
+            return;
+          }
+
+          if (kind === 'planner_transfer') {
+            if (API.plannerMoney && API.plannerMoney.accounts && API.plannerMoney.createTransaction) {
+              const accts = await API.plannerMoney.accounts();
+              const activeAccts = Array.isArray(accts) ? accts.filter(a => !a.archived) : [];
+              const fromAcct = (data.fromAccountId && activeAccts.find(a => String(a.id) === String(data.fromAccountId)))
+                || activeAccts.find(a => data.fromName && (a.name || '').toLowerCase().includes(String(data.fromName).toLowerCase()));
+              const toAcct = (data.toAccountId && activeAccts.find(a => String(a.id) === String(data.toAccountId)))
+                || activeAccts.find(a => data.toName && (a.name || '').toLowerCase().includes(String(data.toName).toLowerCase()));
+              if (!fromAcct || !toAcct) throw new Error('Select valid source and destination Money accounts.');
+              await API.plannerMoney.createTransaction({
+                type: 'TRANSFER',
+                title: `Transfer: ${fromAcct.name} → ${toAcct.name}`,
+                amount: parseFloat(data.amount) || 0,
+                transactionDate: BillsoftUtils.todayStr(),
+                accountId: fromAcct.id,
+                transferAccountId: toAcct.id
+              });
+              if (window.showToast) window.showToast(`✓ Transferred ₹${data.amount || 0}!`, 'success');
+              window.dispatchEvent(new CustomEvent('billsoft:app-refresh'));
+            }
+            setInspectingItem(null);
+            setActionError(null);
+            onClose();
+            return;
+          }
+
+          if (kind === 'planner_recurring') {
+            if (API.plannerMoney && API.plannerMoney.accounts && API.plannerMoney.createRecurring) {
+              const accts = await API.plannerMoney.accounts();
+              const activeAccts = Array.isArray(accts) ? accts.filter(a => !a.archived) : [];
+              const targetAcct = (data.accountId && activeAccts.find(a => String(a.id) === String(data.accountId))) || activeAccts[0];
+              if (!targetAcct) throw new Error('Create a Money Account in Planner first.');
+              const today = BillsoftUtils.todayStr();
+              await API.plannerMoney.createRecurring({
+                type: 'EXPENSE',
+                title: data.title || 'Recurring Rule',
+                amount: parseFloat(data.amount) || 0,
+                frequency: (data.frequency || 'MONTHLY').toUpperCase(),
+                startDate: today,
+                nextRunDate: today,
+                category: data.title || 'General',
+                accountId: targetAcct.id
+              });
+              if (window.showToast) window.showToast(`✓ Recurring rule "${data.title}" saved!`, 'success');
+              window.dispatchEvent(new CustomEvent('billsoft:app-refresh'));
+            }
+            setInspectingItem(null);
+            setActionError(null);
+            onClose();
+            return;
+          }
+
+          if (kind === 'planner_goal' || kind === 'planner_quit_habit') {
+            if (API.goals && API.goals.create) {
+              await API.goals.create({
+                title: data.title || 'Goal',
+                goalType: kind === 'planner_quit_habit' ? 'QUIT_HABIT' : 'GOAL',
+                targetValue: 1,
+                currentValue: 0,
+                startDate: BillsoftUtils.todayStr(),
+                status: 'ACTIVE'
+              });
+              if (window.showToast) window.showToast(`✓ ${kind === 'planner_quit_habit' ? 'Quit Habit' : 'Goal'} created!`, 'success');
+              window.dispatchEvent(new CustomEvent('billsoft:app-refresh'));
+            }
+            setInspectingItem(null);
+            setActionError(null);
+            onClose();
+            return;
+          }
+
+          if (kind === 'planner_habit_checkin' || kind === 'planner_quit_relapse') {
+            if (API.goals && API.goals.list) {
+              const gList = await API.goals.list();
+              const qLower = String(data.query || data.title || '').toLowerCase();
+              const match = (Array.isArray(gList) ? gList : []).find(g => !g.archived && (g.title || '').toLowerCase().includes(qLower));
+              if (!match) throw new Error(`No matching goal/habit found for "${data.query || data.title || ''}"`);
+              if (kind === 'planner_habit_checkin') {
+                await API.goals.checkIn(match.id, {});
+                if (window.showToast) window.showToast(`🔥 Checked in "${match.title}"!`, 'success');
+              } else {
+                await API.goals.reset(match.id, { date: BillsoftUtils.todayStr() });
+                if (window.showToast) window.showToast(`↺ Reset "${match.title}" start date.`, 'info');
+              }
               window.dispatchEvent(new CustomEvent('billsoft:app-refresh'));
             }
             setInspectingItem(null);
@@ -4268,9 +4384,8 @@
                       return;
                     }
                     if (sLower === '/lock' || sLower === 'lock app') {
-                      sessionStorage.setItem('isSessionLocked', 'true');
-                      window.dispatchEvent(new CustomEvent('billsoft:lock-screen'));
-                      if (window.showToast) window.showToast('🔒 Screen locked in Safe Mode', 'info');
+                      window.dispatchEvent(new CustomEvent('billsoft:lock-session'));
+                      if (window.showToast) window.showToast('🔒 Screen locked', 'info');
                       onClose();
                       return;
                     }
@@ -50709,21 +50824,31 @@ function PartyDetailModal({
         return () => window.removeEventListener('popstate', handlePopState);
       }, []);
 
-      // Keyboard shortcuts: Cmd+K / Ctrl+K / '/' for Omnibar, Escape to go back, Alt+R to in-app refresh
+      // Keyboard shortcuts: Cmd/Ctrl+K or '/' for Omnibar, Cmd/Ctrl+Shift+L to lock, Alt+N/T/E/I/M quick create, Alt+R refresh, Escape back
       useEffect(() => {
         const handleKeyDown = (e) => {
+          const activeEl = document.activeElement;
+          const isTyping = activeEl && (['INPUT', 'TEXTAREA', 'SELECT'].includes(activeEl.tagName) || activeEl.isContentEditable);
+          const hasModal = !!document.querySelector('.modal-overlay, .omni-modal-overlay');
+          const isLocked = sessionStorage.getItem('isSessionLocked') === 'true';
+
           if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K' || e.code === 'KeyK')) {
             e.preventDefault();
-            setShowGlobalSearch(prev => !prev);
+            if (!isLocked) setShowGlobalSearch(prev => !prev);
+            return;
+          }
+          if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'l' || e.key === 'L' || e.code === 'KeyL')) {
+            e.preventDefault();
+            window.dispatchEvent(new CustomEvent('billsoft:lock-session'));
             return;
           }
           if ((e.altKey && (e.key === 'c' || e.key === 'C' || e.key === 'ç' || e.key === 'Ç' || e.code === 'KeyC')) ||
             ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'c' || e.key === 'C' || e.code === 'KeyC'))) {
             e.preventDefault();
-            setShowCalculator(prev => !prev);
+            if (!isLocked) setShowCalculator(prev => !prev);
             return;
           }
-          if (e.key === '/' && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement && document.activeElement.tagName) && !(document.activeElement && document.activeElement.isContentEditable)) {
+          if (e.key === '/' && !isTyping && !hasModal && !isLocked) {
             e.preventDefault();
             setShowGlobalSearch(true);
             return;
@@ -50732,6 +50857,38 @@ function PartyDetailModal({
             e.preventDefault();
             handleAppRefresh();
             return;
+          }
+          if (e.altKey && !e.ctrlKey && !e.metaKey && !isTyping && !hasModal && !isLocked && API.firmId) {
+            if (e.code === 'KeyN' || e.key === 'n' || e.key === 'N') {
+              e.preventDefault();
+              if (typeof handleQuickCreate === 'function') handleQuickCreate('invoice');
+              return;
+            }
+            const triggerPlannerAction = (actionName) => {
+              const delay = page === 'planner' ? 0 : 80;
+              if (page !== 'planner') setPage('planner');
+              setTimeout(() => window.dispatchEvent(new CustomEvent('billsoft:planner-action', { detail: { action: actionName } })), delay);
+            };
+            if (e.code === 'KeyT' || e.key === 't' || e.key === 'T') {
+              e.preventDefault();
+              triggerPlannerAction('new-task');
+              return;
+            }
+            if (e.code === 'KeyE' || e.key === 'e' || e.key === 'E') {
+              e.preventDefault();
+              triggerPlannerAction('new-expense');
+              return;
+            }
+            if (e.code === 'KeyI' || e.key === 'i' || e.key === 'I') {
+              e.preventDefault();
+              triggerPlannerAction('new-income');
+              return;
+            }
+            if (e.code === 'KeyM' || e.key === 'm' || e.key === 'M') {
+              e.preventDefault();
+              triggerPlannerAction('new-note');
+              return;
+            }
           }
           if (e.key === 'Escape') {
             if (document.querySelector('.omni-modal-overlay')) {

@@ -6841,6 +6841,153 @@ body.dark .rcrm-subtab-item.active {
   }
 }
 
+/* Native Inventory-Aligned Planner Money & Tasks Layouts */
+.planner-money-filter-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  background: var(--rcrm-pi-surface, var(--bg-card));
+  border: 1px solid var(--rcrm-pi-border, var(--border));
+  border-radius: 8px;
+}
+
+.planner-money-filter-bar .select,
+.planner-money-filter-bar .input {
+  width: auto;
+  height: 32px;
+  font-size: 0.82rem;
+  padding: 0 10px;
+}
+
+.planner-money-filter-bar .select {
+  padding-right: 28px;
+}
+
+.planner-money-filter-account {
+  flex: 0 1 200px;
+  min-width: 150px;
+}
+
+.planner-money-filter-account .select {
+  width: 100%;
+}
+
+.planner-money-filter-date {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+}
+
+.planner-money-kpi-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.planner-money-charts-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.planner-tasks-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  background: var(--rcrm-pi-surface, var(--bg-card));
+  border: 1px solid var(--rcrm-pi-border, var(--border));
+  border-radius: 8px;
+}
+
+.planner-tasks-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+
+.planner-tasks-search {
+  position: relative;
+  flex: 1 1 240px;
+  min-width: 160px;
+}
+
+.planner-tasks-search .input {
+  height: 32px;
+  font-size: 0.82rem;
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.planner-tasks-filter-row .select {
+  width: auto;
+  height: 32px;
+  font-size: 0.82rem;
+  padding: 0 28px 0 10px;
+  flex: 0 0 auto;
+}
+
+.planner-tasks-secondary-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-light, #e2e8f0);
+}
+
+.planner-tasks-kanban {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+
+@media (max-width: 1080px) {
+  .planner-tasks-kanban {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 960px) {
+  .planner-money-kpi-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 860px) {
+  .planner-tasks-filter-row {
+    flex-wrap: wrap;
+  }
+  .planner-money-charts-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 600px) {
+  .planner-tasks-search {
+    flex: 1 1 100%;
+  }
+  .planner-tasks-filter-row .select {
+    flex: 1 1 calc(50% - 4px);
+    min-width: 120px;
+  }
+  .planner-tasks-kanban,
+  .planner-money-kpi-bar {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* Completed History Section */
 .planner-history-section {
   margin-top: 28px;

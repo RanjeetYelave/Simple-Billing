@@ -26,15 +26,19 @@ public class BillsoftApplication {
 
 	@Bean
 	public static org.springframework.beans.factory.config.BeanPostProcessor earlyPlannerSchemaMigration() {
-		final java.util.concurrent.atomic.AtomicBoolean migrated = new java.util.concurrent.atomic.AtomicBoolean(false);
+		final java.util.Set<Integer> migratedIds = java.util.concurrent.ConcurrentHashMap.newKeySet();
 		return new org.springframework.beans.factory.config.BeanPostProcessor() {
 			@Override
 			public Object postProcessAfterInitialization(Object bean, String beanName) {
-				if (bean instanceof javax.sql.DataSource ds && migrated.compareAndSet(false, true)) {
+				if (bean instanceof javax.sql.DataSource ds) {
 					if (ds instanceof com.billing.simple.billsoft.demo.DynamicRoutingDataSource routingDs) {
-						migrateSingleDataSource(routingDs.getNormalDataSource());
-						migrateSingleDataSource(routingDs.getDemoDataSource());
-					} else {
+						if (routingDs.getNormalDataSource() != null && migratedIds.add(System.identityHashCode(routingDs.getNormalDataSource()))) {
+							migrateSingleDataSource(routingDs.getNormalDataSource());
+						}
+						if (routingDs.getDemoDataSource() != null && migratedIds.add(System.identityHashCode(routingDs.getDemoDataSource()))) {
+							migrateSingleDataSource(routingDs.getDemoDataSource());
+						}
+					} else if (migratedIds.add(System.identityHashCode(ds))) {
 						migrateSingleDataSource(ds);
 					}
 				}
@@ -65,6 +69,9 @@ public class BillsoftApplication {
 					for (String cname : checkConstraints) {
 						stmt.execute("ALTER TABLE goals DROP CONSTRAINT \"" + cname.replace("\"", "\"\"") + "\"");
 					}
+					try {
+						stmt.execute("ALTER TABLE goals ALTER COLUMN goal_type VARCHAR(50)");
+					} catch (Exception ignored) {}
 					stmt.execute("ALTER TABLE goals ADD COLUMN IF NOT EXISTS archived BOOLEAN DEFAULT FALSE NOT NULL");
 					stmt.execute("UPDATE goals SET archived = FALSE WHERE archived IS NULL");
 					stmt.execute("UPDATE goals SET goal_type = 'GOAL' WHERE goal_type IS NOT NULL AND goal_type NOT IN ('GOAL', 'HABIT', 'QUIT_HABIT')");

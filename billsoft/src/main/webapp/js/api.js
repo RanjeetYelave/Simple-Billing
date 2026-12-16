@@ -1144,6 +1144,28 @@ const API = {
       const blob = await res.blob();
       return new Blob([blob], { type: 'application/pdf' });
     },
+    categories: (type = null, includeArchived = false, firmIdOverride) => {
+      const fid = firmIdOverride || API.firmId;
+      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
+      const params = { includeArchived };
+      if (type) params.type = type;
+      return API._ensureFirmReady().then(() => API._json(API._qs('/api/planner/money/categories', params), { headers }));
+    },
+    createCategory: (data, firmIdOverride) => {
+      const fid = firmIdOverride || API.firmId;
+      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
+      return API._ensureFirmReady().then(() => API._json('/api/planner/money/categories', { method: 'POST', headers, body: data }));
+    },
+    renameCategory: (id, name, firmIdOverride) => {
+      const fid = firmIdOverride || API.firmId;
+      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
+      return API._ensureFirmReady().then(() => API._json(`/api/planner/money/categories/${id}`, { method: 'PUT', headers, body: { name } }));
+    },
+    archiveCategory: (id, archived = true, firmIdOverride) => {
+      const fid = firmIdOverride || API.firmId;
+      const headers = fid ? { 'X-Firm-Id': String(fid) } : {};
+      return API._ensureFirmReady().then(() => API._json(API._qs(`/api/planner/money/categories/${id}/archive`, { archived }), { method: 'POST', headers }));
+    },
   },
 
   // ── Goals & Habit Tracker ──

@@ -5442,23 +5442,39 @@
         }
       }
 
-      // 5. Expense: "spent 500 on food" / "expense 300 coffee" / "paid 200 for lunch"
-      const expM = q.match(/^(?:add\s+)?(?:expense|spent|paid)\s+(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d{1,2})?)(?:\s+(?:on|for)\s+|\s+)(.*)$/i)
+      // 5. Expense: "spent 500 on food" / "spent 500 from Cash on Food" / "expense 300 coffee"
+      const expFromOnM = q.match(/^(?:add\s+)?(?:expense|spent|paid)\s+(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d{1,2})?)\s+(?:from|via|using)\s+([a-zA-Z0-9 _-]+?)\s+(?:on|for)\s+(.+)$/i);
+      const expOnFromM = q.match(/^(?:add\s+)?(?:expense|spent|paid)\s+(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d{1,2})?)\s+(?:on|for)\s+(.+?)\s+(?:from|via|using)\s+([a-zA-Z0-9 _-]+)$/i);
+      const expM = expFromOnM || expOnFromM
+        || q.match(/^(?:add\s+)?(?:expense|spent|paid)\s+(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d{1,2})?)(?:\s+(?:on|for)\s+|\s+)(.*)$/i)
         || q.match(/^(?:add\s+)?(?:expense|spent|paid)\s+(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d{1,2})?)$/i);
       if (expM && !/\b(?:udhari|customer|supplier|party|invoice)\b/i.test(q)) {
         const amount = parseFloat(expM[1]);
-        const { clean, matchedCustomer } = this._extractCustomerAndClean(expM[2] || '', ctx);
+        let rawDesc = '';
+        let acctHintText = '';
+        if (expFromOnM) {
+          acctHintText = expFromOnM[2].trim();
+          rawDesc = expFromOnM[3].trim();
+        } else if (expOnFromM) {
+          rawDesc = expOnFromM[2].trim();
+          acctHintText = expOnFromM[3].trim();
+        } else {
+          rawDesc = expM[2] || '';
+          acctHintText = rawDesc;
+        }
+        const { clean, matchedCustomer } = this._extractCustomerAndClean(rawDesc, ctx);
         const description = clean || 'Expense';
-        const acctRes = this._resolveAccountHint(description, ctx);
+        const category = clean || 'General';
+        const acctRes = this._resolveAccountHint(acctHintText, ctx);
         if (amount > 0) {
           return {
             status: 'ACTION',
             category: 'ACTION',
             capabilityId: 'PLANNER_EXPENSE',
             title: `💸 Record Expense ₹${amount.toLocaleString('en-IN')} — ${description}`,
-            subtitle: acctRes.needsClarification ? 'Clarification needed: select source account (confirm to save)' : `Planner Money • ${acctRes.account ? acctRes.account.name : 'Expense Transaction'}`,
-            action: { type: 'planner_expense', amount, description, customerId: matchedCustomer ? matchedCustomer.id : null, accountId: acctRes.account ? acctRes.account.id : null, needsClarification: acctRes.needsClarification, availableAccounts: acctRes.matches },
-            data: { amount, description, customer: matchedCustomer, needsClarification: acctRes.needsClarification }
+            subtitle: acctRes.needsClarification ? 'Clarification needed: select source account (confirm to save)' : `Planner Money • ${acctRes.account ? acctRes.account.name : 'Expense Transaction'} (${category})`,
+            action: { type: 'planner_expense', amount, description, category, customerId: matchedCustomer ? matchedCustomer.id : null, accountId: acctRes.account ? acctRes.account.id : null, needsClarification: acctRes.needsClarification, availableAccounts: acctRes.matches },
+            data: { amount, description, category, customer: matchedCustomer, needsClarification: acctRes.needsClarification }
           };
         }
       }
@@ -5541,18 +5557,143 @@
         };
       }
 
-      // 11. Create Task: "add task call supplier" / "task: review gst"
+      // 11. Create Task (with optional due date): "add task call supplier tomorrow" / "task: review gst"
       const taskM = q.match(/^(?:add\s+|create\s+|new\s+)?(?:task|todo)\s*[:\-]?\s+(.+)$/i);
       if (taskM && !/^(?:s|list|board|open|show|view)$/i.test(taskM[1].trim())) {
         const { clean, matchedCustomer } = this._extractCustomerAndClean(taskM[1], ctx);
+        const dt = RoleResolver.extractDateTime(clean);
+        const title = (dt && dt.cleanTitle ? dt.cleanTitle : clean).trim() || clean;
         return {
           status: 'ACTION',
           category: 'ACTION',
           capabilityId: 'PLANNER_TASK',
-          title: `📋 Add Task: "${clean.slice(0, 60)}"`,
-          subtitle: 'Planner Tasks • TO DO',
-          action: { type: 'planner_task', title: clean, customerId: matchedCustomer ? matchedCustomer.id : null },
-          data: { title: clean, customer: matchedCustomer }
+          title: `📋 Add Task: "${title.slice(0, 60)}"`,
+          subtitle: `Planner Tasks • TO DO${dt && dt.dateLabel ? ' (' + dt.dateLabel + ')' : ''}`,
+          action: { type: 'planner_task', title, dueDate: dt && dt.isoDate ? dt.isoDate : null, customerId: matchedCustomer ? matchedCustomer.id : null },
+          data: { title, dt, customer: matchedCustomer }
+        };
+      }
+
+      // 11b. Move Task: "move task call supplier to in progress"
+      const moveTaskM = q.match(/^move\s+(?:task\s+)?(.+?)\s+to\s+(backlog|to\s*do|todo|in\s*progress|done)$/i);
+      if (moveTaskM) {
+        const titleQuery = moveTaskM[1].trim();
+        let targetStatus = moveTaskM[2].trim().toUpperCase().replace(/\s+/g, '_');
+        if (targetStatus === 'TODO') targetStatus = 'TO_DO';
+        return {
+          status: 'ACTION',
+          category: 'ACTION',
+          capabilityId: 'PLANNER_MOVE_TASK',
+          title: `📋 Move Task "${titleQuery}" → ${targetStatus.replace('_', ' ')}`,
+          subtitle: 'Planner Tasks • Update stage',
+          action: { type: 'planner_move_task', query: titleQuery, targetStatus },
+          data: { query: titleQuery, targetStatus }
+        };
+      }
+
+      // 11c. Complete Task: "mark task call supplier done" / "complete task call supplier"
+      const doneTaskM = q.match(/^(?:mark|complete|finish)\s+(?:task\s+)?(.+?)(?:\s+as\s+done|\s+done|\s+completed)?$/i);
+      if (doneTaskM && /\b(task|done|completed)\b/i.test(q)) {
+        const titleQuery = doneTaskM[1].trim();
+        if (titleQuery) {
+          return {
+            status: 'ACTION',
+            category: 'ACTION',
+            capabilityId: 'PLANNER_COMPLETE_TASK',
+            title: `✅ Complete Task: "${titleQuery}"`,
+            subtitle: 'Planner Tasks • Mark DONE',
+            action: { type: 'planner_complete_task', query: titleQuery, targetStatus: 'DONE' },
+            data: { query: titleQuery, targetStatus: 'DONE' }
+          };
+        }
+      }
+
+      // 11d. Tasks Due Today: "tasks due today" / "due today" / "my tasks today"
+      if (/^(?:show\s+|find\s+|list\s+)?(?:my\s+)?tasks?\s+(?:due\s+)?today$|^due\s+today$/i.test(q)) {
+        const todayIso = new Date().toISOString().slice(0, 10);
+        const rems = Array.isArray(ctx.reminders) ? ctx.reminders : [];
+        const dueToday = rems.filter(r => !r.archived && r.status !== 'DONE' && !r.completed && r.dueDate && String(r.dueDate).slice(0, 10) === todayIso);
+        return {
+          status: 'ANSWER',
+          category: 'ACTION',
+          capabilityId: 'PLANNER_TASKS_DUE_TODAY',
+          title: `📅 Tasks Due Today (${dueToday.length})`,
+          subtitle: dueToday.length > 0 ? dueToday.slice(0, 4).map(r => r.title).join(' • ') : 'No tasks due today. Open Planner → Tasks',
+          action: { type: 'navigate', page: 'planner', plannerTab: 'tasks' },
+          data: { tasks: dueToday }
+        };
+      }
+
+      // 11e. Recent Transactions / Spending Range Query
+      if (/^(?:show\s+|view\s+|get\s+)?(?:recent|latest|planner)\s+transactions?$/i.test(q)) {
+        const txns = Array.isArray(ctx.plannerTransactions) ? ctx.plannerTransactions : [];
+        return {
+          status: 'ANSWER',
+          category: 'ACTION',
+          capabilityId: 'PLANNER_RECENT_TXNS',
+          title: `📜 Recent Money Transactions (${txns.length})`,
+          subtitle: txns.length > 0 ? txns.slice(0, 3).map(t => `${t.type}: ₹${t.amount} (${t.title})`).join(' • ') : 'Open Planner → Money → Transactions',
+          action: { type: 'navigate', page: 'planner', plannerTab: 'money', moneySubTab: 'transactions' },
+          data: { transactions: txns.slice(0, 10) }
+        };
+      }
+
+      const spendRangeM = q.match(/^(?:how\s+much\s+(?:did\s+i\s+)?spend|spending|expenses?)\s+(today|this\s+month|from\s+\d{4}-\d{2}-\d{2}\s+to\s+\d{4}-\d{2}-\d{2})$/i);
+      if (spendRangeM) {
+        const txns = Array.isArray(ctx.plannerTransactions) ? ctx.plannerTransactions : [];
+        const todayIso = new Date().toISOString().slice(0, 10);
+        let fromD = todayIso.slice(0, 7) + '-01';
+        let toD = todayIso;
+        const clause = spendRangeM[1].toLowerCase();
+        if (clause === 'today') {
+          fromD = todayIso;
+        } else if (clause.startsWith('from')) {
+          const dm = clause.match(/(\d{4}-\d{2}-\d{2})\s+to\s+(\d{4}-\d{2}-\d{2})/);
+          if (dm) { fromD = dm[1]; toD = dm[2]; }
+        }
+        const totalSpent = txns
+          .filter(t => t && t.type === 'EXPENSE' && t.transactionDate && String(t.transactionDate).slice(0, 10) >= fromD && String(t.transactionDate).slice(0, 10) <= toD)
+          .reduce((s, t) => s + Number(t.amount || 0), 0);
+        return {
+          status: 'ANSWER',
+          category: 'ACTION',
+          capabilityId: 'PLANNER_SPENDING_QUERY',
+          title: `💸 Spending (${fromD} to ${toD}): ₹${totalSpent.toLocaleString('en-IN')}`,
+          subtitle: 'Excludes account transfers • Open Planner → Money',
+          action: { type: 'navigate', page: 'planner', plannerTab: 'money', moneySubTab: 'overview' },
+          data: { fromDate: fromD, toDate: toD, totalSpent }
+        };
+      }
+
+      // 11f. Goals & Progress Query: "my goals" / "goal progress" / "show goals"
+      if (/^(?:show\s+|view\s+|my\s+|current\s+)?goals?(?:\s+(?:and\s+)?progress)?$/i.test(q)) {
+        const gList = (Array.isArray(ctx.goals) ? ctx.goals : []).filter(g => !g.archived);
+        return {
+          status: 'ANSWER',
+          category: 'ACTION',
+          capabilityId: 'PLANNER_GOALS_QUERY',
+          title: `🎯 Active Goals & Habits (${gList.length})`,
+          subtitle: gList.length > 0 ? gList.slice(0, 3).map(g => `${g.title} (${g.goalType === 'HABIT' ? (g.currentStreak || 0) + 'd streak' : `${g.currentValue || 0}/${g.targetValue || 1}`})`).join(' • ') : 'Open Planner → Goals',
+          action: { type: 'navigate', page: 'planner', plannerTab: 'goals' },
+          data: { goals: gList }
+        };
+      }
+
+      // 11g. Search / Retrieve Note: "find note <q>" / "search note <q>" / "get note <q>"
+      const noteSearchM = q.match(/^(?:find|search|get|open|retrieve)\s+notes?\s+(?:for\s+|about\s+)?(.+)$/i);
+      if (noteSearchM) {
+        const nq = noteSearchM[1].trim().toLowerCase();
+        const hits = (Array.isArray(ctx.notes) ? ctx.notes : []).filter(n =>
+          (n.title || '').toLowerCase().includes(nq) || (n.content || '').toLowerCase().includes(nq)
+        );
+        return {
+          status: 'ANSWER',
+          category: 'ACTION',
+          capabilityId: 'PLANNER_NOTE_SEARCH',
+          title: `📝 Notes matching "${noteSearchM[1].trim()}" (${hits.length})`,
+          subtitle: hits.length > 0 ? hits.slice(0, 3).map(n => n.title).join(' • ') : 'No matching notes found',
+          action: { type: 'navigate', page: 'planner', plannerTab: 'notes', recordId: hits[0] ? hits[0].id : null },
+          data: { notes: hits }
         };
       }
 

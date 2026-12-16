@@ -2,14 +2,17 @@ package com.billing.simple.billsoft.service;
 
 import com.billing.simple.billsoft.entities.PlannerAccount;
 import com.billing.simple.billsoft.entities.PlannerAccountValuation;
+import com.billing.simple.billsoft.entities.PlannerCategory;
 import com.billing.simple.billsoft.entities.PlannerRecurringRule;
 import com.billing.simple.billsoft.entities.PlannerTransaction;
 import com.billing.simple.billsoft.repo.PlannerAccountRepository;
 import com.billing.simple.billsoft.repo.PlannerAccountValuationRepository;
+import com.billing.simple.billsoft.repo.PlannerCategoryRepository;
 import com.billing.simple.billsoft.repo.PlannerRecurringRuleRepository;
 import com.billing.simple.billsoft.repo.PlannerTransactionRepository;
 import com.billing.simple.billsoft.security.TenantContext;
 import com.billing.simple.billsoft.security.TenantSecurityException;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -34,11 +37,16 @@ public class PlannerMoneyService {
     );
     public static final Set<String> TXN_TYPES = Set.of("INCOME", "EXPENSE", "TRANSFER");
     public static final Set<String> FREQUENCIES = Set.of("DAILY", "WEEKLY", "MONTHLY", "YEARLY");
+    public static final List<String> DEFAULT_INCOME_CATEGORIES = List.of("Salary", "Business", "Freelance", "Interest", "Other Income");
+    public static final List<String> DEFAULT_EXPENSE_CATEGORIES = List.of("General", "Food", "Rent", "Travel", "Utilities", "Shopping", "Office");
 
     private final PlannerAccountRepository accountRepo;
     private final PlannerTransactionRepository txnRepo;
     private final PlannerRecurringRuleRepository recurringRepo;
     private final PlannerAccountValuationRepository valuationRepo;
+
+    @Autowired(required = false)
+    private PlannerCategoryRepository categoryRepo;
 
     public PlannerMoneyService(
             PlannerAccountRepository accountRepo,
@@ -246,6 +254,46 @@ public class PlannerMoneyService {
         return createTransactionInternal(firmId, txn);
     }
 
+    private Map<Long, PlannerAccount> lockAccountsInOrder(Long firmId, Long... ids) {
+        List<Long> sorted = Arrays.stream(ids)
+                .filter(Objects::nonNull)
+                .distinct()
+                .sorted()
+                .toList();
+        Map<Long, PlannerAccount> locked = new LinkedHashMap<>();
+        for (Long id : sorted) {
+            PlannerAccount acc = accountRepo.findByIdAndFirmIdForUpdate(id, firmId)
+                    .or(() -> accountRepo.findByIdAndFirmId(id, firmId))
+                    .orElseThrow(() -> new TenantSecurityException("Account does not belong to current firm"));
+            locked.put(id, acc);
+        }
+        return locked;
+    }
+
+    private BigDecimal computeAccountBalanceFromLedger(Long firmId, PlannerAccount account, Long excludeTxnId) {
+        BigDecimal balance = account.getOpeningBalance() != null
+                ? account.getOpeningBalance()
+                : BigDecimal.ZERO;
+        List<PlannerTransaction> txns = txnRepo.findAllForAccount(firmId, account.getId());
+        for (PlannerTransaction t : txns) {
+            if (excludeTxnId != null && excludeTxnId.equals(t.getId())) continue;
+            BigDecimal amt = t.getAmount() != null ? t.getAmount() : BigDecimal.ZERO;
+            if ("INCOME".equalsIgnoreCase(t.getType()) && account.getId().equals(t.getAccountId())) {
+                balance = balance.add(amt);
+            } else if ("EXPENSE".equalsIgnoreCase(t.getType()) && account.getId().equals(t.getAccountId())) {
+                balance = balance.subtract(amt);
+            } else if ("TRANSFER".equalsIgnoreCase(t.getType())) {
+                if (account.getId().equals(t.getAccountId())) {
+                    balance = balance.subtract(amt);
+                }
+                if (account.getId().equals(t.getTransferAccountId())) {
+                    balance = balance.add(amt);
+                }
+            }
+        }
+        return balance.setScale(2, RoundingMode.HALF_UP);
+    }
+
     @Transactional
     public PlannerTransaction createTransactionInternal(Long firmId, PlannerTransaction txn) {
         String type = txn.getType() != null ? txn.getType().trim().toUpperCase() : "";
@@ -261,8 +309,7 @@ public class PlannerMoneyService {
         if (txn.getAccountId() == null) {
             throw new IllegalArgumentException("Account is required");
         }
-        accountRepo.findByIdAndFirmId(txn.getAccountId(), firmId)
-                .orElseThrow(() -> new TenantSecurityException("Account does not belong to current firm"));
+        BigDecimal normalizedAmount = txn.getAmount().setScale(2, RoundingMode.HALF_UP);
 
         Long destAccountId = null;
         if ("TRANSFER".equals(type)) {
@@ -273,16 +320,30 @@ public class PlannerMoneyService {
             if (destAccountId.equals(txn.getAccountId())) {
                 throw new IllegalArgumentException("Source and destination accounts must be different");
             }
-            accountRepo.findByIdAndFirmId(destAccountId, firmId)
-                    .orElseThrow(() -> new TenantSecurityException("Destination account does not belong to current firm"));
         }
+
+        Map<Long, PlannerAccount> locked = lockAccountsInOrder(firmId, txn.getAccountId(), destAccountId);
+        PlannerAccount sourceAccount = locked.get(txn.getAccountId());
+
+        if ("TRANSFER".equals(type)) {
+            BigDecimal available = computeAccountBalanceFromLedger(firmId, sourceAccount, null);
+            if (available.compareTo(normalizedAmount) < 0) {
+                throw new IllegalArgumentException(
+                        "Insufficient balance in " + sourceAccount.getName()
+                                + ". Available: ₹" + available + ", Requested: ₹" + normalizedAmount);
+            }
+        }
+
+        String resolvedCategory = "TRANSFER".equals(type)
+                ? "Transfer"
+                : resolveAndValidateCategory(firmId, type, txn.getCategory(), null);
 
         PlannerTransaction entity = PlannerTransaction.builder()
                 .firmId(firmId)
                 .type(type)
                 .title(txn.getTitle().trim())
-                .amount(txn.getAmount().setScale(2, RoundingMode.HALF_UP))
-                .category("TRANSFER".equals(type) ? "Transfer" : (txn.getCategory() != null ? txn.getCategory().trim() : "General"))
+                .amount(normalizedAmount)
+                .category(resolvedCategory)
                 .transactionDate(txn.getTransactionDate() != null ? txn.getTransactionDate() : LocalDate.now())
                 .accountId(txn.getAccountId())
                 .transferAccountId(destAccountId)
@@ -318,9 +379,8 @@ public class PlannerMoneyService {
         if (updated.getAmount() == null || updated.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("Transaction amount must be positive");
         }
+        BigDecimal normalizedAmount = updated.getAmount().setScale(2, RoundingMode.HALF_UP);
         Long newAccountId = updated.getAccountId() != null ? updated.getAccountId() : existing.getAccountId();
-        accountRepo.findByIdAndFirmId(newAccountId, firmId)
-                .orElseThrow(() -> new TenantSecurityException("Account does not belong to current firm"));
 
         Long newDestId = null;
         if ("TRANSFER".equals(type)) {
@@ -328,14 +388,29 @@ public class PlannerMoneyService {
             if (newDestId == null || newDestId.equals(newAccountId)) {
                 throw new IllegalArgumentException("Valid distinct destination account is required for transfer");
             }
-            accountRepo.findByIdAndFirmId(newDestId, firmId)
-                    .orElseThrow(() -> new TenantSecurityException("Destination account does not belong to current firm"));
         }
+
+        Map<Long, PlannerAccount> locked = lockAccountsInOrder(firmId, oldAccountId, oldTransferAccountId, newAccountId, newDestId);
+        PlannerAccount newSourceAccount = locked.get(newAccountId);
+
+        if ("TRANSFER".equals(type)) {
+            BigDecimal available = computeAccountBalanceFromLedger(firmId, newSourceAccount, existing.getId());
+            if (available.compareTo(normalizedAmount) < 0) {
+                throw new IllegalArgumentException(
+                        "Insufficient balance in " + newSourceAccount.getName()
+                                + ". Available: ₹" + available + ", Requested: ₹" + normalizedAmount);
+            }
+        }
+
+        String requestedCategory = updated.getCategory() != null ? updated.getCategory() : existing.getCategory();
+        String resolvedCategory = "TRANSFER".equals(type)
+                ? "Transfer"
+                : resolveAndValidateCategory(firmId, type, requestedCategory, existing.getCategory());
 
         existing.setType(type);
         existing.setTitle(updated.getTitle().trim());
-        existing.setAmount(updated.getAmount().setScale(2, RoundingMode.HALF_UP));
-        existing.setCategory("TRANSFER".equals(type) ? "Transfer" : (updated.getCategory() != null ? updated.getCategory().trim() : existing.getCategory()));
+        existing.setAmount(normalizedAmount);
+        existing.setCategory(resolvedCategory);
         if (updated.getTransactionDate() != null) {
             existing.setTransactionDate(updated.getTransactionDate());
         }
@@ -362,12 +437,156 @@ public class PlannerMoneyService {
         Optional<PlannerTransaction> opt = txnRepo.findByIdAndFirmId(id, firmId);
         if (opt.isEmpty()) return false;
         PlannerTransaction existing = opt.get();
+        lockAccountsInOrder(firmId, existing.getAccountId(), existing.getTransferAccountId());
         txnRepo.deleteByIdAndFirmId(id, firmId);
         recomputeAccountBalanceInternal(firmId, existing.getAccountId());
         if (existing.getTransferAccountId() != null) {
             recomputeAccountBalanceInternal(firmId, existing.getTransferAccountId());
         }
         return true;
+    }
+
+    // ════════════════════════════════════════════════════════════════
+    // CATEGORIES (SEPARATE INCOME & EXPENSE)
+    // ════════════════════════════════════════════════════════════════
+
+    private String normalizeCategoryType(String type) {
+        String up = type != null ? type.trim().toUpperCase() : "";
+        if (!"INCOME".equals(up) && !"EXPENSE".equals(up)) {
+            throw new IllegalArgumentException("Category type must be INCOME or EXPENSE");
+        }
+        return up;
+    }
+
+    @Transactional
+    public void ensureDefaultCategories(Long firmId, String type) {
+        if (categoryRepo == null) return;
+        String normType = normalizeCategoryType(type);
+        if (categoryRepo.countByFirmIdAndType(firmId, normType) > 0) return;
+
+        List<String> defaults = "INCOME".equals(normType) ? DEFAULT_INCOME_CATEGORIES : DEFAULT_EXPENSE_CATEGORIES;
+        Set<String> seenLower = new HashSet<>();
+        for (String name : defaults) {
+            if (seenLower.add(name.toLowerCase(Locale.ROOT))) {
+                categoryRepo.save(PlannerCategory.builder()
+                        .firmId(firmId).type(normType).name(name).archived(false).build());
+            }
+        }
+        for (PlannerTransaction t : txnRepo.findByFirmIdOrderByTransactionDateDescIdDesc(firmId)) {
+            if (normType.equalsIgnoreCase(t.getType()) && t.getCategory() != null && !t.getCategory().isBlank()) {
+                String cName = t.getCategory().trim();
+                if (seenLower.add(cName.toLowerCase(Locale.ROOT))) {
+                    categoryRepo.save(PlannerCategory.builder()
+                            .firmId(firmId).type(normType).name(cName).archived(false).build());
+                }
+            }
+        }
+    }
+
+    @Transactional
+    public List<PlannerCategory> listCategories(Long firmId, String type, boolean includeArchived) {
+        Long target = requireFirmId(firmId);
+        if (categoryRepo == null) return List.of();
+        if (type != null && !type.isBlank()) {
+            String normType = normalizeCategoryType(type);
+            ensureDefaultCategories(target, normType);
+            return includeArchived
+                    ? categoryRepo.findByFirmIdAndTypeOrderByArchivedAscNameAsc(target, normType)
+                    : categoryRepo.findByFirmIdAndTypeAndArchivedFalseOrderByNameAsc(target, normType);
+        }
+        ensureDefaultCategories(target, "INCOME");
+        ensureDefaultCategories(target, "EXPENSE");
+        List<PlannerCategory> all = categoryRepo.findByFirmIdOrderByTypeAscArchivedAscNameAsc(target);
+        return includeArchived ? all : all.stream().filter(c -> !c.isArchived()).toList();
+    }
+
+    @Transactional
+    public PlannerCategory createCategory(Long firmId, String type, String rawName) {
+        Long target = requireFirmId(firmId);
+        if (categoryRepo == null) throw new IllegalStateException("Category repository unavailable");
+        String normType = normalizeCategoryType(type);
+        String name = rawName != null ? rawName.trim() : "";
+        if (name.isEmpty()) {
+            throw new IllegalArgumentException("Category name is required");
+        }
+        ensureDefaultCategories(target, normType);
+        Optional<PlannerCategory> dup = categoryRepo.findFirstByFirmIdAndTypeAndNameIgnoreCase(target, normType, name);
+        if (dup.isPresent()) {
+            throw new IllegalArgumentException("A " + normType.toLowerCase(Locale.ROOT) + " category named '" + dup.get().getName() + "' already exists");
+        }
+        return categoryRepo.save(PlannerCategory.builder()
+                .firmId(target).type(normType).name(name).archived(false).build());
+    }
+
+    @Transactional
+    public PlannerCategory renameCategory(Long id, String rawNewName) {
+        Long firmId = requireHttpFirmId();
+        if (categoryRepo == null) throw new IllegalStateException("Category repository unavailable");
+        PlannerCategory existing = categoryRepo.findByIdAndFirmId(id, firmId)
+                .orElseThrow(() -> new IllegalArgumentException("Category not found"));
+        String newName = rawNewName != null ? rawNewName.trim() : "";
+        if (newName.isEmpty()) {
+            throw new IllegalArgumentException("Category name is required");
+        }
+        Optional<PlannerCategory> dup = categoryRepo.findFirstByFirmIdAndTypeAndNameIgnoreCase(firmId, existing.getType(), newName);
+        if (dup.isPresent() && !dup.get().getId().equals(existing.getId())) {
+            throw new IllegalArgumentException("A " + existing.getType().toLowerCase(Locale.ROOT) + " category named '" + dup.get().getName() + "' already exists");
+        }
+        String oldName = existing.getName();
+        existing.setName(newName);
+        PlannerCategory saved = categoryRepo.save(existing);
+
+        if (!oldName.equals(newName)) {
+            for (PlannerTransaction t : txnRepo.findByFirmIdOrderByTransactionDateDescIdDesc(firmId)) {
+                if (existing.getType().equalsIgnoreCase(t.getType()) && oldName.equalsIgnoreCase(t.getCategory())) {
+                    t.setCategory(newName);
+                    txnRepo.save(t);
+                }
+            }
+            for (PlannerRecurringRule r : recurringRepo.findByFirmIdOrderByPausedAscNextRunDateAscIdDesc(firmId)) {
+                if (existing.getType().equalsIgnoreCase(r.getType()) && oldName.equalsIgnoreCase(r.getCategory())) {
+                    r.setCategory(newName);
+                    recurringRepo.save(r);
+                }
+            }
+        }
+        return saved;
+    }
+
+    @Transactional
+    public PlannerCategory setCategoryArchived(Long id, boolean archived) {
+        Long firmId = requireHttpFirmId();
+        if (categoryRepo == null) throw new IllegalStateException("Category repository unavailable");
+        PlannerCategory existing = categoryRepo.findByIdAndFirmId(id, firmId)
+                .orElseThrow(() -> new IllegalArgumentException("Category not found"));
+        existing.setArchived(archived);
+        return categoryRepo.save(existing);
+    }
+
+    private String resolveAndValidateCategory(Long firmId, String type, String rawCategory, String previousCategory) {
+        String defaultName = "INCOME".equals(type) ? "Income" : "General";
+        String clean = (rawCategory != null && !rawCategory.trim().isEmpty()) ? rawCategory.trim() : defaultName;
+        if (categoryRepo == null) return clean;
+
+        ensureDefaultCategories(firmId, type);
+        String otherType = "INCOME".equals(type) ? "EXPENSE" : "INCOME";
+        ensureDefaultCategories(firmId, otherType);
+
+        Optional<PlannerCategory> matchSame = categoryRepo.findFirstByFirmIdAndTypeAndNameIgnoreCase(firmId, type, clean);
+        if (matchSame.isPresent()) {
+            PlannerCategory cat = matchSame.get();
+            boolean unchangedHistoric = previousCategory != null && previousCategory.equalsIgnoreCase(cat.getName());
+            if (cat.isArchived() && !unchangedHistoric) {
+                throw new IllegalArgumentException("Category '" + cat.getName() + "' is archived and cannot be selected for new transactions");
+            }
+            return cat.getName();
+        }
+
+        Optional<PlannerCategory> matchOpposite = categoryRepo.findFirstByFirmIdAndTypeAndNameIgnoreCase(firmId, otherType, clean);
+        if (matchOpposite.isPresent()) {
+            throw new IllegalArgumentException("Category '" + matchOpposite.get().getName() + "' belongs to " + otherType + " and cannot be used for " + type);
+        }
+        return clean;
     }
 
     // ════════════════════════════════════════════════════════════════

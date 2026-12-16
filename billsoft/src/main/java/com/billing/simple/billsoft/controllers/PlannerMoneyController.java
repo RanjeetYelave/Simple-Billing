@@ -3,6 +3,7 @@ package com.billing.simple.billsoft.controllers;
 import com.billing.simple.billsoft.entities.FirmDetails;
 import com.billing.simple.billsoft.entities.PlannerAccount;
 import com.billing.simple.billsoft.entities.PlannerAccountValuation;
+import com.billing.simple.billsoft.entities.PlannerCategory;
 import com.billing.simple.billsoft.entities.PlannerRecurringRule;
 import com.billing.simple.billsoft.entities.PlannerTransaction;
 import com.billing.simple.billsoft.repo.FirmDetailsRepository;
@@ -151,6 +152,39 @@ public class PlannerMoneyController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
         return moneyService.getMoneySummary(TenantContext.getCurrentFirmId(), from, to);
+    }
+
+    // ── Categories ──
+
+    @GetMapping("/categories")
+    public List<PlannerCategory> listCategories(
+            @RequestParam(required = false) String type,
+            @RequestParam(defaultValue = "false") boolean includeArchived) {
+        return moneyService.listCategories(TenantContext.getCurrentFirmId(), type, includeArchived);
+    }
+
+    @PostMapping("/categories")
+    public PlannerCategory createCategory(@RequestBody Map<String, Object> payload) {
+        String type = payload.get("type") != null ? payload.get("type").toString() : null;
+        String name = payload.get("name") != null ? payload.get("name").toString() : null;
+        return moneyService.createCategory(TenantContext.getCurrentFirmId(), type, name);
+    }
+
+    @PutMapping("/categories/{id}")
+    public PlannerCategory renameCategory(@PathVariable Long id, @RequestBody Map<String, Object> payload) {
+        String name = payload.get("name") != null ? payload.get("name").toString() : null;
+        return moneyService.renameCategory(id, name);
+    }
+
+    @PostMapping("/categories/{id}/archive")
+    public PlannerCategory archiveCategory(@PathVariable Long id, @RequestParam(defaultValue = "true") boolean archived) {
+        return moneyService.setCategoryArchived(id, archived);
+    }
+
+    @ExceptionHandler({IllegalArgumentException.class, IllegalStateException.class})
+    public ResponseEntity<Map<String, String>> handleValidationError(RuntimeException ex) {
+        String msg = ex.getMessage() != null ? ex.getMessage() : "Invalid request";
+        return ResponseEntity.badRequest().body(Map.of("message", msg, "error", msg));
     }
 
     @GetMapping("/statement/pdf")

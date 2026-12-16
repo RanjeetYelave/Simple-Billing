@@ -1,5 +1,5 @@
 (function () {
-  const { useState, useEffect, useMemo, Fragment } = React;
+  const { useState, useEffect, useMemo, useRef, Fragment } = React;
 
   const KANBAN_COLS = [
     { id: 'BACKLOG', label: 'Backlog', color: '#64748b' },
@@ -305,6 +305,26 @@
     return KANBAN_COLS.some(c => c.id === up) ? up : 'TO_DO';
   }
 
+  function reorderKanbanColumn(tasks, taskId, targetStatus, targetIndex = null) {
+    const normTarget = normalizeTaskStatus(targetStatus, false);
+    const moving = (tasks || []).find(t => String(t.id) === String(taskId));
+    if (!moving) return [];
+    const targetColTasks = (tasks || [])
+      .filter(t => String(t.id) !== String(taskId) && normalizeTaskStatus(t._status || t.status, t.completed) === normTarget)
+      .sort((a, b) => (a.sortOrder || 0) - (b.sortOrder || 0) || (b.id - a.id));
+    const idx = targetIndex == null
+      ? targetColTasks.length
+      : Math.max(0, Math.min(targetColTasks.length, Number(targetIndex)));
+    targetColTasks.splice(idx, 0, moving);
+    return targetColTasks.map((t, order) => ({
+      id: t.id,
+      status: normTarget,
+      sortOrder: order,
+      completed: normTarget === 'DONE',
+      isMoved: String(t.id) === String(taskId)
+    }));
+  }
+
   function escapeHtml(str) {
     return String(str || '')
       .replace(/&/g, '&amp;')
@@ -432,6 +452,9 @@
     const [showArchivedTasks, setShowArchivedTasks] = useState(false);
     const [draggedTaskId, setDraggedTaskId] = useState(null);
     const [dragOverCol, setDragOverCol] = useState(null);
+    const [dragOverInsertion, setDragOverInsertion] = useState(null);
+    const justDraggedRef = useRef(false);
+    const movingTaskRef = useRef(false);
     const [localTaskOverrides, setLocalTaskOverrides] = useState({});
     const [highlightedTaskId, setHighlightedTaskId] = useState(initial ? initial.recordId : null);
     const [taskModal, setTaskModal] = useState(null);
@@ -460,9 +483,13 @@
     const [accounts, setAccounts] = useState([]);
     const [transactions, setTransactions] = useState([]);
     const [recurringRules, setRecurringRules] = useState([]);
+    const [moneyCategories, setMoneyCategories] = useState([]);
     const [moneySummary, setMoneySummary] = useState(null);
     const [moneyLoading, setMoneyLoading] = useState(false);
     const [showArchivedAccounts, setShowArchivedAccounts] = useState(false);
+    const [categoryModal, setCategoryModal] = useState(null);
+    const [inlineCategoryDraft, setInlineCategoryDraft] = useState(null);
+    const [categoryFormError, setCategoryFormError] = useState('');
     const [txnFilterType, setTxnFilterType] = useState(initial && initial.txnFilter ? initial.txnFilter : 'ALL');
     const [txnFilterAccount, setTxnFilterAccount] = useState('');
     const [txnFrom, setTxnFrom] = useState('');
@@ -499,16 +526,18 @@
       if (!window.API || !API.plannerMoney) return;
       setMoneyLoading(true);
       try {
-        const [accts, txns, recs, sum] = await Promise.all([
+        const [accts, txns, recs, sum, cats] = await Promise.all([
           API.plannerMoney.accounts(true).catch(() => []),
           API.plannerMoney.transactions({ from: txnFrom || undefined, to: txnTo || undefined }).catch(() => []),
           API.plannerMoney.recurring().catch(() => []),
           API.plannerMoney.summary({ from: txnFrom || undefined, to: txnTo || undefined }).catch(() => null),
+          API.plannerMoney.categories ? API.plannerMoney.categories(null, true).catch(() => []) : Promise.resolve([]),
         ]);
         setAccounts(Array.isArray(accts) ? accts : []);
         setTransactions(Array.isArray(txns) ? txns : []);
         setRecurringRules(Array.isArray(recs) ? recs : []);
         setMoneySummary(sum);
+        setMoneyCategories(Array.isArray(cats) ? cats : []);
       } finally {
         setMoneyLoading(false);
       }
@@ -617,26 +646,33 @@
     }, [normalizedTasks, showArchivedTasks, taskTypeFilter, taskPriorityFilter, taskSearch, taskSort]);
 
     const handleMoveTask = async (task, newStatus, targetSortOrder = null) => {
-      const nextSort = targetSortOrder != null ? targetSortOrder : (filteredTasks.filter(x => x._status === newStatus).length);
-      setLocalTaskOverrides(prev => ({
-        ...prev,
-        [task.id]: { status: newStatus, sortOrder: nextSort, completed: newStatus === 'DONE' }
-      }));
+      if (!task || !task.id || movingTaskRef.current) return;
+      movingTaskRef.current = true;
+      const updates = reorderKanbanColumn(normalizedTasks.filter(t => Boolean(t.archived) === showArchivedTasks), task.id, newStatus, targetSortOrder);
+      const overridePatch = {};
+      updates.forEach(u => {
+        overridePatch[u.id] = { status: u.status, sortOrder: u.sortOrder, completed: u.completed };
+      });
+      setLocalTaskOverrides(prev => ({ ...prev, ...overridePatch }));
       try {
-        await API.reminders.move(task.id, newStatus, nextSort);
+        await Promise.all(updates.map(u => API.reminders.move(u.id, u.status, u.sortOrder)));
         if (onRefreshPlanner) await onRefreshPlanner();
         setLocalTaskOverrides(prev => {
           const copy = { ...prev };
-          delete copy[task.id];
+          updates.forEach(u => { delete copy[u.id]; });
           return copy;
         });
+        const colLabel = (KANBAN_COLS.find(c => c.id === newStatus) || {}).label || newStatus;
+        window.showToast && window.showToast(`Moved "${task.title}" to ${colLabel}`, 'success');
       } catch (err) {
         setLocalTaskOverrides(prev => {
           const copy = { ...prev };
-          delete copy[task.id];
+          updates.forEach(u => { delete copy[u.id]; });
           return copy;
         });
         window.showToast && window.showToast((err && err.message) || 'Failed to move task', 'error');
+      } finally {
+        movingTaskRef.current = false;
       }
     };
 
@@ -696,13 +732,16 @@
       return transactions.filter(t => {
         if (txnFilterType !== 'ALL' && t.type !== txnFilterType) return false;
         if (txnFilterAccount && String(t.accountId) !== String(txnFilterAccount) && String(t.transferAccountId) !== String(txnFilterAccount)) return false;
+        const tDate = t.transactionDate ? String(t.transactionDate).slice(0, 10) : '';
+        if (txnFrom && tDate && tDate < txnFrom) return false;
+        if (txnTo && tDate && tDate > txnTo) return false;
         if (q) {
           const hay = `${t.title || ''} ${t.category || ''} ${t.notes || ''}`.toLowerCase();
           if (!hay.includes(q)) return false;
         }
         return true;
       });
-    }, [transactions, txnFilterType, txnFilterAccount, txnSearch]);
+    }, [transactions, txnFilterType, txnFilterAccount, txnFrom, txnTo, txnSearch]);
 
     const handleSaveAccount = async () => {
       setAccountFormError('');
@@ -758,10 +797,26 @@
         window.showToast && window.showToast('Please select or create an account first', 'error');
         return;
       }
-      if (txnModal.type === 'TRANSFER' && (!txnModal.transferAccountId || String(txnModal.transferAccountId) === String(acctId))) {
-        setTxnFormError('Select a different destination account for transfer.');
-        window.showToast && window.showToast('Select a different destination account for transfer', 'error');
-        return;
+      if (txnModal.type === 'TRANSFER') {
+        if (!txnModal.transferAccountId || String(txnModal.transferAccountId) === String(acctId)) {
+          setTxnFormError('Select a different destination account for transfer.');
+          window.showToast && window.showToast('Select a different destination account for transfer', 'error');
+          return;
+        }
+        const srcAcct = accounts.find(a => String(a.id) === String(acctId));
+        if (srcAcct) {
+          const baseBal = Number(srcAcct.calculatedBalance || 0);
+          const editRestore = (txnModal.id && txnModal._origType === 'TRANSFER' && String(txnModal._origAccountId) === String(acctId))
+            ? Number(txnModal._origAmount || 0)
+            : 0;
+          const available = baseBal + editRestore;
+          if (parsedAmount > available) {
+            const msg = `Insufficient balance in ${srcAcct.name}. Available: ${BillsoftUtils.formatCurrency(available)}, Requested: ${BillsoftUtils.formatCurrency(parsedAmount)}`;
+            setTxnFormError(msg);
+            window.showToast && window.showToast(msg, 'error');
+            return;
+          }
+        }
       }
       const payload = {
         type: txnModal.type,
@@ -1088,24 +1143,34 @@
           ? React.createElement('div', { className: 'planner-tasks-kanban' },
               KANBAN_COLS.map((col, colIdx) => {
                 const colTasks = filteredTasks.filter(t => t._status === col.id);
+                const isColOver = dragOverCol === col.id;
+                const dropIdxForCol = dragOverInsertion && dragOverInsertion.colId === col.id ? dragOverInsertion.index : null;
                 return React.createElement('div', {
                   key: col.id,
-                  onDragOver: e => { e.preventDefault(); setDragOverCol(col.id); },
-                  onDragLeave: e => { if (!e.currentTarget.contains(e.relatedTarget)) setDragOverCol(null); },
+                  className: `planner-kanban-col-box${isColOver ? ' drag-over' : ''}`,
+                  onDragOver: e => {
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (dragOverCol !== col.id) setDragOverCol(col.id);
+                    if (!dragOverInsertion || dragOverInsertion.colId !== col.id) {
+                      setDragOverInsertion({ colId: col.id, index: colTasks.length });
+                    }
+                  },
+                  onDragLeave: e => {
+                    if (!e.currentTarget.contains(e.relatedTarget)) {
+                      setDragOverCol(null);
+                      if (dragOverInsertion && dragOverInsertion.colId === col.id) setDragOverInsertion(null);
+                    }
+                  },
                   onDrop: e => {
                     e.preventDefault();
+                    const insertAt = (dragOverInsertion && dragOverInsertion.colId === col.id) ? dragOverInsertion.index : colTasks.length;
                     setDragOverCol(null);
+                    setDragOverInsertion(null);
                     const id = draggedTaskId || Number(e.dataTransfer.getData('text/plain'));
                     const task = normalizedTasks.find(x => x.id === id);
                     setDraggedTaskId(null);
-                    if (task) handleMoveTask(task, col.id, colTasks.length);
-                  },
-                  style: {
-                    background: dragOverCol === col.id ? 'var(--bg-hover)' : 'var(--bg-secondary)',
-                    border: dragOverCol === col.id ? `2px dashed ${col.color}` : '1px solid var(--border)',
-                    borderRadius: 10,
-                    padding: '10px',
-                    minHeight: 140
+                    if (task) handleMoveTask(task, col.id, insertAt);
                   }
                 },
                   React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 } },
@@ -1120,67 +1185,120 @@
                     const pStyle = PRIORITY_COLORS[t._priority] || PRIORITY_COLORS.MEDIUM;
                     const isHl = highlightedTaskId && String(highlightedTaskId) === String(t.id);
                     const isOverdue = Boolean(t.dueDate && t._status !== 'DONE' && t.dueDate.split('T')[0] < BillsoftUtils.todayStr());
-                    return React.createElement('div', {
-                      key: t.id,
-                      draggable: true,
-                      onDragStart: e => { setDraggedTaskId(t.id); e.dataTransfer.setData('text/plain', String(t.id)); },
-                      onDragOver: e => { e.preventDefault(); e.stopPropagation(); },
-                      onDrop: e => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setDragOverCol(null);
-                        const id = draggedTaskId || Number(e.dataTransfer.getData('text/plain'));
-                        const task = normalizedTasks.find(x => x.id === id);
-                        setDraggedTaskId(null);
-                        if (task && task.id !== t.id) handleMoveTask(task, col.id, cardIdx);
+                    const isDragging = String(draggedTaskId) === String(t.id);
+                    const showLineBefore = isColOver && dropIdxForCol === cardIdx && !isDragging;
+                    const showLineAfter = isColOver && dropIdxForCol === cardIdx + 1 && cardIdx === colTasks.length - 1 && !isDragging;
+                    return React.createElement(Fragment, { key: t.id },
+                      showLineBefore && React.createElement('div', { className: 'planner-kanban-drop-line' }),
+                      React.createElement('div', {
+                        className: `planner-kanban-card${isDragging ? ' dragging' : ''}`,
+                        draggable: true,
+                        onDragStart: e => {
+                          justDraggedRef.current = false;
+                          setDraggedTaskId(t.id);
+                          e.dataTransfer.effectAllowed = 'move';
+                          e.dataTransfer.setData('text/plain', String(t.id));
+                        },
+                        onDragEnd: () => {
+                          justDraggedRef.current = true;
+                          setTimeout(() => { justDraggedRef.current = false; }, 260);
+                          setDraggedTaskId(null);
+                          setDragOverCol(null);
+                          setDragOverInsertion(null);
+                        },
+                        onDragOver: e => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          e.dataTransfer.dropEffect = 'move';
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          const after = e.clientY >= rect.top + rect.height / 2;
+                          const idx = after ? cardIdx + 1 : cardIdx;
+                          if (dragOverCol !== col.id) setDragOverCol(col.id);
+                          if (!dragOverInsertion || dragOverInsertion.colId !== col.id || dragOverInsertion.index !== idx) {
+                            setDragOverInsertion({ colId: col.id, index: idx });
+                          }
+                        },
+                        onDrop: e => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          const after = e.clientY >= rect.top + rect.height / 2;
+                          const insertAt = after ? cardIdx + 1 : cardIdx;
+                          setDragOverCol(null);
+                          setDragOverInsertion(null);
+                          const id = draggedTaskId || Number(e.dataTransfer.getData('text/plain'));
+                          const task = normalizedTasks.find(x => x.id === id);
+                          setDraggedTaskId(null);
+                          if (task && task.id !== t.id) handleMoveTask(task, col.id, insertAt);
+                        },
+                        onClick: () => {
+                          if (justDraggedRef.current) return;
+                          setSelectedTaskDetail(t);
+                        },
+                        style: {
+                          border: (isHl || (selectedTaskDetail && selectedTaskDetail.id === t.id)) ? '2px solid var(--primary)' : (isOverdue ? '1px solid rgba(220, 38, 38, 0.35)' : undefined)
+                        }
                       },
-                      onClick: () => setSelectedTaskDetail(t),
-                      style: {
-                        background: 'var(--bg-card)',
-                        border: (isHl || (selectedTaskDetail && selectedTaskDetail.id === t.id)) ? '2px solid var(--primary)' : (isOverdue ? '1px solid rgba(220, 38, 38, 0.35)' : '1px solid var(--border)'),
-                        borderRadius: 8,
-                        padding: '8px 10px',
-                        marginBottom: 8,
-                        cursor: 'grab'
-                      }
-                    },
-                      React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', gap: 6, alignItems: 'flex-start' } },
-                        React.createElement('div', { style: { fontWeight: 600, fontSize: '0.84rem', lineHeight: 1.3 } }, t.title),
-                        React.createElement('span', { className: 'badge', style: { fontSize: '0.66rem', background: pStyle.bg, color: pStyle.fg, flexShrink: 0 } }, t._priority)
-                      ),
-                      t.note && React.createElement('div', { style: { fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: 3 } }, t.note.slice(0, 80)),
-                      React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6, fontSize: '0.72rem', color: isOverdue ? 'var(--status-error, #dc2626)' : 'var(--text-muted)', fontWeight: isOverdue ? 600 : 400 } },
-                        React.createElement('span', null, `${t._type === 'reminder' ? '🔔' : '📋'} ${t.dueDate ? t.dueDate.split('T')[0] : 'No due date'}${isOverdue ? ' (Overdue)' : ''}`),
-                        React.createElement('div', { style: { display: 'flex', gap: 3 }, onClick: e => e.stopPropagation(), onMouseDown: e => e.stopPropagation() },
-                          colIdx > 0 && React.createElement('button', {
-                            className: 'btn btn-ghost btn-xs',
-                            title: `Move to ${KANBAN_COLS[colIdx - 1].label}`,
-                            onClick: () => handleMoveTask(t, KANBAN_COLS[colIdx - 1].id)
-                          }, '←'),
-                          colIdx < KANBAN_COLS.length - 1 && React.createElement('button', {
-                            className: 'btn btn-ghost btn-xs',
-                            title: `Move to ${KANBAN_COLS[colIdx + 1].label}`,
-                            onClick: () => handleMoveTask(t, KANBAN_COLS[colIdx + 1].id)
-                          }, '→'),
-                          React.createElement('button', {
-                            className: 'btn btn-ghost btn-xs',
-                            onClick: () => setTaskModal({ ...t, type: t._type, status: t._status, priority: t._priority, dueDate: t.dueDate ? t.dueDate.split('T')[0] : '' })
-                          }, '✎'),
-                          React.createElement('button', {
-                            className: 'btn btn-ghost btn-xs',
-                            title: t.archived ? 'Unarchive' : 'Archive',
-                            onClick: () => handleArchiveTask(t)
-                          }, t.archived ? '↩' : '📦'),
-                          React.createElement('button', {
-                            className: 'btn btn-ghost btn-xs',
-                            style: { color: 'var(--status-error, #dc2626)' },
-                            onClick: () => onDeleteReminder(t.id)
-                          }, '✕')
+                        React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', gap: 6, alignItems: 'flex-start' } },
+                          React.createElement('div', { style: { display: 'flex', gap: 5, alignItems: 'flex-start', minWidth: 0 } },
+                            React.createElement('span', { className: 'planner-kanban-grab', title: 'Drag to reorder or move' }, '⋮⋮'),
+                            React.createElement('div', { style: { fontWeight: 600, fontSize: '0.84rem', lineHeight: 1.3 } }, t.title)
+                          ),
+                          React.createElement('span', { className: 'badge', style: { fontSize: '0.66rem', background: pStyle.bg, color: pStyle.fg, flexShrink: 0 } }, t._priority)
+                        ),
+                        t.note && React.createElement('div', { style: { fontSize: '0.76rem', color: 'var(--text-secondary)', marginTop: 3 } }, t.note.slice(0, 80)),
+                        React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6, fontSize: '0.72rem', color: isOverdue ? 'var(--status-error, #dc2626)' : 'var(--text-muted)', fontWeight: isOverdue ? 600 : 400 } },
+                          React.createElement('span', null, `${t._type === 'reminder' ? '🔔' : '📋'} ${t.dueDate ? t.dueDate.split('T')[0] : 'No due date'}${isOverdue ? ' (Overdue)' : ''}`),
+                          React.createElement('div', { style: { display: 'flex', gap: 2 }, onClick: e => e.stopPropagation(), onMouseDown: e => e.stopPropagation() },
+                            cardIdx > 0 && React.createElement('button', {
+                              className: 'btn btn-ghost btn-xs',
+                              title: 'Move up in column',
+                              onClick: () => handleMoveTask(t, col.id, cardIdx - 1)
+                            }, '↑'),
+                            cardIdx < colTasks.length - 1 && React.createElement('button', {
+                              className: 'btn btn-ghost btn-xs',
+                              title: 'Move down in column',
+                              onClick: () => handleMoveTask(t, col.id, cardIdx + 1)
+                            }, '↓'),
+                            colIdx > 0 && React.createElement('button', {
+                              className: 'btn btn-ghost btn-xs',
+                              title: `Move to ${KANBAN_COLS[colIdx - 1].label}`,
+                              onClick: () => handleMoveTask(t, KANBAN_COLS[colIdx - 1].id)
+                            }, '←'),
+                            colIdx < KANBAN_COLS.length - 1 && React.createElement('button', {
+                              className: 'btn btn-ghost btn-xs',
+                              title: `Move to ${KANBAN_COLS[colIdx + 1].label}`,
+                              onClick: () => handleMoveTask(t, KANBAN_COLS[colIdx + 1].id)
+                            }, '→'),
+                            React.createElement('button', {
+                              className: 'btn btn-ghost btn-xs',
+                              onClick: () => setTaskModal({ ...t, type: t._type, status: t._status, priority: t._priority, dueDate: t.dueDate ? t.dueDate.split('T')[0] : '' })
+                            }, '✎'),
+                            React.createElement('button', {
+                              className: 'btn btn-ghost btn-xs',
+                              title: t.archived ? 'Unarchive' : 'Archive',
+                              onClick: () => handleArchiveTask(t)
+                            }, t.archived ? '↩' : '📦'),
+                            React.createElement('button', {
+                              className: 'btn btn-ghost btn-xs',
+                              style: { color: 'var(--status-error, #dc2626)' },
+                              onClick: () => onDeleteReminder(t.id)
+                            }, '✕')
+                          )
                         )
-                      )
+                      ),
+                      showLineAfter && React.createElement('div', { className: 'planner-kanban-drop-line' })
                     );
                   }),
-                  colTasks.length === 0 && React.createElement('div', { style: { textAlign: 'center', padding: 20, color: 'var(--text-muted)', fontSize: '0.78rem' } }, 'Drop tasks here')
+                  colTasks.length === 0 && React.createElement('div', {
+                    style: {
+                      textAlign: 'center',
+                      padding: '28px 10px',
+                      color: isColOver ? 'var(--primary)' : 'var(--text-muted)',
+                      fontSize: '0.78rem',
+                      fontWeight: isColOver ? 600 : 400
+                    }
+                  }, isColOver ? 'Release to drop here' : 'Drop tasks here')
                 );
               })
             )
@@ -1410,22 +1528,46 @@
           );
         })(),
 
-        moneySubTab === 'transactions' && React.createElement('div', { className: 'card', style: { padding: 16 } },
-          React.createElement('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12, alignItems: 'center' } },
-            React.createElement('input', { className: 'input input-sm', style: { flex: '1 1 180px' }, placeholder: 'Search transactions...', value: txnSearch, onChange: e => setTxnSearch(e.target.value) }),
-            React.createElement('select', { className: 'select select-sm', value: txnFilterType, onChange: e => setTxnFilterType(e.target.value) },
-              React.createElement('option', { value: 'ALL' }, 'All Types'),
-              React.createElement('option', { value: 'INCOME' }, 'Income'),
-              React.createElement('option', { value: 'EXPENSE' }, 'Expense'),
-              React.createElement('option', { value: 'TRANSFER' }, 'Transfer')
+        moneySubTab === 'transactions' && React.createElement('div', { className: 'card', style: { padding: 12 } },
+          React.createElement('div', { className: 'planner-txn-filter-bar' },
+            React.createElement('div', { className: 'planner-txn-filter-row1' },
+              React.createElement('input', {
+                className: 'input input-sm planner-txn-search',
+                placeholder: '🔍 Search description, category, or notes...',
+                value: txnSearch,
+                onChange: e => setTxnSearch(e.target.value)
+              }),
+              React.createElement('select', { className: 'select select-sm', value: txnFilterType, onChange: e => setTxnFilterType(e.target.value) },
+                React.createElement('option', { value: 'ALL' }, 'All Types'),
+                React.createElement('option', { value: 'INCOME' }, 'Income'),
+                React.createElement('option', { value: 'EXPENSE' }, 'Expense'),
+                React.createElement('option', { value: 'TRANSFER' }, 'Transfer')
+              ),
+              React.createElement('select', { className: 'select select-sm', value: txnFilterAccount, onChange: e => setTxnFilterAccount(e.target.value) },
+                React.createElement('option', { value: '' }, 'All Accounts'),
+                accounts.map(a => React.createElement('option', { key: a.id, value: a.id }, a.name))
+              )
             ),
-            React.createElement('select', { className: 'select select-sm', value: txnFilterAccount, onChange: e => setTxnFilterAccount(e.target.value) },
-              React.createElement('option', { value: '' }, 'All Accounts'),
-              accounts.map(a => React.createElement('option', { key: a.id, value: a.id }, a.name))
-            ),
-            React.createElement('input', { className: 'input input-sm', type: 'date', value: txnFrom, onChange: e => setTxnFrom(e.target.value) }),
-            React.createElement('input', { className: 'input input-sm', type: 'date', value: txnTo, onChange: e => setTxnTo(e.target.value) }),
-            React.createElement('button', { className: 'btn btn-outline btn-sm', onClick: handleDownloadMoneyPdf }, 'Print Statement')
+            React.createElement('div', { className: 'planner-txn-filter-row2' },
+              React.createElement('div', { className: 'planner-txn-date-group' },
+                React.createElement('span', { style: { fontSize: '0.78rem', color: 'var(--text-secondary)', fontWeight: 500 } }, 'From:'),
+                React.createElement('input', { className: 'input input-sm', type: 'date', value: txnFrom, onChange: e => setTxnFrom(e.target.value) }),
+                React.createElement('span', { style: { fontSize: '0.78rem', color: 'var(--text-secondary)', fontWeight: 500 } }, 'To:'),
+                React.createElement('input', { className: 'input input-sm', type: 'date', value: txnTo, onChange: e => setTxnTo(e.target.value) })
+              ),
+              React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 8 } },
+                (txnSearch || txnFilterType !== 'ALL' || txnFilterAccount || txnFrom || txnTo) && React.createElement('button', {
+                  className: 'btn btn-ghost btn-sm',
+                  style: { height: 32, fontSize: '0.78rem', padding: '0 8px' },
+                  onClick: () => { setTxnSearch(''); setTxnFilterType('ALL'); setTxnFilterAccount(''); setTxnFrom(''); setTxnTo(''); }
+                }, '✕ Clear Filters'),
+                React.createElement('button', {
+                  className: 'btn btn-outline btn-sm',
+                  style: { height: 32, fontSize: '0.8rem' },
+                  onClick: handleDownloadMoneyPdf
+                }, 'Print Statement')
+              )
+            )
           ),
           React.createElement('div', { className: 'table-container' },
           React.createElement('table', { className: 'planner-ledger-table', style: { width: '100%' } },
@@ -1451,7 +1593,7 @@
                       `${t.type === 'INCOME' ? '+' : (t.type === 'EXPENSE' ? '-' : '')}${BillsoftUtils.formatCurrency(t.amount)}`
                     ),
                     React.createElement('td', { style: { textAlign: 'right' } },
-                      React.createElement('button', { className: 'btn btn-ghost btn-xs', onClick: () => { setTxnFormError(''); setTxnShowNotes(Boolean(t.notes)); setTxnModal({ ...t }); } }, 'Edit'),
+                      React.createElement('button', { className: 'btn btn-ghost btn-xs', onClick: () => { setTxnFormError(''); setTxnShowNotes(Boolean(t.notes)); setTxnModal({ ...t, _origType: t.type, _origAccountId: t.accountId, _origAmount: t.amount }); } }, 'Edit'),
                       React.createElement('button', { className: 'btn btn-ghost btn-xs', style: { color: 'var(--status-error, #dc2626)' }, onClick: async () => { if (window.confirm(`Delete "${t.title}"?`)) { await API.plannerMoney.deleteTransaction(t.id); loadMoneyData(); } } }, 'Delete')
                     )
                   );
@@ -1849,50 +1991,274 @@
         )
       ),
 
-      txnModal && React.createElement('div', { className: 'modal-overlay', onClick: () => setTxnModal(null) },
-        React.createElement('div', { className: 'modal', onClick: e => e.stopPropagation(), style: { maxWidth: 500 } },
+      txnModal && (() => {
+        const isTransfer = txnModal.type === 'TRANSFER';
+        const isIncome = txnModal.type === 'INCOME';
+        const effectiveAcctId = txnModal.accountId || activeAccounts[0]?.id || '';
+        const sourceAcct = accounts.find(a => String(a.id) === String(effectiveAcctId)) || null;
+        const editRestore = (txnModal.id && txnModal._origType === 'TRANSFER' && String(txnModal._origAccountId) === String(effectiveAcctId))
+          ? Number(txnModal._origAmount || 0)
+          : 0;
+        const sourceAvailable = sourceAcct ? (Number(sourceAcct.calculatedBalance || 0) + editRestore) : 0;
+        const enteredAmt = Number(txnModal.amount);
+        const transferInsufficient = isTransfer && sourceAcct && Number.isFinite(enteredAmt) && enteredAmt > sourceAvailable;
+        const transferSameAccount = isTransfer && txnModal.transferAccountId && String(txnModal.transferAccountId) === String(effectiveAcctId);
+
+        const activeCatsForType = (moneyCategories || []).filter(c => c.type === txnModal.type && !c.archived);
+        const catNames = activeCatsForType.map(c => c.name);
+        if (txnModal.category && !isTransfer && !catNames.some(n => n.toLowerCase() === String(txnModal.category).toLowerCase())) {
+          catNames.push(txnModal.category);
+        }
+
+        const handleCreateInlineCategory = async () => {
+          const name = (inlineCategoryDraft || '').trim();
+          if (!name) { setCategoryFormError('Category name is required'); return; }
+          try {
+            const created = await API.plannerMoney.createCategory({ type: txnModal.type, name });
+            setMoneyCategories(prev => [...prev, created]);
+            setTxnModal({ ...txnModal, category: created.name });
+            setInlineCategoryDraft(null);
+            setCategoryFormError('');
+            window.showToast && window.showToast(`Category "${created.name}" created`, 'success');
+          } catch (err) {
+            setCategoryFormError((err && err.message) || 'Failed to create category');
+          }
+        };
+
+        return React.createElement('div', { className: 'modal-overlay', onClick: () => setTxnModal(null) },
+          React.createElement('div', { className: 'modal', onClick: e => e.stopPropagation(), style: { maxWidth: 520 } },
+            React.createElement('div', { className: 'modal-header' },
+              React.createElement('h3', { className: 'modal-title' }, `${txnModal.id ? 'Edit' : 'New'} ${isIncome ? 'Income' : (isTransfer ? 'Transfer' : 'Expense')}`),
+              React.createElement('button', { type: 'button', className: 'modal-close', onClick: () => setTxnModal(null) }, '✕')
+            ),
+            React.createElement('div', { className: 'modal-body' },
+              React.createElement('div', { className: 'rcrm-subtabs-track sub-tabs-bar', style: { marginBottom: 12, display: 'grid', gridTemplateColumns: '1fr 1fr 1fr' } },
+                ['INCOME', 'EXPENSE', 'TRANSFER'].map(tt => React.createElement('button', {
+                  key: tt,
+                  type: 'button',
+                  className: `rcrm-subtab-item btn ${txnModal.type === tt ? 'active btn-primary' : 'btn-ghost'}`,
+                  onClick: () => {
+                    setTxnFormError('');
+                    setInlineCategoryDraft(null);
+                    const defCat = tt === 'INCOME' ? 'Salary' : (tt === 'TRANSFER' ? 'Transfer' : 'General');
+                    setTxnModal({ ...txnModal, type: tt, category: defCat, title: tt === 'TRANSFER' && !txnModal.title ? 'Transfer' : txnModal.title });
+                  }
+                }, tt))
+              ),
+              txnFormError && React.createElement('div', { style: { marginBottom: 10, padding: '8px 10px', borderRadius: 8, background: '#fef2f2', color: '#b91c1c', fontSize: '0.82rem', fontWeight: 600 } }, txnFormError),
+              activeAccounts.length === 0 && React.createElement('div', { style: { marginBottom: 10, padding: '8px 10px', borderRadius: 8, background: '#fffbeb', color: '#92400e', fontSize: '0.82rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 } },
+                React.createElement('span', null, 'No active account found.'),
+                React.createElement('button', { type: 'button', className: 'btn btn-primary btn-xs', onClick: () => { setTxnModal(null); setAccountFormError(''); setAccountModal({ name: 'Cash', accountType: 'CASH', openingBalance: '0', description: '' }); } }, '+ Create Account')
+              ),
+              React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 } },
+                React.createElement('div', { className: 'planner-form-field' },
+                  React.createElement('label', { className: 'planner-form-label' }, 'Amount (₹) *'),
+                  React.createElement('input', {
+                    className: 'input w-full',
+                    type: 'number',
+                    step: '0.01',
+                    min: '0.01',
+                    placeholder: '0.00',
+                    value: txnModal.amount,
+                    onChange: e => { setTxnFormError(''); setTxnModal({ ...txnModal, amount: e.target.value }); }
+                  })
+                ),
+                React.createElement('div', { className: 'planner-form-field' },
+                  React.createElement('label', { className: 'planner-form-label' }, 'Date *'),
+                  React.createElement('input', {
+                    className: 'input w-full',
+                    type: 'date',
+                    value: txnModal.transactionDate || '',
+                    onChange: e => setTxnModal({ ...txnModal, transactionDate: e.target.value })
+                  })
+                )
+              ),
+              React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 10 } },
+                React.createElement('div', { className: 'planner-form-field' },
+                  React.createElement('label', { className: 'planner-form-label' },
+                    isIncome ? 'Received Into *' : (isTransfer ? 'Transfer From *' : 'Paid From *')
+                  ),
+                  React.createElement('select', {
+                    className: 'select w-full',
+                    value: effectiveAcctId,
+                    onChange: e => { setTxnFormError(''); setTxnModal({ ...txnModal, accountId: e.target.value }); }
+                  },
+                    React.createElement('option', { value: '' }, 'Select Account'),
+                    activeAccounts.map(a => React.createElement('option', { key: a.id, value: a.id }, `${a.name} (${BillsoftUtils.formatCurrency(a.calculatedBalance || 0)})`))
+                  ),
+                  isTransfer && sourceAcct && React.createElement('div', {
+                    style: { fontSize: '0.73rem', fontWeight: 600, color: transferInsufficient ? '#dc2626' : 'var(--text-secondary)' }
+                  }, `Available: ${BillsoftUtils.formatCurrency(sourceAvailable)}`)
+                ),
+                isTransfer
+                  ? React.createElement('div', { className: 'planner-form-field' },
+                      React.createElement('label', { className: 'planner-form-label' }, 'Transfer To *'),
+                      React.createElement('select', {
+                        className: 'select w-full',
+                        value: txnModal.transferAccountId || '',
+                        onChange: e => { setTxnFormError(''); setTxnModal({ ...txnModal, transferAccountId: e.target.value }); }
+                      },
+                        React.createElement('option', { value: '' }, 'Select Destination'),
+                        activeAccounts.map(a => React.createElement('option', { key: a.id, value: a.id }, `${a.name} (${BillsoftUtils.formatCurrency(a.calculatedBalance || 0)})`))
+                      ),
+                      transferSameAccount && React.createElement('div', { style: { fontSize: '0.73rem', fontWeight: 600, color: '#dc2626' } }, 'Choose a different destination account')
+                    )
+                  : React.createElement('div', { className: 'planner-form-field' },
+                      React.createElement('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'center' } },
+                        React.createElement('label', { className: 'planner-form-label' }, isIncome ? 'Income Category *' : 'Expense Category *'),
+                        React.createElement('div', { style: { display: 'flex', gap: 6 } },
+                          React.createElement('button', {
+                            type: 'button',
+                            className: 'btn btn-ghost btn-xs',
+                            style: { padding: '0 4px', height: 18, fontSize: '0.72rem' },
+                            onClick: () => { setCategoryFormError(''); setInlineCategoryDraft(inlineCategoryDraft == null ? '' : null); }
+                          }, inlineCategoryDraft == null ? '+ New' : 'Cancel'),
+                          React.createElement('button', {
+                            type: 'button',
+                            className: 'btn btn-ghost btn-xs',
+                            style: { padding: '0 4px', height: 18, fontSize: '0.72rem' },
+                            onClick: () => { setCategoryFormError(''); setCategoryModal({ type: txnModal.type, newName: '', editingId: null, editingName: '' }); }
+                          }, 'Manage')
+                        )
+                      ),
+                      React.createElement('select', {
+                        className: 'select w-full',
+                        value: txnModal.category || catNames[0] || (isIncome ? 'Salary' : 'General'),
+                        onChange: e => setTxnModal({ ...txnModal, category: e.target.value })
+                      },
+                        catNames.map(c => React.createElement('option', { key: c, value: c }, c))
+                      ),
+                      inlineCategoryDraft !== null && React.createElement('div', { style: { display: 'flex', gap: 6, marginTop: 4 } },
+                        React.createElement('input', {
+                          className: 'input input-sm w-full',
+                          placeholder: `New ${txnModal.type.toLowerCase()} category`,
+                          value: inlineCategoryDraft,
+                          onChange: e => { setCategoryFormError(''); setInlineCategoryDraft(e.target.value); }
+                        }),
+                        React.createElement('button', { type: 'button', className: 'btn btn-primary btn-xs', onClick: handleCreateInlineCategory }, 'Add')
+                      ),
+                      categoryFormError && inlineCategoryDraft !== null && React.createElement('div', { style: { fontSize: '0.72rem', color: '#dc2626' } }, categoryFormError)
+                    )
+              ),
+              transferInsufficient && React.createElement('div', { style: { marginBottom: 8, padding: '6px 10px', borderRadius: 6, background: '#fef2f2', color: '#b91c1c', fontSize: '0.78rem', fontWeight: 600 } },
+                `Transfer amount (${BillsoftUtils.formatCurrency(enteredAmt)}) exceeds available balance (${BillsoftUtils.formatCurrency(sourceAvailable)}).`
+              ),
+              React.createElement('div', { className: 'planner-form-field', style: { marginBottom: 8 } },
+                React.createElement('label', { className: 'planner-form-label' }, 'Description / Title *'),
+                React.createElement('input', {
+                  className: 'input w-full',
+                  placeholder: isIncome ? 'e.g. Monthly Salary' : (isTransfer ? 'e.g. Bank to Cash' : 'e.g. Office Supplies'),
+                  value: txnModal.title || '',
+                  onChange: e => { setTxnFormError(''); setTxnModal({ ...txnModal, title: e.target.value }); }
+                })
+              ),
+              !txnShowNotes && !txnModal.notes
+                ? React.createElement('button', { type: 'button', className: 'btn btn-ghost btn-xs', onClick: () => setTxnShowNotes(true) }, '+ Add Optional Notes')
+                : React.createElement('div', { className: 'planner-form-field' },
+                    React.createElement('label', { className: 'planner-form-label' }, 'Notes (Optional)'),
+                    React.createElement('input', { className: 'input w-full', placeholder: 'Additional details...', value: txnModal.notes || '', onChange: e => setTxnModal({ ...txnModal, notes: e.target.value }) })
+                  )
+            ),
+            React.createElement('div', { className: 'modal-footer' },
+              React.createElement('button', { className: 'btn btn-outline btn-sm', onClick: () => setTxnModal(null) }, 'Cancel'),
+              React.createElement('button', {
+                className: 'btn btn-primary btn-sm',
+                disabled: transferInsufficient || transferSameAccount,
+                onClick: handleSaveTransaction
+              }, 'Save')
+            )
+          )
+        );
+      })(),
+
+      categoryModal && React.createElement('div', { className: 'modal-overlay', onClick: () => setCategoryModal(null) },
+        React.createElement('div', { className: 'modal', onClick: e => e.stopPropagation(), style: { maxWidth: 480 } },
           React.createElement('div', { className: 'modal-header' },
-            React.createElement('h3', { className: 'modal-title' }, `${txnModal.id ? 'Edit' : 'New'} Transaction`),
-            React.createElement('button', { type: 'button', className: 'modal-close', onClick: () => setTxnModal(null) }, '✕')
+            React.createElement('h3', { className: 'modal-title' }, 'Manage Money Categories'),
+            React.createElement('button', { type: 'button', className: 'modal-close', onClick: () => setCategoryModal(null) }, '✕')
           ),
           React.createElement('div', { className: 'modal-body' },
-            React.createElement('div', { className: 'rcrm-subtabs-track sub-tabs-bar', style: { marginBottom: 12, display: 'grid', gridTemplateColumns: '1fr 1fr 1fr' } },
-              ['INCOME', 'EXPENSE', 'TRANSFER'].map(tt => React.createElement('button', {
-                key: tt,
+            React.createElement('div', { className: 'rcrm-subtabs-track sub-tabs-bar', style: { marginBottom: 10, display: 'grid', gridTemplateColumns: '1fr 1fr' } },
+              ['INCOME', 'EXPENSE'].map(ct => React.createElement('button', {
+                key: ct,
                 type: 'button',
-                className: `rcrm-subtab-item btn ${txnModal.type === tt ? 'active btn-primary' : 'btn-ghost'}`,
-                onClick: () => { setTxnFormError(''); setTxnModal({ ...txnModal, type: tt, category: tt === 'INCOME' ? (txnModal.category || 'Salary') : (tt === 'TRANSFER' ? 'Transfer' : (txnModal.category || 'General')) }); }
-              }, tt))
+                className: `rcrm-subtab-item btn ${categoryModal.type === ct ? 'active btn-primary' : 'btn-ghost'}`,
+                onClick: () => { setCategoryFormError(''); setCategoryModal({ ...categoryModal, type: ct, editingId: null, editingName: '' }); }
+              }, `${ct === 'INCOME' ? 'Income' : 'Expense'} Categories`))
             ),
-            txnFormError && React.createElement('div', { style: { marginBottom: 10, padding: '8px 10px', borderRadius: 8, background: '#fef2f2', color: '#b91c1c', fontSize: '0.82rem', fontWeight: 600 } }, txnFormError),
-            activeAccounts.length === 0 && React.createElement('div', { style: { marginBottom: 10, padding: '8px 10px', borderRadius: 8, background: '#fffbeb', color: '#92400e', fontSize: '0.82rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 } },
-              React.createElement('span', null, 'No active account found.'),
-              React.createElement('button', { type: 'button', className: 'btn btn-primary btn-xs', onClick: () => { setTxnModal(null); setAccountFormError(''); setAccountModal({ name: 'Cash', accountType: 'CASH', openingBalance: '0', description: '' }); } }, '+ Create Account')
+            categoryFormError && React.createElement('div', { style: { marginBottom: 8, padding: '6px 10px', borderRadius: 6, background: '#fef2f2', color: '#b91c1c', fontSize: '0.78rem', fontWeight: 600 } }, categoryFormError),
+            React.createElement('div', { style: { display: 'flex', gap: 6, marginBottom: 10 } },
+              React.createElement('input', {
+                className: 'input input-sm w-full',
+                placeholder: `Add new ${categoryModal.type.toLowerCase()} category...`,
+                value: categoryModal.newName || '',
+                onChange: e => { setCategoryFormError(''); setCategoryModal({ ...categoryModal, newName: e.target.value }); }
+              }),
+              React.createElement('button', {
+                type: 'button',
+                className: 'btn btn-primary btn-sm',
+                onClick: async () => {
+                  try {
+                    const created = await API.plannerMoney.createCategory({ type: categoryModal.type, name: categoryModal.newName });
+                    setMoneyCategories(prev => [...prev, created]);
+                    setCategoryModal({ ...categoryModal, newName: '' });
+                    setCategoryFormError('');
+                  } catch (err) {
+                    setCategoryFormError((err && err.message) || 'Failed to create category');
+                  }
+                }
+              }, '+ Add')
             ),
-            React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 10 } },
-              React.createElement('input', { className: 'input w-full', placeholder: 'Title *', value: txnModal.title || '', onChange: e => { setTxnFormError(''); setTxnModal({ ...txnModal, title: e.target.value }); } }),
-              React.createElement('input', { className: 'input w-full', type: 'number', step: '0.01', placeholder: 'Amount (₹) *', value: txnModal.amount, onChange: e => { setTxnFormError(''); setTxnModal({ ...txnModal, amount: e.target.value }); } })
-            ),
-            React.createElement('div', { style: { display: 'grid', gridTemplateColumns: txnModal.type === 'TRANSFER' ? '1fr 1fr' : '1fr 1fr', gap: 8, marginBottom: 10 } },
-              React.createElement('select', { className: 'select w-full', value: txnModal.accountId || activeAccounts[0]?.id || '', onChange: e => { setTxnFormError(''); setTxnModal({ ...txnModal, accountId: e.target.value }); } },
-                React.createElement('option', { value: '' }, txnModal.type === 'INCOME' ? 'Receiving Account *' : (txnModal.type === 'TRANSFER' ? 'From Account *' : 'Spending Account *')),
-                activeAccounts.map(a => React.createElement('option', { key: a.id, value: a.id }, `${a.name} (${BillsoftUtils.formatCurrency(a.calculatedBalance || 0)})`))
-              ),
-              txnModal.type === 'TRANSFER'
-                ? React.createElement('select', { className: 'select w-full', value: txnModal.transferAccountId || '', onChange: e => { setTxnFormError(''); setTxnModal({ ...txnModal, transferAccountId: e.target.value }); } },
-                    React.createElement('option', { value: '' }, 'To Account *'),
-                    activeAccounts.map(a => React.createElement('option', { key: a.id, value: a.id }, `${a.name} (${BillsoftUtils.formatCurrency(a.calculatedBalance || 0)})`))
-                  )
-                : React.createElement('input', { className: 'input w-full', placeholder: 'Category (e.g. General)', value: txnModal.category || '', onChange: e => setTxnModal({ ...txnModal, category: e.target.value }) })
-            ),
-            React.createElement('input', { className: 'input w-full', type: 'date', value: txnModal.transactionDate || '', onChange: e => setTxnModal({ ...txnModal, transactionDate: e.target.value }), style: { marginBottom: 8 } }),
-            !txnShowNotes && !txnModal.notes
-              ? React.createElement('button', { type: 'button', className: 'btn btn-ghost btn-xs', onClick: () => setTxnShowNotes(true) }, '+ Add Optional Notes')
-              : React.createElement('input', { className: 'input w-full', placeholder: 'Notes (optional)', value: txnModal.notes || '', onChange: e => setTxnModal({ ...txnModal, notes: e.target.value }) })
+            React.createElement('div', { style: { maxHeight: 260, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 6 } },
+              (moneyCategories || []).filter(c => c.type === categoryModal.type).map(cat => React.createElement('div', {
+                key: cat.id,
+                style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '6px 8px', border: '1px solid var(--border-light)', borderRadius: 6 }
+              },
+                categoryModal.editingId === cat.id
+                  ? React.createElement('div', { style: { display: 'flex', gap: 6, flex: 1 } },
+                      React.createElement('input', {
+                        className: 'input input-sm w-full',
+                        value: categoryModal.editingName || '',
+                        onChange: e => setCategoryModal({ ...categoryModal, editingName: e.target.value })
+                      }),
+                      React.createElement('button', {
+                        type: 'button',
+                        className: 'btn btn-primary btn-xs',
+                        onClick: async () => {
+                          try {
+                            const updated = await API.plannerMoney.renameCategory(cat.id, categoryModal.editingName);
+                            setMoneyCategories(prev => prev.map(x => x.id === cat.id ? updated : x));
+                            setCategoryModal({ ...categoryModal, editingId: null, editingName: '' });
+                            await loadMoneyData();
+                          } catch (err) {
+                            setCategoryFormError((err && err.message) || 'Rename failed');
+                          }
+                        }
+                      }, 'Save'),
+                      React.createElement('button', { type: 'button', className: 'btn btn-ghost btn-xs', onClick: () => setCategoryModal({ ...categoryModal, editingId: null, editingName: '' }) }, 'Cancel')
+                    )
+                  : React.createElement(Fragment, null,
+                      React.createElement('span', { style: { fontSize: '0.84rem', fontWeight: 500, opacity: cat.archived ? 0.55 : 1 } },
+                        cat.name,
+                        cat.archived && React.createElement('span', { className: 'badge', style: { marginLeft: 6, fontSize: '0.68rem' } }, 'Archived')
+                      ),
+                      React.createElement('div', { style: { display: 'flex', gap: 4 } },
+                        React.createElement('button', { type: 'button', className: 'btn btn-ghost btn-xs', onClick: () => setCategoryModal({ ...categoryModal, editingId: cat.id, editingName: cat.name }) }, 'Rename'),
+                        React.createElement('button', {
+                          type: 'button',
+                          className: 'btn btn-ghost btn-xs',
+                          onClick: async () => {
+                            const updated = await API.plannerMoney.archiveCategory(cat.id, !cat.archived);
+                            setMoneyCategories(prev => prev.map(x => x.id === cat.id ? updated : x));
+                          }
+                        }, cat.archived ? 'Restore' : 'Archive')
+                      )
+                    )
+              ))
+            )
           ),
           React.createElement('div', { className: 'modal-footer' },
-            React.createElement('button', { className: 'btn btn-outline btn-sm', onClick: () => setTxnModal(null) }, 'Cancel'),
-            React.createElement('button', { className: 'btn btn-primary btn-sm', onClick: handleSaveTransaction }, 'Save')
+            React.createElement('button', { className: 'btn btn-outline btn-sm', onClick: () => setCategoryModal(null) }, 'Close')
           )
         )
       ),
@@ -2053,6 +2419,7 @@
     filterOverviewTransactions,
     aggregateCategoryBreakdown,
     aggregateMonthlyIncomeExpense,
-    normalizeTaskStatus
+    normalizeTaskStatus,
+    reorderKanbanColumn
   };
 })();

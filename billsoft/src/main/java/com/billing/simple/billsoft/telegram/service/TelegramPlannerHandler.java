@@ -402,7 +402,8 @@ public class TelegramPlannerHandler {
 
         // ── NOTES ──
         if ("PL_NOTES".equals(data) || "PL_NOTE_NEW".equals(data) || "PL_NOTE_SEARCH".equals(data)
-                || "PL_NOTE_LIST".equals(data) || data.startsWith("PL_NOTE_VIEW|") || data.startsWith("PL_NOTE_DEL|")) {
+                || "PL_NOTE_LIST".equals(data) || data.startsWith("PL_NOTE_VIEW|")
+                || data.startsWith("PL_NOTE_EDIT|") || data.startsWith("PL_NOTE_DEL|")) {
             if (!requireFirmAuth(chatId, userId, firmId, botToken)) return true;
         }
         if ("PL_NOTES".equals(data)) {
@@ -438,11 +439,19 @@ public class TelegramPlannerHandler {
                 apiClient.sendMessage(botToken, chatId, "Note not found.", null, null);
             } else {
                 Map<String, Object> kb = Map.of("inline_keyboard", List.of(
-                        List.of(Map.of("text", "🗑 Delete Note", "callback_data", "PL_NOTE_DEL|" + n.getId()),
-                                Map.of("text", "🔙 Notes", "callback_data", "PL_NOTES"))
+                        List.of(Map.of("text", "✏️ Edit Note", "callback_data", "PL_NOTE_EDIT|" + n.getId()),
+                                Map.of("text", "🗑 Delete Note", "callback_data", "PL_NOTE_DEL|" + n.getId())),
+                        List.of(Map.of("text", "🔙 Notes", "callback_data", "PL_NOTES"))
                 ));
                 apiClient.sendMessage(botToken, chatId, "📝 *" + n.getTitle() + "*\n\n" + (n.getContent() != null ? n.getContent() : ""), "Markdown", kb);
             }
+            return true;
+        }
+        if (data.startsWith("PL_NOTE_EDIT|")) {
+            Long id = Long.parseLong(data.split("\\|")[1]);
+            sessionManager.setActiveDraftId(chatId, id);
+            sessionManager.setConversationState(chatId, "PL_AWAITING_NOTE_EDIT");
+            apiClient.sendMessage(botToken, chatId, "✏️ Send updated `<Title> | <Content>` for this note:", "Markdown", null);
             return true;
         }
         if (data.startsWith("PL_NOTE_DEL|")) {
@@ -581,6 +590,18 @@ public class TelegramPlannerHandler {
                 apiClient.sendMessage(botToken, chatId, "✅ Note saved: *" + saved.getTitle() + "*", "Markdown", null);
                 return true;
             }
+            if ("PL_AWAITING_NOTE_EDIT".equals(state)) {
+                Long noteId = sessionManager.getSession(chatId).map(s -> s.getActiveDraftId()).orElse(null);
+                if (noteId == null) throw new IllegalStateException("No note selected for editing.");
+                String[] parts = text.split("\\|", 2);
+                String title = parts[0].trim();
+                if (title.isEmpty()) throw new IllegalArgumentException("Title cannot be empty.");
+                String content = parts.length > 1 ? parts[1].trim() : "";
+                Note updated = withFirm(firmId, () -> noteService.update(noteId, Note.builder().title(title).content(content).build()));
+                sessionManager.clearSessionState(chatId);
+                apiClient.sendMessage(botToken, chatId, "✅ Note updated: *" + updated.getTitle() + "*", "Markdown", null);
+                return true;
+            }
             if ("PL_AWAITING_NOTE_SEARCH".equals(state)) {
                 String q = text.trim().toLowerCase();
                 List<Note> hits = withFirm(firmId, () -> noteService.getByFirm(firmId)).stream()
@@ -676,6 +697,20 @@ public class TelegramPlannerHandler {
                     } else {
                         Reminder done = withFirm(firmId, () -> reminderService.markDone(active.get(0).getId()));
                         apiClient.sendMessage(botToken, chatId, "✅ Marked done: *" + done.getTitle() + "*", "Markdown", null);
+                    }
+                    return true;
+                }
+                case MOVE_TASK -> {
+                    String q = cmd.title.toLowerCase(Locale.ROOT);
+                    List<Reminder> active = withFirm(firmId, () -> reminderService.getActiveByFirm(firmId)).stream()
+                            .filter(r -> !r.isArchived())
+                            .filter(r -> r.getTitle() != null && r.getTitle().toLowerCase(Locale.ROOT).contains(q))
+                            .toList();
+                    if (active.isEmpty()) {
+                        apiClient.sendMessage(botToken, chatId, "⚠️ No active task matching *" + cmd.title + "*.", "Markdown", null);
+                    } else {
+                        Reminder moved = withFirm(firmId, () -> reminderService.moveTask(active.get(0).getId(), cmd.category, null));
+                        apiClient.sendMessage(botToken, chatId, "✅ Moved *" + moved.getTitle() + "* → `" + moved.getStatus() + "`", "Markdown", null);
                     }
                     return true;
                 }

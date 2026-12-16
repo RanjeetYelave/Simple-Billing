@@ -17,6 +17,7 @@ public class TelegramPlannerNlpParser {
         MONTHLY_SUMMARY,
         LIST_TASKS,
         COMPLETE_TASK,
+        MOVE_TASK,
         CREATE_TASK,
         CREATE_NOTE,
         EXPENSE,
@@ -78,6 +79,10 @@ public class TelegramPlannerNlpParser {
 
     private static final Pattern COMPLETE_TASK_PATTERN = Pattern.compile(
             "^(?:mark|complete|finish|done)\\s+(?:the\\s+)?(.+?)(?:\\s+as\\s+done|\\s+task)?\\s*[.?!]?$",
+            Pattern.CASE_INSENSITIVE);
+
+    private static final Pattern MOVE_TASK_PATTERN = Pattern.compile(
+            "^move\\s+(?:task\\s+)?(.+?)\\s+to\\s+(backlog|to\\s*do|todo|in\\s*progress|done)\\s*[.?!]?$",
             Pattern.CASE_INSENSITIVE);
 
     private static final Pattern CREATE_TASK_PATTERN = Pattern.compile(
@@ -166,6 +171,16 @@ public class TelegramPlannerNlpParser {
                 body = body.substring(0, body.length() - " today".length()).trim();
             }
             return new ParsedCommand(Intent.CREATE_TASK, null, body, null, null, null, due, false);
+        }
+
+        m = MOVE_TASK_PATTERN.matcher(text);
+        if (m.matches()) {
+            String title = m.group(1).trim();
+            String stage = m.group(2).trim().toUpperCase(Locale.ROOT).replaceAll("\\s+", "_");
+            if ("TODO".equals(stage)) stage = "TO_DO";
+            if (!title.isEmpty()) {
+                return new ParsedCommand(Intent.MOVE_TASK, null, title, stage, null, null, null, false);
+            }
         }
 
         m = COMPLETE_TASK_PATTERN.matcher(text);

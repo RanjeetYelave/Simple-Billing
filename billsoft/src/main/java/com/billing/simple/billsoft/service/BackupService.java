@@ -61,6 +61,8 @@ public class BackupService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private PlannerAccountRepository plannerAccountRepo;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private PlannerCategoryRepository plannerCategoryRepo;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
     private PlannerRecurringRuleRepository plannerRecurringRuleRepo;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private PlannerTransactionRepository plannerTransactionRepo;
@@ -286,6 +288,8 @@ public class BackupService {
         backup.setNotes(noteRepo.findByFirmId(firmId));
         if (plannerAccountRepo != null)
             backup.setPlannerAccounts(plannerAccountRepo.findByFirmIdOrderByArchivedAscIdAsc(firmId));
+        if (plannerCategoryRepo != null)
+            backup.setPlannerCategories(plannerCategoryRepo.findByFirmIdOrderByTypeAscArchivedAscNameAsc(firmId));
         if (plannerRecurringRuleRepo != null)
             backup.setPlannerRecurringRules(
                     plannerRecurringRuleRepo.findByFirmIdOrderByPausedAscNextRunDateAscIdDesc(firmId));
@@ -418,6 +422,8 @@ public class BackupService {
         backup.setNotes(noteRepo.findAll());
         if (plannerAccountRepo != null)
             backup.setPlannerAccounts(plannerAccountRepo.findAll());
+        if (plannerCategoryRepo != null)
+            backup.setPlannerCategories(plannerCategoryRepo.findAll());
         if (plannerRecurringRuleRepo != null)
             backup.setPlannerRecurringRules(plannerRecurringRuleRepo.findAll());
         if (plannerTransactionRepo != null)
@@ -2720,6 +2726,26 @@ public class BackupService {
                     recordEntityMapping(backupSourceId, val.getId(), "PLANNER_VALUATION", mappedFirmId,
                             valToUse.getId());
                     markTargetEntityClaimed(claimedTargetEntitiesByType, "PLANNER_VALUATION", valToUse.getId());
+                }
+            }
+
+            if (plannerCategoryRepo != null && backup.getPlannerCategories() != null) {
+                for (PlannerCategory cat : backup.getPlannerCategories()) {
+                    Long oldFid = cat.getFirmId() != null ? cat.getFirmId() : -1L;
+                    if (!oldToNewFirmIdMap.containsKey(oldFid)) continue;
+                    Long mappedFirmId = oldToNewFirmIdMap.get(oldFid);
+                    if (cat.getName() == null || cat.getType() == null) continue;
+                    PlannerCategory existing = plannerCategoryRepo
+                            .findFirstByFirmIdAndTypeAndNameIgnoreCase(mappedFirmId, cat.getType(), cat.getName())
+                            .orElse(null);
+                    if (existing == null) {
+                        plannerCategoryRepo.save(PlannerCategory.builder()
+                                .firmId(mappedFirmId)
+                                .name(cat.getName())
+                                .type(cat.getType().toUpperCase())
+                                .archived(cat.isArchived())
+                                .build());
+                    }
                 }
             }
 

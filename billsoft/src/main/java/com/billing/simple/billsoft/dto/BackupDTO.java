@@ -21,6 +21,7 @@ public class BackupDTO {
     private List<Reminder> reminders;
     private List<Note> notes;
     private List<PlannerAccount> plannerAccounts;
+    private List<PlannerCategory> plannerCategories;
     private List<PlannerRecurringRule> plannerRecurringRules;
     private List<PlannerTransaction> plannerTransactions;
     private List<PlannerAccountValuation> plannerAccountValuations;
@@ -84,6 +85,14 @@ public class BackupDTO {
 
     public void setPlannerAccounts(List<PlannerAccount> plannerAccounts) {
         this.plannerAccounts = plannerAccounts;
+    }
+
+    public List<PlannerCategory> getPlannerCategories() {
+        return plannerCategories;
+    }
+
+    public void setPlannerCategories(List<PlannerCategory> plannerCategories) {
+        this.plannerCategories = plannerCategories;
     }
 
     public List<PlannerRecurringRule> getPlannerRecurringRules() {

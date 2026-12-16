@@ -5369,6 +5369,8 @@ const BillsoftSearchEngine = {
           planner_recurring: 'planner_recurring',
           planner_task: 'task',
           planner_reminder: 'reminder',
+          planner_move_task: 'planner_move_task',
+          planner_complete_task: 'planner_complete_task',
           planner_note: 'note',
           planner_goal: 'planner_goal',
           planner_habit_checkin: 'planner_habit_checkin',
@@ -5393,6 +5395,7 @@ const BillsoftSearchEngine = {
             initialValues: {
               title: act.title || act.description || '',
               description: act.description || '',
+              category: act.category || 'General',
               amount: act.amount,
               frequency: act.frequency || 'MONTHLY',
               accountId: act.accountId || null,
@@ -5401,6 +5404,7 @@ const BillsoftSearchEngine = {
               fromName: act.fromName || '',
               toName: act.toName || '',
               query: act.query || '',
+              targetStatus: act.targetStatus || 'DONE',
               dueDate: act.dueDate || '',
               content: act.content || act.title || '',
               customerId: act.customerId || null,
@@ -5420,6 +5424,14 @@ const BillsoftSearchEngine = {
                     priority: 'MEDIUM',
                     dueDate: dVal || undefined
                   });
+                }
+              } else if (mappedKind === 'planner_move_task' || mappedKind === 'planner_complete_task') {
+                if (API.reminders && API.reminders.list && API.reminders.move) {
+                  const rems = await API.reminders.list();
+                  const qLower = String(act.query || '').toLowerCase();
+                  const match = (Array.isArray(rems) ? rems : []).find(r => !r.archived && (r.title || '').toLowerCase().includes(qLower));
+                  if (!match) throw new Error(`No matching task found for "${act.query || ''}"`);
+                  await API.reminders.move(match.id, act.targetStatus || 'DONE', 0);
                 }
               } else if (mappedKind === 'expense' || mappedKind === 'planner_income' || mappedKind === 'planner_transfer') {
                 if (API.plannerMoney && API.plannerMoney.createTransaction) {
@@ -5446,7 +5458,7 @@ const BillsoftSearchEngine = {
                       title: act.description || act.title || txnType,
                       amount: parseFloat(act.amount) || 0,
                       transactionDate: BillsoftUtils.getBusinessDateString(),
-                      category: txnType === 'INCOME' ? 'Income' : 'General',
+                      category: act.category || (txnType === 'INCOME' ? 'Income' : 'General'),
                       accountId: target.id
                     });
                   }

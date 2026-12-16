@@ -100,27 +100,52 @@ assert(decBucket);
 assert.strictEqual(decBucket.income, 60000);
 assert.strictEqual(decBucket.expense, 20000);
 
-// 8. Kanban status normalization & layout classes
+// 8. Kanban status normalization, reordering & layout classes
 assert.strictEqual(H.normalizeTaskStatus('TODO', false), 'TO_DO');
 assert.strictEqual(H.normalizeTaskStatus('IN_PROGRESS', false), 'IN_PROGRESS');
 assert.strictEqual(H.normalizeTaskStatus('BACKLOG', true), 'DONE');
 
+const kanbanSample = [
+  { id: 101, title: 'A', _status: 'TO_DO', sortOrder: 0 },
+  { id: 102, title: 'B', _status: 'TO_DO', sortOrder: 1 },
+  { id: 103, title: 'C', _status: 'IN_PROGRESS', sortOrder: 0 }
+];
+const movedWithin = H.reorderKanbanColumn(kanbanSample, 102, 'TO_DO', 0);
+assert.strictEqual(movedWithin.length, 2);
+assert.strictEqual(movedWithin[0].id, 102);
+assert.strictEqual(movedWithin[0].sortOrder, 0);
+assert.strictEqual(movedWithin[1].id, 101);
+assert.strictEqual(movedWithin[1].sortOrder, 1);
+
+const movedAcross = H.reorderKanbanColumn(kanbanSample, 101, 'IN_PROGRESS', 1);
+assert.strictEqual(movedAcross.length, 2);
+assert.strictEqual(movedAcross[1].id, 101);
+assert.strictEqual(movedAcross[1].status, 'IN_PROGRESS');
+assert.strictEqual(movedAcross[1].sortOrder, 1);
+
 assert(plannerSrc.includes('planner-money-filter-bar'), 'Money filter bar class must be used');
+assert(plannerSrc.includes('planner-txn-filter-bar'), 'Transactions 2-row filter bar class must be used');
 assert(plannerSrc.includes('planner-money-kpi-bar'), 'Money KPI bar class must be used');
 assert(plannerSrc.includes('planner-money-charts-grid'), 'Money charts grid class must be used');
 assert(plannerSrc.includes('planner-tasks-toolbar'), 'Tasks toolbar class must be used');
 assert(plannerSrc.includes('planner-tasks-kanban'), 'Tasks Kanban grid class must be used');
+assert(plannerSrc.includes('planner-kanban-drop-line'), 'Kanban drop insertion indicator must be rendered');
+assert(plannerSrc.includes('justDraggedRef'), 'Kanban must prevent accidental click after drag');
 assert(plannerSrc.includes('handleMoveTask'), 'Kanban drag/drop move handler must be preserved');
 assert(plannerSrc.includes('API.reminders.move'), 'Task ordering persistence must be preserved');
+assert(plannerSrc.includes('Received Into *') && plannerSrc.includes('Paid From *') && plannerSrc.includes('Transfer From *') && plannerSrc.includes('Transfer To *'), 'Explicit form labels must be present');
+assert(plannerSrc.includes('Income Category *') && plannerSrc.includes('Expense Category *'), 'Category labels must be present');
 
 for (const cls of [
   '.planner-money-filter-bar',
+  '.planner-txn-filter-bar',
   '.planner-money-kpi-bar',
   '.planner-money-charts-grid',
   '.planner-tasks-toolbar',
   '.planner-tasks-filter-row',
   '.planner-tasks-secondary-row',
-  '.planner-tasks-kanban'
+  '.planner-tasks-kanban',
+  '.planner-kanban-drop-line'
 ]) {
   assert(styleSrc.includes(cls), `Missing CSS rule ${cls} in style.css`);
 }

@@ -3990,6 +3990,22 @@
             return;
           }
 
+          if (kind === 'planner_move_task' || kind === 'planner_complete_task') {
+            if (API.reminders && API.reminders.list && API.reminders.move) {
+              const rems = await API.reminders.list();
+              const qLower = String(data.query || data.title || '').toLowerCase();
+              const match = (Array.isArray(rems) ? rems : []).find(r => !r.archived && (r.title || '').toLowerCase().includes(qLower));
+              if (!match) throw new Error(`No matching task found for "${data.query || data.title || ''}"`);
+              await API.reminders.move(match.id, data.targetStatus || 'DONE', 0);
+              if (window.showToast) window.showToast(`✓ Updated "${match.title}" → ${data.targetStatus || 'DONE'}`, 'success');
+              window.dispatchEvent(new CustomEvent('billsoft:app-refresh'));
+            }
+            setInspectingItem(null);
+            setActionError(null);
+            onClose();
+            return;
+          }
+
           if (kind === 'task' || kind === 'reminder' || inspectingItem.type === 'smart_task' || inspectingItem.type === 'smart_reminder') {
             if (API.reminders && API.reminders.create) {
               const remData = {

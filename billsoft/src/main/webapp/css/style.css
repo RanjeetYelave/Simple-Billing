@@ -6988,6 +6988,133 @@ body.dark .rcrm-subtab-item.active {
   }
 }
 
+/* Kanban Drag-and-Drop Affordances & Feedback */
+.planner-kanban-col-box {
+  background: var(--bg-secondary);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px;
+  min-height: 180px;
+  transition: border-color 140ms ease, background-color 140ms ease, box-shadow 140ms ease;
+}
+
+.planner-kanban-col-box.drag-over {
+  background: var(--primary-50, rgba(5, 150, 105, 0.06));
+  border: 2px dashed var(--primary, #059669);
+  box-shadow: inset 0 0 0 1px rgba(5, 150, 105, 0.14);
+}
+
+.planner-kanban-card {
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  cursor: grab;
+  user-select: none;
+  transition: transform 120ms ease, box-shadow 120ms ease, opacity 120ms ease, border-color 120ms ease;
+}
+
+.planner-kanban-card:hover {
+  border-color: var(--border-hover, #94a3b8);
+  box-shadow: var(--shadow-sm);
+}
+
+.planner-kanban-card.dragging {
+  opacity: 0.42;
+  transform: scale(0.98);
+  cursor: grabbing;
+  border-style: dashed;
+}
+
+.planner-kanban-grab {
+  color: var(--text-muted, #94a3b8);
+  font-size: 0.8rem;
+  line-height: 1;
+  padding: 2px 3px 0 0;
+  flex-shrink: 0;
+  letter-spacing: -1px;
+}
+
+.planner-kanban-drop-line {
+  height: 3px;
+  border-radius: 99px;
+  background: var(--primary, #059669);
+  margin: 2px 0 6px;
+  box-shadow: 0 0 0 2px rgba(5, 150, 105, 0.18);
+  pointer-events: none;
+}
+
+/* Money Transactions Compact 2-Row Filter Bar */
+.planner-txn-filter-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  background: var(--surface-sunken, #f8fafc);
+  border: 1px solid var(--rcrm-pi-border, var(--border));
+  border-radius: 8px;
+}
+
+.planner-txn-filter-row1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.planner-txn-search {
+  flex: 2 1 260px;
+  min-width: 180px;
+}
+
+.planner-txn-filter-row1 .input,
+.planner-txn-filter-row1 .select,
+.planner-txn-filter-row2 .input {
+  height: 32px;
+  font-size: 0.82rem;
+  padding: 0 10px;
+}
+
+.planner-txn-filter-row1 .select {
+  width: auto;
+  flex: 0 1 165px;
+  min-width: 130px;
+  padding-right: 28px;
+}
+
+.planner-txn-filter-row2 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.planner-txn-date-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.planner-txn-date-group .input {
+  width: auto;
+}
+
+.planner-form-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.planner-form-label {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--text-secondary, #475569);
+}
+
 /* Completed History Section */
 .planner-history-section {
   margin-top: 28px;
